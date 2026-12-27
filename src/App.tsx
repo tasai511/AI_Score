@@ -260,11 +260,13 @@ export function App() {
   const [plateActionsLocked, setPlateActionsLocked] = useState(false);
   const [historyDepth, setHistoryDepth] = useState(0);
   const historyStackRef = useRef<AppState[]>([]);
+  const playSnapshotTaken = useRef(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionActive, setCorrectionActive] = useState(false);
   const correctionRef = useRef<CorrectionSession | null>(null);
 
   function clearPitchHistory() {
+    playSnapshotTaken.current = false;
     historyStackRef.current = [];
     setHistoryDepth(0);
   }
@@ -321,6 +323,7 @@ export function App() {
     setPendingPitchContext(null);
     setLiveScorePreviewActive(false);
     setPlateActionsLocked(false);
+    playSnapshotTaken.current = false;
     setNeedsPlateConfirm(false);
     setFieldSelection(null);
     setFieldResetToken((token) => token + 1);
@@ -529,6 +532,10 @@ export function App() {
   }
 
   function captureInputSnapshot(current: AppState) {
+    // One undo per confirmed play. Throws and delayed runner animations can
+    // call this multiple times, including before React renders the first update.
+    if (playSnapshotTaken.current) return;
+    playSnapshotTaken.current = true;
     historyStackRef.current = [...historyStackRef.current, structuredClone(current)];
     setHistoryDepth(historyStackRef.current.length);
   }
@@ -813,6 +820,7 @@ export function App() {
     setPendingPitchContext(null);
     setLiveScorePreviewActive(false);
     setPlateActionsLocked(false);
+    playSnapshotTaken.current = false;
     setNeedsPlateConfirm(false);
     setFieldSelection(null);
     setFieldResetToken((token) => token + 1);
