@@ -113,7 +113,7 @@
   </g>
 
   <!-- Sand and chalk -->
-  <path d="M25 491C69 315 321 315 365 491L250 613Q251 690 195 690Q139 690 140 613Z" fill="#ebb17e" stroke-width="1.8"/>
+  <path d="M25 491C69 315 321 315 365 491L250 613Q251 690 195 690Q139 690 140 613Z" fill="#ebb17e" stroke="none"/>
   <circle cx="195" cy="514" r="26" fill="#da9667" stroke="#a86048" stroke-width="1.2"/>
   <!-- Both foul lines project from the back point of home (195,631).
        Keep the batter boxes clear and chalk only the foul side of the arc. -->

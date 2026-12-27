@@ -1,4 +1,4 @@
-const CACHE_NAME = "ai-score-v43";
+const CACHE_NAME = "ai-score-v44";
 const APP_SHELL = [
   "./",
   "./index.html",
