@@ -3101,3 +3101,189 @@ i.red {
 .batter-change-wave + .score-matrix-output .matrix-double-play + g > g {
   translate: 14px 0;
 }
+
+/* Live scoring. Keep the field coordinate system, element sizes and hit
+   boxes independent of this theme. The order and paper views stay separate. */
+.main-tabs:has(+ .score-shell),
+.score-shell {
+  --live-ink: #132743;
+  --live-muted: #51657f;
+  --live-blue: #105bd7;
+  --live-edge: #d8e2ee;
+  --live-wash: #f3f7fc;
+  color: var(--live-ink);
+}
+
+.main-tabs:has(+ .score-shell) {
+  background: var(--live-wash);
+  box-shadow: none;
+}
+
+.main-tabs:has(+ .score-shell) button {
+  background: transparent;
+  color: var(--live-muted);
+  border-radius: 11px;
+}
+
+.main-tabs:has(+ .score-shell) .main-tabs-home {
+  color: var(--live-ink);
+  background: white;
+  box-shadow: inset 0 0 0 1px var(--live-edge);
+  font-size: 1.35rem;
+}
+
+.main-tabs:has(+ .score-shell) .active,
+.score-shell .plate-actions .plate-confirm-button {
+  background: var(--live-blue);
+  color: white;
+  box-shadow: 0 2px 5px #174b9c29;
+}
+
+.score-shell .score-view {
+  background: linear-gradient(var(--live-wash), #fff 38%, #fff 78%, var(--live-wash));
+}
+
+.score-shell .player-summary-card {
+  border-radius: 16px;
+  border-color: var(--live-edge);
+  background: white;
+  box-shadow: 0 3px 10px #162d5210;
+}
+
+.score-shell .pitcher-select > span,
+.score-shell .player-copy p {
+  color: var(--live-muted);
+  font-weight: 600;
+}
+
+.score-shell .pitcher-select b { color: var(--live-blue); }
+.score-shell .player-copy strong { font-weight: 750; }
+.score-shell .edit-cue { color: var(--live-blue); background: #eaf2ff; }
+.score-shell .edit-cue::before {
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.score-shell .runner-score-card:not(.occupied) { opacity: 1; }
+.score-shell .runner-score-card:not(.occupied) .score-matrix { opacity: .45; }
+.score-shell .runner-score-title span { color: var(--live-muted); font-weight: 700; }
+.score-shell .runner-score-title b { color: var(--live-ink); font-weight: 700; }
+.score-shell .runner-score-card.occupied .runner-score-title span { color: #007052; }
+.score-shell .score-matrix { border-radius: 0; box-shadow: none; }
+.score-shell .score-matrix-current,
+.score-shell .runner-score-card.occupied .score-matrix {
+  box-shadow: 0 2px 6px #123b3021;
+}
+
+/* Team-coloured markers retain the same white rim during throws. */
+.score-shell .position,
+.score-shell .field-play-position-node:not(.position-ghost) {
+  background: var(--defense-position-color);
+  background: color-mix(in srgb, var(--defense-position-color) 79%, #051e45);
+  border-color: white;
+  box-shadow: 0 2px 5px #0b20394d, inset 0 -2px 0 #0015311c;
+  font-size: 1rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
+
+.score-shell .broadcast-board {
+  border-radius: 11px;
+  border-color: #ffffff80;
+  background: #10233e;
+  box-shadow: 0 3px 9px #0a1f3830;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-shell .broadcast-inning {
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+.score-shell .broadcast-score .own { --side-color: var(--own-team-color); }
+.score-shell .broadcast-score .opponent { --side-color: var(--opponent-team-color); }
+.score-shell .broadcast-score .team {
+  padding-left: 7px;
+  color: #ecf3ff;
+  font-size: .69rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.score-shell .team::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 3px 0;
+  width: 3px;
+  background: var(--side-color);
+  border-radius: 2px;
+}
+
+.score-shell .team.batting::after {
+  right: auto;
+  left: 7px;
+  height: 2px;
+  background: var(--side-color);
+}
+
+.score-shell .broadcast-score strong { color: #fff; font-weight: 750; }
+.score-shell .broadcast-counts { border-color: #394f68; }
+.score-shell .broadcast-counts span { color: #e4edf9; font-weight: 700; }
+.score-shell .broadcast-counts div { gap: 8px; }
+.score-shell .broadcast-counts i { border: 1px solid #8295ae; background: #213751; }
+.score-shell .broadcast-counts .green { background: #44e5a3; border-color: #44e5a3; }
+.score-shell .broadcast-counts .yellow { background: #ffcf48; border-color: #ffcf48; }
+.score-shell .broadcast-counts .red { background: #ff696c; border-color: #ff696c; }
+
+/* Retain pitch colours in both states. Disabled buttons use a pale tint
+   and no depth, while the active confirmation action stays saturated. */
+.score-shell .pitch-buttons .strike {
+  --pitch-bg: #ffcb42; --pitch-fg: #493005; --pitch-wash: #fff3d3;
+}
+.score-shell .pitch-buttons .ball {
+  --pitch-bg: #087958; --pitch-fg: #fff; --pitch-wash: #dff2eb;
+}
+.score-shell .pitch-buttons .dead {
+  --pitch-bg: #6945bb; --pitch-fg: #fff; --pitch-wash: #eee8fb;
+}
+.score-shell .pitch-buttons .foul {
+  --pitch-bg: #c6374c; --pitch-fg: #fff; --pitch-wash: #fbe5ea;
+}
+.score-shell .pitch-buttons button {
+  border-radius: 10px;
+  background: var(--pitch-bg);
+  color: var(--pitch-fg);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 #10233e15;
+}
+.score-shell .pitch-buttons button:disabled {
+  opacity: 1;
+  filter: none;
+  box-shadow: none;
+  background: var(--pitch-wash);
+  color: #627086;
+}
+.score-shell .plate-actions button {
+  border-radius: 10px;
+  font-weight: 700;
+}
+.score-shell .plate-actions :is(.plate-rewind-button,.plate-cancel-button) {
+  border-color: #c7d3e1;
+  color: var(--live-ink);
+  background: white;
+  box-shadow: 0 1px 2px #10233e0c;
+}
+.score-shell :is(.pitch-buttons,.plate-actions) button:enabled:active,
+.main-tabs:has(+ .score-shell) button:active {
+  filter: brightness(.9);
+}
+.score-shell :is(.pitch-buttons,.plate-actions,.player-summary-card) button:focus-visible {
+  outline: 2px solid var(--live-blue);
+  outline-offset: 1px;
+}
