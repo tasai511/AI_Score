@@ -536,7 +536,7 @@ function snapshotState(state) {
 function confirmLoggedPlate(state) {
   const withRunners = rules.refreshScoreLogWithRunners(state);
   const entry = rules.buildScoreLogEntry(state);
-  return { ...rules.confirmPlateAppearance(withRunners), scoreLog: [...withRunners.scoreLog, entry] };
+  return rules.confirmPlateAppearance({ ...withRunners, scoreLog: [...withRunners.scoreLog, entry] });
 }
 
 function makeWalkGame(count, startOrder = 1) {
@@ -1079,6 +1079,49 @@ function countPathCommand(path, command) {
   assert.equal(rules.getBatterHistory([...mixed, { ...changed, ...old, inningPlateIndex: 9 }, { ...old, inning: 2 }], "own", 1).changes.size, 0);
   assert.equal(rules.getBatterHistory([old, { ...changed, jerseyNumber: "?", playerName: "" }, later], "own", 1).changes.size, 0);
   assert.equal(rules.getBatterHistory([old, changed].map(entry => ({ ...entry, teamKey: "opponent" })), "opponent", 1).changes.size, 1);
+}
+
+// Team earned runs and scorebook marks use the same confirmed play as the UI.
+{
+  const start = () => clone(data.initialState);
+  const out = s => confirmLoggedPlate(rules.applyFieldOut(s, "batter", "6-3"));
+  const error = s => confirmLoggedPlate(rules.applyThrowError(rules.advanceRunner(s, "batter", "hit", "6"), "6-3E"));
+  const homer = s => confirmLoggedPlate(rules.applyHomeRun(s, "8"));
+  const hit = (s, to = "first") => confirmLoggedPlate(rules.moveRunnerToDestination(s, "batter", to, "hit", "8"));
+  const scores = s => s.scoreLog.flatMap(e => e.marks.filter(m => m.kind === "score").map(m => m.text));
+  const two = out(out(start()));
+  const missedThird = error(two);
+  const [label] = geometry.layoutScoreMarks(missedThird.scoreLog[2].marks.filter(m => m.text === "6-3E"), "", ["first"], []);
+  assert(label.lines[0].fontSize * label.scale >= 145);
+  assert.deepEqual(scores(homer(missedThird)), ["", ""]);
+  assert.deepEqual(scores(homer(error(start()))), ["", "E"]);
+  assert.deepEqual(scores(homer(out(error(start())))), ["", "E"]);
+  assert.deepEqual(scores(homer(out(out(error(start()))))), ["", ""]);
+  const caught = rules.confirmPlateAppearance(rules.applyFieldOut(error(start()), "first", "CS 2-4", "second"));
+  assert.deepEqual(scores(homer(out(caught))), ["E"], "do not erase a runner twice");
+  const interference = confirmLoggedPlate(rules.advanceRunner(two, "batter", "catcher-interference"));
+  assert.deepEqual(scores(homer(interference)), ["", "E"]);
+  const passed = rules.confirmPlateAppearance(rules.advanceRunner(hit(start(), "third"), "third", "passed-ball"));
+  assert.deepEqual(scores(passed), [""]);
+  const resumed = JSON.parse(JSON.stringify(passed));
+  assert.deepEqual(scores(hit(resumed)), ["E"]);
+  assert.deepEqual(scores(homer(resumed)), ["E", "E"]);
+  assert.deepEqual(scores(homer(out(out(out(resumed))))), ["", "E"]);
+  assert.deepEqual(scores(passed), [""], "old snapshot is immutable");
+  const extra = rules.confirmPlateAppearance(rules.advanceRunner(hit(start()), "first", "error"));
+  assert.deepEqual(scores(homer(extra)), ["E", "E"]);
+  const stolen = rules.confirmPlateAppearance(rules.advanceRunner(hit(start(), "third"), "third", "steal"));
+  assert.deepEqual(scores(stolen), ["E"]);
+  const dead = s => confirmLoggedPlate(rules.applyPitch(s, "dead"));
+  const loaded = dead(dead(dead(start())));
+  const forcedOnError = error(loaded);
+  assert.deepEqual(scores(forcedOnError), [""]);
+  assert.deepEqual(scores(homer(forcedOnError)), ["E", "E", "E", "", "E"]);
+  const afterError = rules.applyHomeRun(missedThird);
+  assert.equal(rules.buildCurrentScoreCellMarks(afterError).find(m => m.kind === "score").text, "");
+  const forced = confirmLoggedPlate(rules.applyPitch(loaded, "dead"));
+  assert.deepEqual(scores(forced), ["E"]);
+  assert.deepEqual(rules.recountScoresFromLog(homer(missedThird).scoreLog), {own: 2, opponent: 0});
 }
 
 console.log("scoreRules covered tests passed");

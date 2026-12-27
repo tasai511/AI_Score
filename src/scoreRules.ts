@@ -1,6 +1,6 @@
 ﻿import type { AdvanceReason, AppState, BaseKey, PitchType, RunnerDestination, RunnerSource, RunnerState, TeamKey } from "./types";
 
-import type { BatterRecord, Player, ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
+import type { BatterRecord, EarnedRunState, Player, ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
 
 export const hitMarkAssets = {
   single: "assets/single.svg",
@@ -320,12 +320,11 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
     });
   }
 
+  if (result === "本" || state.plate.batterScored) {
+    const text = projectEarnedRuns(state).decisions.get(getCurrentScoreLogKey(state)) ?? (result === "本" ? "E" : "");
+    marks.push({ kind: "score", text, area: "center" });
+  }
   if (result === "本") {
-    marks.push({
-      kind: "score",
-      text: "E",
-      area: "center"
-    });
     const homeRunLocation = normalizeNumber(state.plate.homeRunLocation).match(/^([789])\+?$/);
     if (homeRunLocation) {
       marks.push({ kind: "hitLocation", text: homeRunLocation[1], over: true });
@@ -334,12 +333,6 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
       kind: "note",
       text: getScoringBatterNumberText(state.game.battingOrder, true),
       area: "home"
-    });
-  } else if (state.plate.batterScored) {
-    marks.push({
-      kind: "score",
-      text: "",
-      area: "center"
     });
   }
 
@@ -1069,6 +1062,7 @@ function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceRe
 }
 
 function scoreRunner(state: AppState, runner: RunnerState) {
+  (state.plate.scoringRunners ??= []).push(runner);
   if (runner.teamKey === "own") {
     state.game.ownScore += 1;
   } else {
@@ -1083,11 +1077,10 @@ function scoreRunner(state: AppState, runner: RunnerState) {
 
   const lastAdvance = runner.scoreAdvances?.[runner.scoreAdvances.length - 1];
   const rbi = lastAdvance ? rbiAdvanceReasons.has(lastAdvance.reason) : false;
-  const unearned =
-    isErrorResult(normalizeNumber(runner.scoreCard.result)) ||
-    (runner.scoreAdvances ?? []).some((advance) => advance.reason === "error" || advance.reason === "passed-ball");
+  const key = earnedRunnerKey(state, runner);
+  const scoreText = projectEarnedRuns(state).decisions.get(key) ?? "";
   updateRunnerScoreLogEntryInPlace(state, runner, null, null, [
-    { kind: "score", text: unearned ? "" : "E", area: "center" },
+    { kind: "score", text: scoreText, area: "center" },
     { kind: "note", text: getScoringBatterNumberText(state.game.battingOrder, rbi), area: "home" }
   ]);
 }
@@ -1281,7 +1274,10 @@ export function applyHomeRunnerOut(state: AppState, source: RunnerSource, result
     }
   }
 
+  next.plate.scoringRunners = next.plate.scoringRunners?.filter((runner) =>
+    source === "batter" ? !isCurrentBatterRunner(next, runner) : runner.id !== runnerId);
   if (source === "batter") {
+    delete next.plate.batterScored;
     removeCurrentBatterFromBases(next);
     next.plate.result = normalizeBatterOutResult(resultLabel || next.plate.result || "\u30a2\u30a6\u30c8");
     next.game.hitType = "";
@@ -1476,12 +1472,104 @@ export function canUseDroppedThirdStrike(state: AppState) {
   return hasTwoStrikes && (!state.game.runners.first || state.game.outs >= 2);
 }
 
+function earnedRunnerKey(state: AppState, runner: RunnerState) {
+  if (runner.scoreLogKey) return runner.scoreLogKey;
+  const index = getRunnerScoreLogIndex(state, runner);
+  return index >= 0 ? getScoreLogKey(state.scoreLog[index]) : runner.id;
+}
+
+// Reconstruct the half-inning without errors and passed balls (9.16).
+// Only score marks change. A runner already home can still be on a virtual
+// base until a later hit or force brings them in, or the third chance ends it.
+function projectEarnedRuns(state: AppState) {
+  const { game, plate } = state;
+  const previous = game.earnedRunState;
+  const currentKey = getCurrentScoreLogKey(state);
+  const live = new Map<string, { runner: RunnerState; actualBase: number }>();
+  function add(runner: RunnerState, actualBase: number) {
+    live.set(earnedRunnerKey(state, runner), { runner, actualBase });
+  }
+  for (const base of ["first", "second", "third"] as const) {
+    const runner = game.runners[base];
+    if (runner) add(runner, runnerProgressRank[base]);
+  }
+  for (const runner of plate.scoringRunners ?? []) add(runner, 4);
+
+  const before = new Map(previous?.runners.map(r => [r.key, r]));
+  const batter = live.get(currentKey)?.runner;
+  const advances = batter ? getRunnerScoreAdvances(batter) : [];
+  const error = isErrorResult(plate.result) || advances[0]?.reason === "error";
+  const hitBases = plate.result === "本" ? 4 : error ? 0 :
+    advances.filter(a => a.reason === "hit").length;
+  const walk = plate.result === "B" || plate.result === "HP" ||
+    advances[0]?.reason === "walk" || advances[0]?.reason === "dead-ball";
+
+  // An out of a runner erased in the reconstruction is not a second out.
+  const erasedOuts = [...before.values()].filter(r => !live.has(r.key) && (r.base === 0 || r.base === 4)).length;
+  const outs = (previous?.outs ?? 0) + Math.max(0, game.outs - (previous?.actualOuts ?? 0) - erasedOuts)
+    + (error ? 1 : 0);
+  const runners: EarnedRunState["runners"] = [];
+  const decisions = new Map<string, string>();
+  function record(key: string, base: number, actualBase: number) {
+    if (actualBase === 4) {
+      decisions.set(key, outs < 3 && base >= 4 ? "E" : "");
+      if (base === 0 || base >= 4 || outs >= 3) return;
+    }
+    runners.push({ key, base: Math.min(4, base), actualBase });
+  }
+
+  // Walks force only the contiguous occupied bases starting at first.
+  let forcedThrough = 0;
+  while (walk && forcedThrough < 3 && previous?.runners.some(r => r.base === forcedThrough + 1)) forcedThrough++;
+  function progress(base: number, earnedSteps: number) {
+    if (!base) return 0;
+    return base + (walk ? Number(base <= forcedThrough) : Math.max(earnedSteps, hitBases));
+  }
+  for (const r of before.values()) {
+    if (r.actualBase === 4) record(r.key, progress(r.base, 0), 4);
+  }
+  for (const [key, {runner, actualBase}] of live) {
+    const prior = before.get(key);
+    const history = getRunnerScoreAdvances(runner);
+    // Field input initially advances forced runners as a hit. A later
+    // error decision on that play supersedes the provisional hit.
+    const steps = history.filter(a => runnerProgressRank[a.destination] > (prior?.actualBase ?? 0) &&
+      !(error && a.reason === "hit" && a.playGroup === getCurrentAdvancePlayGroup(state)) &&
+      a.reason !== "error" && a.reason !== "passed-ball" && a.reason !== "runner-interference").length;
+    if (prior) {
+      record(key, progress(prior.base, steps), actualBase);
+    } else {
+      // Catcher's interference prevents an earned run but is not an out chance.
+      const erased = isErrorResult(runner.scoreCard.result) || history[0]?.reason === "error" ||
+        history[0]?.reason === "catcher-interference" || history[0]?.reason === "runner-interference" ||
+        (key === currentKey && error);
+      const reached = key === currentKey && hitBases === 4 ? 4 : history.length ? steps : actualBase;
+      record(key, erased ? 0 : reached, actualBase);
+    }
+  }
+  return { decisions, reconstruction: { outs, actualOuts: game.outs, runners } };
+}
+
+function settleEarnedRuns(state: AppState) {
+  const { decisions, reconstruction } = projectEarnedRuns(state);
+  state.game.earnedRunState = reconstruction;
+  if (!decisions.size) return;
+  for (const { entry } of getLatestScoreLogEntries(state.scoreLog)) {
+    const text = decisions.get(getScoreLogKey(entry));
+    if (text === undefined) continue;
+    const score = entry.marks.find(mark => mark.kind === "score");
+    if (score) score.text = text;
+  }
+}
+
 export function confirmPlateAppearance(state: AppState): AppState {
   const next: AppState = structuredClone(state);
   const battingTeamKey = getBattingTeamKey(next);
   const plateCompleted = isCurrentBatterPlateAppearanceComplete(next);
   const inningEnded = next.game.outs >= 3;
 
+  settleEarnedRuns(next);
+  delete next.plate.scoringRunners;
   if (plateCompleted) {
     const currentTeamBattingOrder = getTeamBattingOrder(next, battingTeamKey);
     const nextBattingOrder = currentTeamBattingOrder >= 9 ? 1 : currentTeamBattingOrder + 1;
@@ -1491,6 +1579,7 @@ export function confirmPlateAppearance(state: AppState): AppState {
   if (plateCompleted) next.game.inningPlateIndex = (next.game.inningPlateIndex ?? 0) + 1;
 
   if (inningEnded) {
+    delete next.game.earnedRunState;
     next.game.inningPlateIndex = 0;
     next.game.outs = 0;
     next.game.runners = { first: null, second: null, third: null };

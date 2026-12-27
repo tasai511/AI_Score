@@ -641,6 +641,7 @@ export function App() {
   function handleRevertForcedAdvance(snapshot: { runners: BaseRunners; ownScore: number; opponentScore: number }) {
     setState((current) => ({
       ...current,
+      plate: { ...current.plate, scoringRunners: undefined, batterScored: undefined },
       game: {
         ...current.game,
         runners: snapshot.runners,
@@ -764,8 +765,7 @@ export function App() {
       ? [...withFieldOuts.scoreLog, buildScoreLogEntry(state, pendingFieldOuts)]
       : withFieldOuts.scoreLog;
     const nextState: AppState = {
-      ...confirmPlateAppearance(withFieldOuts),
-      scoreLog: nextScoreLog,
+      ...confirmPlateAppearance({ ...withFieldOuts, scoreLog: nextScoreLog }),
       promptedBatterKeys: endsAtBat ? [] : withFieldOuts.promptedBatterKeys
     };
 
@@ -1437,13 +1437,15 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
           className={textClass}
           x="0"
           y={line.y}
+          textLength={line.textLength}
+          lengthAdjust={line.textLength ? "spacingAndGlyphs" : undefined}
           stroke={line.strokeWidth ? "#fff" : undefined}
           strokeWidth={line.strokeWidth}
           paintOrder={line.strokeWidth ? "stroke" : undefined}
           style={{
             fill: textFill,
             fontSize: `${line.fontSize}px`,
-            ...(decoration === "rbi" ? { fontWeight: 600 } : {}),
+            ...(/[0-9]/.test(line.text) ? { fontWeight: 500 } : {}),
             ...(mark.text === "l" ? { fontFamily: "Georgia, 'Times New Roman', serif", fontStyle: "italic", fontWeight: 400 } : {})
           }}
           key={index}

@@ -129,7 +129,7 @@ export function isNonHitAdvance(mark: ScoreCellMark, marks: ScoreCellMark[]) {
 // an own-base diagonal or rounded continuation also reserves its stroke area.
 export type ScoreMarkArea = RunnerDestination | "center";
 
-export type ScoreMarkLine = { text: string; y: number; fontSize: number; strokeWidth?: number };
+export type ScoreMarkLine = { text: string; y: number; fontSize: number; textLength?: number; strokeWidth?: number };
 export type ScoreMarkVisual = {
   mark: ScoreCellMark;
   area: ScoreMarkArea;
@@ -148,6 +148,7 @@ const LABEL_GAP = 26;
 // Use conservative glyph widths so the fit also works with iOS/Android fonts.
 // Geometry includes extra allowance for the white outline of fielder marks.
 function labelWidth(line: ScoreMarkLine) {
+  if (line.textLength) return line.textLength + 6 + (line.strokeWidth ?? 0);
   const units = Array.from(line.text).reduce((sum, char) => {
     if (char === " " || char === "." || char === "I" || char === "l") return sum + 0.4;
     if (char === "-" || char === "(" || char === ")") return sum + 0.48;
@@ -191,16 +192,24 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
     const decoration = getHitLocationDecoration(mark, hitType);
     if (decoration === "infield") return make([{ text: mark.text, y: -12, fontSize: 150, strokeWidth: 12 }], 205, 205, decoration);
     if (decoration === "front" || decoration === "over") {
-      return make([{ text: mark.text, y: decoration === "front" ? -31 : 31, fontSize: 155, strokeWidth: 12 }], 220, 140, decoration);
+      return make([{ text: mark.text, y: decoration === "front" ? -31 : 31, fontSize: 168, strokeWidth: 12 }], 234, 140, decoration);
     }
-    if (decoration === "home-run") return make([{ text: mark.text, y: 35, fontSize: 155, strokeWidth: 12 }], 255, 184, decoration);
-    return make([{ text: mark.text, y: 0, fontSize: 155, strokeWidth: 12 }], 160);
+    if (decoration === "home-run") return make([{ text: mark.text, y: 35, fontSize: 168, strokeWidth: 12 }], 268, 184, decoration);
+    return make([{ text: mark.text, y: 0, fontSize: 168, strokeWidth: 12 }], 160);
   }
   if (!mark.text) return undefined;
 
+  // Fit the ink height and a fixed SVG advance width into the diagonal wedge.
+  if (/^[1-9](?:E-[1-9]|-[1-9]A?E)$/.test(mark.text)) {
+    const long = mark.text.length > 4;
+    return make([{ text: mark.text, y: 0, fontSize: long ? 137 : 150, textLength: long ? 286 : 276 }], long ? 118 : 128);
+  }
+  if (/^[1-9]E$/.test(mark.text)) {
+    return make([{ text: mark.text, y: 0, fontSize: 190, textLength: 222 }], 168);
+  }
   if (mark.kind === "fielderOut") {
     if (getFlyOutArcPath(mark)) {
-      return make([{ text: mark.text, y: 35, fontSize: 175, strokeWidth: 12 }], 270, mark.text.startsWith("F") ? 268 : 184, "fly");
+      return make([{ text: mark.text, y: 35, fontSize: 186, strokeWidth: 12 }], 270, mark.text.startsWith("F") ? 268 : 184, "fly");
     }
     if (mark.text === "K 2-3") {
       return make([{ text: "K", y: -66, fontSize: 208, strokeWidth: 12 }, { text: "2-3", y: 91, fontSize: 116, strokeWidth: 9 }], 335);
@@ -213,7 +222,7 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
     if (/^[1-9](?:-[1-9])+ T\.O$/.test(mark.text)) {
       return make([{ text: mark.text.slice(0, -4), y: -68, fontSize: 138, strokeWidth: 10 }, { text: "T.O", y: 70, fontSize: 112, strokeWidth: 9 }], 285);
     }
-    const fontSize = mark.text === "K" ? 230 : /^[1-9]-[1-9]$/.test(mark.text) ? 180 : mark.text.length > 4 ? 135 : 165;
+    const fontSize = mark.text === "K" ? 230 : /^[1-9]-[1-9]$/.test(mark.text) ? 198 : mark.text.length > 4 ? 135 : 165;
     return make([{ text: mark.text, y: 0, fontSize, strokeWidth: 12 }], fontSize + 20);
   }
 

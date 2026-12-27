@@ -83,7 +83,16 @@ export type ScoreCellMark = {
 
 export type BaseRunners = Record<BaseKey, RunnerState | null>;
 
+/** Team earned runs, reconstructed one confirmed play at a time (rule 9.16). */
+export interface EarnedRunState {
+  outs: number;
+  actualOuts: number;
+  // Zero means the runner would not have reached base. Four means home.
+  runners: { key: string; base: number; actualBase: number }[];
+}
+
 export interface GameState {
+  earnedRunState?: EarnedRunState;
   inning: number;
   /** Zero-based plate appearance within this half-inning. Optional for old saved games. */
   inningPlateIndex?: number;
@@ -117,6 +126,8 @@ export interface PlateAppearance {
   result: string;
   outNumber: number;
   batterScored?: boolean;
+  // Retain the final advance until the play (including any home outs) is confirmed.
+  scoringRunners?: RunnerState[];
   /** Explicitly selected outfield direction for the home-run decision. */
   homeRunLocation?: string;
   flyOut?: boolean;
