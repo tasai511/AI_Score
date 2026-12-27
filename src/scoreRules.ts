@@ -1,6 +1,6 @@
 ﻿import type { AdvanceReason, AppState, BaseKey, PitchType, RunnerDestination, RunnerSource, RunnerState, TeamKey } from "./types";
 
-import type { ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
+import type { BatterRecord, Player, ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
 
 export const hitMarkAssets = {
   single: "assets/single.svg",
@@ -498,6 +498,72 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
   return marks;
 }
 
+function batterRecord(player?: Player): BatterRecord {
+  return {
+    jerseyNumber: normalizeNumber(player?.jerseyNumber),
+    playerName: normalizeNumber(player?.name),
+    positionNumber: normalizeNumber(player?.positionNumber),
+    batterBox: player?.batterBox ?? "right"
+  };
+}
+
+// Re-selecting the original batter before confirmation cancels the change.
+// Keep the initial player through repeated selections, including in the first inning.
+export function selectBenchBatter(state: AppState, incomingId: string): AppState {
+  const slot = getCurrentBattingIndex(state);
+  const bench = state.ownOrder.findIndex(player => player.rowId === incomingId);
+  if (!isOwnBattingNow(state) || bench < 9 || !state.ownOrder[slot]) return state;
+  const ownOrder = [...state.ownOrder];
+  const original = state.plate.pinchHit?.original ?? ownOrder[slot];
+  [ownOrder[slot], ownOrder[bench]] = [ownOrder[bench], ownOrder[slot]];
+  const pinchHit = original.rowId === incomingId ? undefined : { original, incomingId };
+  return {
+    ...state, ownOrder, plate: { ...state.plate, pinchHit },
+    game: { ...state.game, currentBatterJerseyNumber: ownOrder[slot].jerseyNumber }
+  };
+}
+
+function batterKey(player: BatterRecord) {
+  const number = normalizeNumber(player.jerseyNumber);
+  if (/^\d+$/.test(number)) return "number:" + number;
+  const name = normalizeNumber(player.playerName);
+  return name && !/^[?？-]+$/.test(name) ? "name:" + name : "";
+}
+
+/** Only compare consecutive known batters in one lineup slot. A changed
+ * identity alone does not tell us whether this was a pinch hitter. */
+export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: number) {
+  const appearances = getLatestScoreLogEntries(entries)
+    .map(({ entry }) => entry)
+    .filter(entry => entry.teamKey === team && entry.battingOrder === slot)
+    .sort((a, b) => a.inning - b.inning || (a.inningPlateIndex ?? 0) - (b.inningPlateIndex ?? 0));
+  const changes = new Set<string>();
+  const players: (BatterRecord & { positions: string[] })[] = [];
+  function add(player: BatterRecord, pinch = false) {
+    const key = batterKey(player);
+    if (!key) return;
+    let row = players.find(item => batterKey(item) === key);
+    if (!row) {
+      row = { ...player, positions: pinch ? ["H"] : [] };
+      players.push(row);
+    }
+    const position = player.positionNumber;
+    if (position && row.positions[row.positions.length - 1] !== position) row.positions.push(position);
+  }
+  let previous = "";
+  for (const entry of appearances) {
+    const current = batterKey(entry);
+    const pinch = Boolean(entry.pinchHitFor);
+    if (entry.pinchHitFor) add(entry.pinchHitFor);
+    if (pinch || (current && previous && current.split(":")[0] === previous.split(":")[0] && previous !== current)) {
+      changes.add(getScoreLogKey(entry));
+    }
+    add(entry, pinch);
+    previous = current;
+  }
+  return { players, changes };
+}
+
 export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendingOut[] = []): ScoreLogEntry {
   const batter = getCurrentBatter(state);
   return {
@@ -508,10 +574,9 @@ export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendin
     marks: buildCurrentScoreCellMarks(state, pendingOuts),
     hitType: state.game.hitType,
     showInningEndSlash: shouldShowScorebookInningEndSlash(state, pendingOuts),
-    jerseyNumber: normalizeNumber(batter?.jerseyNumber),
-    playerName: normalizeNumber(batter?.name),
-    positionNumber: normalizeNumber(batter?.positionNumber),
-    batterBox: batter?.batterBox ?? "right"
+    ...batterRecord(batter),
+    ...(state.plate.pinchHit && state.plate.pinchHit.incomingId === batter?.rowId && isOwnBattingNow(state)
+      ? { pinchHitFor: batterRecord(state.plate.pinchHit.original) } : {})
   };
 }
 

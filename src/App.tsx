@@ -45,6 +45,8 @@ import {
   formatJerseyNumber,
   formatPlayerLabel,
   getBattingTeamKey,
+  getBatterHistory,
+  selectBenchBatter,
   getCurrentBatter,
   getCurrentBattingIndex,
   getCurrentOpponentBatter,
@@ -821,12 +823,7 @@ export function App() {
   }
 
   function substituteOwnBatter(rowId: string) {
-    const battingIndex = getCurrentBattingIndex(state);
-    updateTeamOrder("own", (rows) => {
-      const benchIndex = rows.findIndex((player) => player.rowId === rowId);
-      if (benchIndex < 0 || benchIndex === battingIndex) return rows;
-      return moveRow(moveRow(rows, benchIndex, battingIndex), battingIndex + 1, benchIndex);
-    });
+    setState(current => selectBenchBatter(current, rowId));
     closeDialog();
   }
 
@@ -1545,8 +1542,8 @@ function ScoreMatrixMarksLayer({
         </g>
         {showInningEndSlash && (
           <g className="matrix-inning-end-slash">
-            <path d="M 1218 968 L 1288 873" />
-            <path d="M 1260 968 L 1330 873" />
+            <path d="M 1180 1068 L 1394 800" />
+            <path d="M 1232 1068 L 1446 800" />
           </g>
         )}
         {placements.map((placement, index) => renderPlacedScoreMark(placement, `${placement.mark.kind}-${index}`))}
@@ -1703,39 +1700,12 @@ function ScoreOutputView({
   const SLOT_POSITION_COUNT = 3;
 
   function getSlotPlayers(battingOrder: number) {
-    const indexByKey = new Map<string, number>();
-    const players: { jerseyNumber: string; playerName: string; batterBox: BatterBox; positions: string[] }[] = [];
-    entries
-      .filter(({ entry }) => entry.battingOrder === battingOrder)
-      .forEach(({ entry }) => {
-        const key = entry.jerseyNumber || entry.playerName;
-        if (!key) return;
-        const existingIndex = indexByKey.get(key);
-        if (existingIndex === undefined) {
-          if (players.length >= SLOT_PLAYER_COUNT) return;
-          indexByKey.set(key, players.length);
-          players.push({
-            jerseyNumber: entry.jerseyNumber,
-            playerName: entry.playerName,
-            batterBox: entry.batterBox,
-            positions: entry.positionNumber ? [entry.positionNumber] : []
-          });
-          return;
-        }
-        const player = players[existingIndex];
-        if (
-          entry.positionNumber &&
-          player.positions[player.positions.length - 1] !== entry.positionNumber &&
-          player.positions.length < SLOT_POSITION_COUNT
-        ) {
-          player.positions.push(entry.positionNumber);
-        }
-      });
-
+    const { players, changes } = getBatterHistory(state.scoreLog, teamKey, battingOrder);
     if (players.length === 0) {
       const fallback = order[battingOrder - 1];
       if (fallback) {
         players.push({
+          positionNumber: fallback.positionNumber,
           jerseyNumber: fallback.jerseyNumber,
           playerName: fallback.name,
           batterBox: fallback.batterBox,
@@ -1744,11 +1714,12 @@ function ScoreOutputView({
       }
     }
 
-    return Array.from({ length: SLOT_PLAYER_COUNT }, (_, playerIndex) => {
+    const rows = Array.from({ length: SLOT_PLAYER_COUNT }, (_, playerIndex) => {
       const player = players[playerIndex] ?? null;
       const positions = Array.from({ length: SLOT_POSITION_COUNT }, (_, positionIndex) => player?.positions[positionIndex] ?? null);
       return { player, positions };
     });
+    return { rows, changes };
   }
 
   function handleCellClick(index: number) {
@@ -1786,7 +1757,7 @@ function ScoreOutputView({
           </thead>
           <tbody>
             {battingOrderSlots.flatMap((battingOrder) => {
-              const slotPlayers = getSlotPlayers(battingOrder);
+              const { rows: slotPlayers, changes } = getSlotPlayers(battingOrder);
               return slotPlayers.map(({ player, positions }, playerIndex) => (
                 <tr key={`${battingOrder}-${playerIndex}`}>
                   {playerIndex === 0 && (
@@ -1805,15 +1776,22 @@ function ScoreOutputView({
                   {playerIndex === 0 &&
                     columns.map(({ inning, column }) => {
                       const found = getEntry(battingOrder, inning, column);
+                      const changed = found && changes.has(getScoreLogKey(found.entry));
                       return (
                         <td key={`${inning}-${column}`} className="output-cell" rowSpan={SLOT_PLAYER_COUNT}>
                           {found ? (
                             <button
                               type="button"
-                              className="output-cell-button"
+                              className={found.entry.showInningEndSlash ? "output-cell-button inning-end" : "output-cell-button"}
                               aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席をやり直す`}
+                              title={changed ? (found.entry.pinchHitFor ? "代打 " : "打者変更 ") + (found.entry.playerName || formatJerseyNumber(found.entry.jerseyNumber)) : undefined}
                               onClick={() => handleCellClick(found.index)}
                             >
+                              {changed && (
+                                <svg className="batter-change-wave" viewBox="0 0 60 1025" preserveAspectRatio="none" aria-hidden="true">
+                                  <path d="M 30 54 q -34 30 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60" />
+                                </svg>
+                              )}
                               <ScoreMatrixGraphic
                                 marks={found.entry.marks}
                                 hitType={found.entry.hitType}

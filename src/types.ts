@@ -107,7 +107,10 @@ export interface GameState {
   runners: BaseRunners;
 }
 
+export type BatterRecord = Pick<ScoreLogEntry, "jerseyNumber" | "playerName" | "positionNumber" | "batterBox">;
+
 export interface PlateAppearance {
+  pinchHit?: { original: Player; incomingId: string };
   /** Number of confirmed inputs in this still-in-progress plate appearance. */
   confirmedPlayCount?: number;
   pitches: string[];
@@ -120,6 +123,8 @@ export interface PlateAppearance {
 }
 
 export interface ScoreLogEntry {
+  /** Explicit bench selection only. Older games have no substitution metadata. */
+  pinchHitFor?: BatterRecord;
   /** Identity of the runner when this logged plate appearance receives a later advance. */
   runnerId?: string;
   teamKey: TeamKey;

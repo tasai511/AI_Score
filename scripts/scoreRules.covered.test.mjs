@@ -1049,4 +1049,36 @@ function countPathCommand(path, command) {
     }
   }
 }
+// Bench substitutions and historical changes are separate signals.
+{
+  const state = clone(data.initialState);
+  const [starter] = state.ownOrder;
+  const bench = state.ownOrder[9];
+  const selected = rules.selectBenchBatter(state, bench.rowId);
+  const first = rules.buildScoreLogEntry(JSON.parse(JSON.stringify(selected)));
+  assert.equal(first.pinchHitFor.jerseyNumber, starter.jerseyNumber);
+  assert.equal(first.jerseyNumber, bench.jerseyNumber);
+  assert.equal(state.ownOrder[0].rowId, starter.rowId);
+  const cancelled = rules.selectBenchBatter(selected, starter.rowId);
+  assert.equal(rules.buildScoreLogEntry(cancelled).pinchHitFor, undefined);
+  const switchAgain = rules.selectBenchBatter(selected, state.ownOrder[10].rowId);
+  assert.equal(rules.buildScoreLogEntry(switchAgain).pinchHitFor.jerseyNumber, starter.jerseyNumber);
+  const next = rules.confirmPlateAppearance(rules.applyHomeRun(selected));
+  assert.equal(next.plate.pinchHit, undefined);
+  const history = rules.getBatterHistory([first], "own", 1);
+  assert.deepEqual(history.players.map(row => row.jerseyNumber), [starter.jerseyNumber, bench.jerseyNumber]);
+  assert.deepEqual(history.players[1].positions, ["H"]);
+  assert(history.changes.has(rules.getScoreLogKey(first)));
+  const old = rules.buildScoreLogEntry(state);
+  const changed = { ...old, inningPlateIndex: 9, jerseyNumber: "25", playerName: "Test" };
+  const later = { ...changed, inning: 2, inningPlateIndex: 0, positionNumber: "5" };
+  const mixed = [old, { ...old, teamKey: "opponent" }, { ...old, battingOrder: 2 }, changed, later];
+  const inferred = rules.getBatterHistory(mixed, "own", 1);
+  assert.deepEqual([...inferred.changes], [rules.getScoreLogKey(changed)]);
+  assert(!inferred.players[1].positions.includes("H"));
+  assert.equal(rules.getBatterHistory([...mixed, { ...changed, ...old, inningPlateIndex: 9 }, { ...old, inning: 2 }], "own", 1).changes.size, 0);
+  assert.equal(rules.getBatterHistory([old, { ...changed, jerseyNumber: "?", playerName: "" }, later], "own", 1).changes.size, 0);
+  assert.equal(rules.getBatterHistory([old, changed].map(entry => ({ ...entry, teamKey: "opponent" })), "opponent", 1).changes.size, 1);
+}
+
 console.log("scoreRules covered tests passed");
