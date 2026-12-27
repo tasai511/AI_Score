@@ -656,6 +656,7 @@ function countPathCommand(path, command) {
   let { state } = makeWalkGame(1);
   const firstSteal = rules.moveRunnerToDestination(state, "first", "second", "steal");
   const firstAdvance = firstSteal.game.runners.second.scoreAdvances.at(-1);
+  assert.equal(laterAdvancePath(firstSteal.scoreLog[0].marks), "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 920 80");
   assert.equal(firstAdvance.byBattingOrder, 2);
 
   // The first steal is confirmed, and another play happens with the same batter.
@@ -673,8 +674,9 @@ function countPathCommand(path, command) {
   assert.deepEqual(laterAdvanceMarks(logMarks), laterAdvanceMarks(liveMarks));
   assert.deepEqual(liveMarks.filter((mark) => mark.kind === "note" && mark.text === "(2)").map((mark) => mark.area), ["second", "third"]);
   const path = laterAdvancePath(liveMarks);
+  assert.equal(path, "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 920 80 M 792 80 L 540 80 Q 450 80 450 170 L 450 420");
   assert.equal(countPathCommand(path, "M"), 2);
-  assert.equal(countPathCommand(path, "Q"), 0);
+  assert.equal(countPathCommand(path, "Q"), 2);
   assert.equal(laterAdvancePath(logMarks), path);
 
   // Saved/resumed state must keep the same play identity: a third confirmed advance
@@ -686,7 +688,7 @@ function countPathCommand(path, command) {
   assert.equal(scored.game.ownScore, 1);
   assert.equal(new Set(laterAdvanceMarks(scoredMarks).map((mark) => mark.playGroup)).size, 3);
   assert.equal(countPathCommand(laterAdvancePath(scoredMarks), "M"), 3);
-  assert.equal(countPathCommand(laterAdvancePath(scoredMarks), "Q"), 0);
+  assert.equal(countPathCommand(laterAdvancePath(scoredMarks), "Q"), 3);
   assert.equal(scoredMarks.filter((mark) => mark.kind === "note" && mark.text === "(2)" && mark.area === "home").length, 0);
 }
 
@@ -699,14 +701,16 @@ function countPathCommand(path, command) {
   for (const next of [jumped, twoMovesBeforeConfirm]) {
     const marks = rules.buildRunnerScoreCellMarks(next.game.runners.third, null, "third");
     assert.equal(new Set(laterAdvanceMarks(marks).map((mark) => mark.playGroup)).size, 1);
+    assert.equal(laterAdvancePath(marks), "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 856 80 L 540 80 Q 450 80 450 170 L 450 420");
+    assert.equal(laterAdvancePath(next.scoreLog[0].marks), laterAdvancePath(marks));
     assert.equal(countPathCommand(laterAdvancePath(marks), "M"), 1);
-    assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 1);
+    assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 2);
     assert.deepEqual(marks.filter((mark) => mark.kind === "note" && mark.text === "(2)").map((mark) => mark.area), ["third"]);
   }
   // A two-base play followed by a confirmed, separate move home has two strokes.
   const scored = rules.moveRunnerToDestination(rules.confirmPlateAppearance(jumped), "third", "home", "steal");
   assert.equal(countPathCommand(laterAdvancePath(scored.scoreLog[0].marks), "M"), 2);
-  assert.equal(countPathCommand(laterAdvancePath(scored.scoreLog[0].marks), "Q"), 1);
+  assert.equal(countPathCommand(laterAdvancePath(scored.scoreLog[0].marks), "Q"), 3);
 }
 
 {
@@ -750,7 +754,7 @@ function countPathCommand(path, command) {
   const marks = rules.buildRunnerScoreCellMarks(runner, null, "third");
   assert.deepEqual(laterAdvanceMarks(marks).map((mark) => mark.playGroup), [2, 2]);
   assert.equal(countPathCommand(laterAdvancePath(marks), "M"), 1);
-  assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 1);
+  assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 2);
   assert.deepEqual(marks.filter((mark) => mark.kind === "note" && mark.text === "(2)").map((mark) => mark.area), ["third"]);
 
   // New play IDs never accidentally join old numeric groups under the same batter.
@@ -758,7 +762,25 @@ function countPathCommand(path, command) {
   mixed.scoreAdvances[2].playGroup = "play:own-1-0-2:1";
   const mixedMarks = rules.buildRunnerScoreCellMarks(mixed, null, "third");
   assert.equal(countPathCommand(laterAdvancePath(mixedMarks), "M"), 2);
-  assert.equal(countPathCommand(laterAdvancePath(mixedMarks), "Q"), 0);
+  assert.equal(countPathCommand(laterAdvancePath(mixedMarks), "Q"), 2);
+}
+
+{
+  // Every single leg uses a complete rounded quadrant. The home leg finishes
+  // near home rather than stopping midway at third.
+  const g = "play:test:0";
+  assert.equal(geometry.buildLaterAdvancePathD([{area: "third", group: g}]),
+    "M 792 80 L 540 80 Q 450 80 450 170 L 450 420");
+  assert.equal(geometry.buildLaterAdvancePathD([{area: "home", group: g}]),
+    "M 450 600 L 450 870 Q 450 960 540 960 L 792 960");
+  assert.equal(geometry.buildLaterAdvancePathD([{area: "second", group: g}, {area: "third", group: g}, {area: "home", group: g}]),
+    "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 856 80 L 540 80 Q 450 80 450 170 L 450 510 L 450 870 Q 450 960 540 960 L 792 960");
+
+  const { state } = makeWalkGame(1);
+  const scored = rules.moveRunnerToDestination(state, "first", "home", "hit");
+  assert.equal(laterAdvanceMarks(scored.scoreLog[0].marks).length, 3);
+  assert.equal(laterAdvancePath(scored.scoreLog[0].marks),
+    "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 856 80 L 540 80 Q 450 80 450 170 L 450 510 L 450 870 Q 450 960 540 960 L 792 960");
 }
 
 console.log("scoreRules covered tests passed");

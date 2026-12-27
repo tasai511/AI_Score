@@ -1,52 +1,60 @@
 import type { RunnerDestination, ScorePlayGroup } from "./types";
 
-const LATER_ADVANCE_CORNER_RADIUS = 90;
-const LATER_ADVANCE_RIGHT_X = 1270;
-const LATER_ADVANCE_TOP_Y = 110;
-const LATER_ADVANCE_LEFT_X = 450;
-const LATER_ADVANCE_TAIL_END_Y = 420;
+// These are the outer perimeter tracks of the score cell (viewBox 1382 x 1025).
+// Each destination corresponds to an entire quarter of the perimeter, not a
+// short mark in the middle of a side. Preserve the existing rounded continuation
+// line style, and leave a gap only at the ends of each independent play.
+const RADIUS = 90;
+const RIGHT_X = 1270;
+const TOP_Y = 80;
+const LEFT_X = 450;
+const BOTTOM_Y = 960;
+const FIRST_Y = 510;
+const SECOND_X = 856;
+const THIRD_Y = 510;
+const HOME_X = 856;
+const SIDE_GAP = 90;
+const HORIZONTAL_GAP = 64;
 
-// One contiguous run's stroke: a single area is a short tick on that side of the cell; a
-// run spanning multiple areas (one play advancing several bases at once) is one bent
-// stroke with a rounded corner where it turns.
 function buildAdvanceRunD(runAreas: RunnerDestination[]) {
-  const has = (area: RunnerDestination) => runAreas.includes(area);
   const parts: string[] = [];
 
-  if (has("second")) {
-    if (has("third")) {
+  runAreas.forEach((area, index) => {
+    const startsRun = index === 0;
+    const endsRun = index === runAreas.length - 1;
+
+    if (area === "second") {
+      // First -> second: right-hand side, then around the upper-right corner.
       parts.push(
-        `M ${LATER_ADVANCE_RIGHT_X} ${LATER_ADVANCE_TAIL_END_Y}`,
-        `L ${LATER_ADVANCE_RIGHT_X} ${LATER_ADVANCE_TOP_Y + LATER_ADVANCE_CORNER_RADIUS}`,
-        `Q ${LATER_ADVANCE_RIGHT_X} ${LATER_ADVANCE_TOP_Y} ${LATER_ADVANCE_RIGHT_X - LATER_ADVANCE_CORNER_RADIUS} ${LATER_ADVANCE_TOP_Y}`
+        `M ${RIGHT_X} ${FIRST_Y - SIDE_GAP}`,
+        `L ${RIGHT_X} ${TOP_Y + RADIUS}`,
+        `Q ${RIGHT_X} ${TOP_Y} ${RIGHT_X - RADIUS} ${TOP_Y}`,
+        `L ${SECOND_X + (endsRun ? HORIZONTAL_GAP : 0)} ${TOP_Y}`
       );
-    } else {
-      parts.push(`M ${LATER_ADVANCE_RIGHT_X} 620`, `L ${LATER_ADVANCE_RIGHT_X} 380`);
-    }
-  }
-  if (has("third")) {
-    if (!has("second")) parts.push(`M 990 ${LATER_ADVANCE_TOP_Y}`);
-    if (has("home")) {
+    } else if (area === "third") {
+      // Second -> third: top edge, then around the upper-left corner.
+      if (startsRun) parts.push(`M ${SECOND_X - HORIZONTAL_GAP} ${TOP_Y}`);
       parts.push(
-        `L ${LATER_ADVANCE_LEFT_X + LATER_ADVANCE_CORNER_RADIUS} ${LATER_ADVANCE_TOP_Y}`,
-        `Q ${LATER_ADVANCE_LEFT_X} ${LATER_ADVANCE_TOP_Y} ${LATER_ADVANCE_LEFT_X} ${LATER_ADVANCE_TOP_Y + LATER_ADVANCE_CORNER_RADIUS}`
+        `L ${LEFT_X + RADIUS} ${TOP_Y}`,
+        `Q ${LEFT_X} ${TOP_Y} ${LEFT_X} ${TOP_Y + RADIUS}`,
+        `L ${LEFT_X} ${THIRD_Y - (endsRun ? SIDE_GAP : 0)}`
       );
-    } else if (has("second")) {
-      parts.push(`L 920 ${LATER_ADVANCE_TOP_Y}`);
-    } else {
-      parts.push(`L 730 ${LATER_ADVANCE_TOP_Y}`);
+    } else if (area === "home") {
+      // Third -> home: left edge, then around the lower-left corner.
+      if (startsRun) parts.push(`M ${LEFT_X} ${THIRD_Y + SIDE_GAP}`);
+      parts.push(
+        `L ${LEFT_X} ${BOTTOM_Y - RADIUS}`,
+        `Q ${LEFT_X} ${BOTTOM_Y} ${LEFT_X + RADIUS} ${BOTTOM_Y}`,
+        `L ${HOME_X - HORIZONTAL_GAP} ${BOTTOM_Y}`
+      );
     }
-  }
-  if (has("home")) {
-    if (!has("third")) parts.push(`M ${LATER_ADVANCE_LEFT_X} 380`, `L ${LATER_ADVANCE_LEFT_X} 620`);
-    else parts.push(`L ${LATER_ADVANCE_LEFT_X} ${LATER_ADVANCE_TAIL_END_Y}`);
-  }
+  });
 
   return parts.join(" ");
 }
 
 // Advances only chain into one bent stroke when the SAME play carried the runner through
-// multiple bases at once; advances made on separate plays draw as separate strokes even
+// multiple bases at once; each leg rounds its own corner. Advances made on separate plays draw as separate strokes even
 // if the areas are adjacent, including moves confirmed separately under one batter.
 // Legacy groups can still be numeric batting orders.
 export function buildLaterAdvancePathD(entries: { area: RunnerDestination; group?: ScorePlayGroup }[]) {

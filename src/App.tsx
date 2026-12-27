@@ -1662,8 +1662,11 @@ function ScoreMatrixMarksLayer({
         })}
         {playMarkEntries.map(({ area, areaIndex, areaTotal, mark }, index) => {
           const coordinate = getScorePlayCoordinate(area, areaIndex, areaTotal);
+          // A continuation line reaching home now rounds the lower-left corner.
+          // Move its annotations slightly inward so the score/RBI number stays clear of it.
+          const insideHomeRunLine = area === "home" && arrowEntries.some((entry) => entry.area === "home");
           return (
-            <text className={mark.kind === "result" ? "matrix-play" : "matrix-note"} x={coordinate.x} y={coordinate.y} style={getScorePlayTextStyle(mark)} key={`${mark.text}-${index}`}>
+            <text className={mark.kind === "result" ? "matrix-play" : "matrix-note"} x={coordinate.x + (insideHomeRunLine ? 25 : 0)} y={coordinate.y - (insideHomeRunLine ? 55 : 0)} style={getScorePlayTextStyle(mark)} key={`${mark.text}-${index}`}>
               {mark.text}
             </text>
           );
