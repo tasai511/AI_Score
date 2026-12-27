@@ -1445,6 +1445,9 @@ const SCORE_MATRIX_HIT_PATHS: Record<Exclude<HitType, "">, RunnerDestination[]> 
 // local artwork stays centered in its measured design box before positioning.
 function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
   const { mark, decoration, lines, x, y, scale, area } = placement;
+  // Yomogi has generous internal whitespace. Enlarge only the lettering,
+  // leaving the placement, circles, dots and base paths fixed.
+  const inkScale = decoration || mark.kind === "out" || lines.length > 1 ? 1.08 : 1.13;
   const arcPath = decoration === "fly" ? getFlyOutArcPath(mark) : undefined;
   const textClass = mark.kind === "hitLocation" ? "matrix-hit-location" :
     mark.kind === "result" ? "matrix-play" :
@@ -1490,14 +1493,14 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
           className={textClass}
           x="0"
           y={line.y}
-          textLength={line.textLength}
+          textLength={line.textLength ? line.textLength * 1.04 : undefined}
           lengthAdjust={line.textLength ? "spacingAndGlyphs" : undefined}
           stroke={line.strokeWidth ? "#fff" : undefined}
           strokeWidth={line.strokeWidth}
           paintOrder={line.strokeWidth ? "stroke" : undefined}
           style={{
             fill: textFill,
-            fontSize: `${line.fontSize}px`,
+            fontSize: `${line.fontSize * inkScale}px`,
             ...(mark.text === "l" ? { fontStyle: "italic" } : {})
           }}
           key={index}
@@ -1536,7 +1539,7 @@ function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: num
   }
 
   return (
-    <text className="score-symbol" x={x} y={y} key={key} style={{ fontSize: `${128 * scale}px` }}>
+    <text className="score-symbol" x={x} y={y} key={key} style={{ fontSize: `${140 * scale}px` }}>
       {symbol}
     </text>
   );
@@ -1556,7 +1559,7 @@ function DoublePlayBracket({ part }: { part: DoublePlayPart }) {
     <g className="matrix-double-play" data-part={part} fill="#171717">
       <path d={paths[part]} fill="none" stroke="#171717" strokeWidth="22" strokeLinecap="round" />
       {(part === "top" || part === "split") && (
-        <text x="136" y="881" textLength="207" lengthAdjust="spacingAndGlyphs" style={{ fontSize: "165px", fontWeight: 400 }}>DP</text>
+        <text x="136" y="881" textLength="207" lengthAdjust="spacingAndGlyphs" style={{ fontSize: "180px", fontWeight: 400 }}>DP</text>
       )}
     </g>
   );
