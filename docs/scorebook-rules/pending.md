@@ -30,6 +30,6 @@ Covered 以外のルールは、今回の内部実装対象から外す。
 | 走塁妨害 | Too Advanced | 初心者向け初期版には重い |
 | 守備妨害 | Too Advanced | 妨害種別、対象ランナー、アウト処理が複雑 |
 | 野手選択 | Not Covered | FCを選ぶ入力がない |
-| 併殺 | Partially Covered | DP表記と連続した送球経路が不足する |
+| 併殺 | Partially Covered | DP表記に対応。未入力の送球経路やミスプレイは推定しない |
 | ランダウンプレー | Too Advanced | 複数送球経路、FC/エラー/帰塁の判断が重い |
 | わからない入力 | Not Covered | 「？」として保持する入力とあとから修正する導線がない |

@@ -1128,7 +1128,7 @@ function scoreRunner(state: AppState, runner: RunnerState) {
 
   const lastAdvance = runner.scoreAdvances?.[runner.scoreAdvances.length - 1];
   const rbi = lastAdvance ? rbiAdvanceReasons.has(lastAdvance.reason) : false;
-  const key = earnedRunnerKey(state, runner);
+  const key = runnerCellKey(state, runner);
   const scoreText = projectEarnedRuns(state).decisions.get(key) ?? "";
   updateRunnerScoreLogEntryInPlace(state, runner, null, null, [
     { kind: "score", text: scoreText, area: "center" },
@@ -1263,6 +1263,7 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
   } else {
     const runner = next.game.runners[source];
     if (runner) {
+      (next.plate.runnerOutKeys ??= []).push(runnerCellKey(next, runner));
       updateRunnerScoreLogEntryInPlace(
         next,
         runner,
@@ -1318,6 +1319,7 @@ export function applyHomeRunnerOut(state: AppState, source: RunnerSource, result
       entry.marks.some((mark) => mark.kind === "advance" && mark.area === "home" && mark.playGroup === group)
     );
     if (scored) {
+      (next.plate.runnerOutKeys ??= []).push(getScoreLogKey(scored.entry));
       next.scoreLog[scored.index] = {
         ...scored.entry,
         marks: buildHomeRunnerOutMarks(scored.entry.marks, resultLabel, Math.min(3, next.game.outs + 1))
@@ -1523,7 +1525,7 @@ export function canUseDroppedThirdStrike(state: AppState) {
   return hasTwoStrikes && (!state.game.runners.first || state.game.outs >= 2);
 }
 
-function earnedRunnerKey(state: AppState, runner: RunnerState) {
+function runnerCellKey(state: AppState, runner: RunnerState) {
   if (runner.scoreLogKey) return runner.scoreLogKey;
   const index = getRunnerScoreLogIndex(state, runner);
   return index >= 0 ? getScoreLogKey(state.scoreLog[index]) : runner.id;
@@ -1538,7 +1540,7 @@ function projectEarnedRuns(state: AppState) {
   const currentKey = getCurrentScoreLogKey(state);
   const live = new Map<string, { runner: RunnerState; actualBase: number }>();
   function add(runner: RunnerState, actualBase: number) {
-    live.set(earnedRunnerKey(state, runner), { runner, actualBase });
+    live.set(runnerCellKey(state, runner), { runner, actualBase });
   }
   for (const base of ["first", "second", "third"] as const) {
     const runner = game.runners[base];
@@ -1613,12 +1615,64 @@ function settleEarnedRuns(state: AppState) {
   }
 }
 
-export function confirmPlateAppearance(state: AppState): AppState {
+// 9.11: one confirmed play with two distinct, consecutive outs. Keep the
+// link on the out marks themselves so replacing a cell drops its old link.
+function recordDoublePlay(state: AppState, hasError: boolean) {
+  const keys = state.plate.runnerOutKeys ?? [];
+  if (!keys.length || hasError || isErrorResult(state.plate.result)) return;
+  const participants = state.plate.outNumber ? [...keys, getCurrentScoreLogKey(state)] : keys;
+  if (participants.length !== 2 || participants[0] === participants[1]) return;
+  const cells = getLatestScoreLogEntries(state.scoreLog).filter(({entry}) =>
+    entry.teamKey === getBattingTeamKey(state) && entry.inning === state.game.inning &&
+    participants.includes(getScoreLogKey(entry)));
+  if (cells.length !== 2) return;
+  const [first, second] = cells.map(({entry}) => entry.marks.find(m => m.kind === "out"));
+  if (!first || !second) return;
+  const numbers = [outSymbols.indexOf(first.text), outSymbols.indexOf(second.text)];
+  if (Math.min(...numbers) < 1 || Math.max(...numbers) !== state.game.outs ||
+      Math.abs(numbers[0] - numbers[1]) !== 1) return;
+  const group = `dp:${getCurrentAdvancePlayGroup(state)}:${state.scoreLog.length}`;
+  first.playGroup = group;
+  second.playGroup = group;
+}
+
+export type DoublePlayPart = "top" | "middle" | "through" | "bottom" | "end" | "split";
+export function getDoublePlayParts(scoreLog: ScoreLogEntry[]) {
+  const parts = new Map<string, DoublePlayPart>();
+  const pairs = new Map<string, ScoreLogEntry[]>();
+  for (const {entry} of getLatestScoreLogEntries(scoreLog)) {
+    const group = entry.marks.find(m => m.kind === "out")?.playGroup;
+    if (typeof group !== "string" || !group.startsWith("dp:")) continue;
+    const pair = pairs.get(group) ?? [];
+    pair.push(entry);
+    pairs.set(group, pair);
+  }
+  for (const pair of pairs.values()) {
+    if (pair.length !== 2) continue;
+    const [a, b] = pair.sort((x, y) => (x.inningPlateIndex ?? 0) - (y.inningPlateIndex ?? 0));
+    if (a.teamKey !== b.teamKey || a.inning !== b.inning) continue;
+    if (a.battingOrder >= b.battingOrder || getScorebookColumn(a.inningPlateIndex) !== getScorebookColumn(b.inningPlateIndex)) {
+      parts.set(getScoreLogKey(a), "split");
+      parts.set(getScoreLogKey(b), "split");
+      continue;
+    }
+    parts.set(getScoreLogKey(a), "top");
+    parts.set(getScoreLogKey(b), b.battingOrder === a.battingOrder + 1 ? "bottom" : "end");
+    for (let order = a.battingOrder + 1; order < b.battingOrder; order++) {
+      parts.set(getScoreLogKey({...a, battingOrder: order}), order === a.battingOrder + 1 ? "middle" : "through");
+    }
+  }
+  return parts;
+}
+
+export function confirmPlateAppearance(state: AppState, hasFieldError = false): AppState {
   const next: AppState = structuredClone(state);
   const battingTeamKey = getBattingTeamKey(next);
   const plateCompleted = isCurrentBatterPlateAppearanceComplete(next);
   const inningEnded = next.game.outs >= 3;
 
+  recordDoublePlay(next, hasFieldError);
+  delete next.plate.runnerOutKeys;
   settleEarnedRuns(next);
   delete next.plate.scoringRunners;
   if (plateCompleted) {

@@ -128,6 +128,8 @@ export interface PlateAppearance {
   batterScored?: boolean;
   // Retain the final advance until the play (including any home outs) is confirmed.
   scoringRunners?: RunnerState[];
+  /** Cleared after every 確定, even when the batter stays at the plate. */
+  runnerOutKeys?: string[];
   /** Explicitly selected outfield direction for the home-run decision. */
   homeRunLocation?: string;
   flyOut?: boolean;

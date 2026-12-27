@@ -1162,4 +1162,43 @@ function countPathCommand(path, command) {
   assert.equal(number(rules.classifyCurrentPlay(rules.applyHomeRun(sameBatter))), "2");
 }
 
+// DP links are per confirmed play and per cell, independent of scorebook row order.
+{
+  const parts = s => [...rules.getDoublePlayParts(s.scoreLog).values()];
+  const force = s => rules.applyFieldOut(s, "first", "6-4", "second");
+  const ground = s => rules.applyFieldOut(s, "batter", "4-3", "first", false);
+  const one = makeWalkGame(1).state;
+  const pair = confirmLoggedPlate(ground(force(one)));
+  assert.deepEqual(parts(JSON.parse(JSON.stringify(pair))), ["top", "bottom"]);
+  assert.deepEqual(pair.scoreLog.map(e => e.marks.find(m => m.kind === "out").text), ["I", "II"]);
+  assert.deepEqual(parts(one), []);
+  const replay = {...pair.scoreLog[1], marks: [{kind:"out", area:"center", text:"II"}]};
+  assert.equal(rules.getDoublePlayParts([...pair.scoreLog, replay]).size, 0);
+  const separate = rules.confirmPlateAppearance(force(one));
+  assert.deepEqual(parts(confirmLoggedPlate(ground(separate))), []);
+  const misplay = ground(force(one));
+  assert.deepEqual(parts(rules.confirmPlateAppearance({...misplay, scoreLog:[...misplay.scoreLog, rules.buildScoreLogEntry(misplay)]}, true)), []);
+  const wrap = confirmLoggedPlate(ground(force(makeWalkGame(1, 9).state)));
+  assert.deepEqual(parts(wrap), ["split", "split"]);
+  const strike = applyPitches(one, ["strike","strike","strike"]);
+  assert.deepEqual(parts(confirmLoggedPlate(rules.applyFieldOut(strike, "first", "CS 2-4", "second"))), ["top", "bottom"]);
+  const two = makeWalkGame(2).state;
+  const fly = rules.applyFieldOut(two, "batter", "8", undefined, true);
+  const doubled = confirmLoggedPlate(rules.applyFieldOut(fly, "second", "8-4 T.O", "second"));
+  assert.deepEqual(parts(doubled), ["top","end","middle"]);
+  const runners = rules.applyFieldOut(force(two), "second", "5-6", "third");
+  assert.deepEqual(parts(rules.confirmPlateAppearance(runners)), ["top","bottom"]);
+  assert.deepEqual(parts(confirmLoggedPlate(ground(runners))), [], "triple play is not DP");
+  const afterOne = confirmLoggedPlate(ground(clone(data.initialState)));
+  const walk = confirmLoggedPlate(applyPitches(afterOne, ["ball","ball","ball","ball"]));
+  const ended = confirmLoggedPlate(ground(force(walk)));
+  assert.deepEqual(parts(ended), ["top","bottom"]);
+  assert.equal(ended.game.outs, 0);
+  assert.equal(ended.scoreLog.at(-1).showInningEndSlash, true);
+  const lead = confirmLoggedPlate(rules.moveRunnerToDestination(clone(data.initialState), "batter", "third", "hit", "7"));
+  const atHome = rules.advanceRunner(lead, "third", "hit");
+  const caught = rules.applyHomeRunnerOut(atHome, "third", "5-2", lead.game.runners.third.id);
+  assert.deepEqual(parts(confirmLoggedPlate(ground(caught))), ["top","bottom"]);
+}
+
 console.log("scoreRules covered tests passed");

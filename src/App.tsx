@@ -57,6 +57,8 @@ import {
   getScorebookColumns,
   getScoreLogKey,
   getDuplicateValues,
+  getDoublePlayParts,
+  type DoublePlayPart,
   getForceOutCoveringPosition,
   getRelayFieldingPosition,
   isCurrentBatterPlateAppearanceComplete,
@@ -767,7 +769,7 @@ export function App() {
       ? [...withFieldOuts.scoreLog, buildScoreLogEntry(state, pendingFieldOuts)]
       : withFieldOuts.scoreLog;
     const nextState: AppState = {
-      ...confirmPlateAppearance({ ...withFieldOuts, scoreLog: nextScoreLog }),
+      ...confirmPlateAppearance({ ...withFieldOuts, scoreLog: nextScoreLog }, pendingFieldErrors.length > 0),
       promptedBatterKeys: endsAtBat ? [] : withFieldOuts.promptedBatterKeys
     };
 
@@ -1492,16 +1494,38 @@ function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: num
   );
 }
 
+// Draw each section inside the pitch strip so the shared grid stays intact.
+function DoublePlayBracket({ part }: { part: DoublePlayPart }) {
+  const paths = {
+    top: "M332 460 Q284 462 284 550 V898 Q284 1002 234 1025",
+    middle: "M234 0 Q284 23 284 127 V1025",
+    through: "M284 0 V1025",
+    end: "M284 0 V475 Q284 563 332 565",
+    bottom: "M234 0 Q284 23 284 127 V475 Q284 563 332 565",
+    split: "M332 465 Q284 470 284 565 V770 Q284 840 237 854"
+  };
+  return (
+    <g className="matrix-double-play" data-part={part} fill="#171717">
+      <path d={paths[part]} fill="none" stroke="#171717" strokeWidth="22" strokeLinecap="round" />
+      {(part === "top" || part === "split") && (
+        <text x="136" y="881" textLength="207" lengthAdjust="spacingAndGlyphs" style={{ fontSize: "165px", fontWeight: 400 }}>DP</text>
+      )}
+    </g>
+  );
+}
+
 function ScoreMatrixMarksLayer({
   marks,
   hitType = "",
   showInningEndSlash = false,
+  doublePlay,
   pitchOffset = 0,
   pitchTotal
 }: {
   marks: ScoreCellMark[];
   hitType?: HitType;
   showInningEndSlash?: boolean;
+  doublePlay?: DoublePlayPart;
   pitchOffset?: number;
   pitchTotal?: number;
 }) {
@@ -1538,7 +1562,9 @@ function ScoreMatrixMarksLayer({
             <path d={buildLaterAdvancePathD(arrowEntries)} />
           </g>
         )}
-        <g>
+        {doublePlay && <DoublePlayBracket part={doublePlay} />}
+        <g transform={doublePlay ? (doublePlay === "top" || doublePlay === "split"
+          ? "translate(23 -24) scale(.78)" : "translate(23 60) scale(.78 .88)") : undefined}>
           {pitchMarks.map((mark, index) => {
             const coordinate = getPitchSymbolCoordinate(pitchOffset + index, effectivePitchTotal);
             return renderScorePitchSymbol(mark.text, coordinate.x, coordinate.y, pitchSymbolScale, `${mark.text}-${index}`);
@@ -1564,6 +1590,7 @@ function ScoreMatrixGraphic({
   ghostMarks,
   ghostHitType = "",
   ghostShowInningEndSlash = false,
+  doublePlay,
   paper = false
 }: {
   marks: ScoreCellMark[];
@@ -1573,6 +1600,7 @@ function ScoreMatrixGraphic({
   ghostMarks?: ScoreCellMark[];
   ghostHitType?: HitType;
   ghostShowInningEndSlash?: boolean;
+  doublePlay?: DoublePlayPart;
   paper?: boolean;
 }) {
   const mainPitchCount = marks.filter((mark) => mark.kind === "pitch").length;
@@ -1610,7 +1638,7 @@ function ScoreMatrixGraphic({
             />
           </g>
         )}
-        <ScoreMatrixMarksLayer marks={marks} hitType={hitType} showInningEndSlash={showInningEndSlash} pitchTotal={pitchTotal} />
+        <ScoreMatrixMarksLayer marks={marks} doublePlay={doublePlay} hitType={hitType} showInningEndSlash={showInningEndSlash} pitchTotal={pitchTotal} />
       </svg>
     </div>
   );
@@ -1693,6 +1721,7 @@ function ScoreOutputView({
   const maxLoggedInning = entries.reduce((max, { entry }) => Math.max(max, entry.inning), 0);
   const inningCount = Math.max(9, state.game.inning, maxLoggedInning);
   const columns = getScorebookColumns(entries.map(({ entry }) => entry), inningCount);
+  const doublePlays = getDoublePlayParts(state.scoreLog);
   const entryByKey = new Map(entries.map((record) => [getScoreLogKey(record.entry), record]));
   const battingOrderSlots = Array.from({ length: 9 }, (_, index) => index + 1);
 
@@ -1780,6 +1809,7 @@ function ScoreOutputView({
                   {playerIndex === 0 &&
                     columns.map(({ inning, column }) => {
                       const found = getEntry(battingOrder, inning, column);
+                      const dp = doublePlays.get(getScoreLogKey({ teamKey, inning, battingOrder, inningPlateIndex: column * 9 }));
                       const changed = found && changes.has(getScoreLogKey(found.entry));
                       return (
                         <td key={`${inning}-${column}`} className="output-cell" rowSpan={SLOT_PLAYER_COUNT}>
@@ -1788,6 +1818,7 @@ function ScoreOutputView({
                               type="button"
                               className={found.entry.showInningEndSlash ? "output-cell-button inning-end" : "output-cell-button"}
                               aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席をやり直す`}
+                              aria-description={dp && dp !== "middle" && dp !== "through" ? "併殺 DP" : undefined}
                               title={changed ? (found.entry.pinchHitFor ? "代打 " : "打者変更 ") + (found.entry.playerName || formatJerseyNumber(found.entry.jerseyNumber)) : undefined}
                               onClick={() => handleCellClick(found.index)}
                             >
@@ -1797,6 +1828,7 @@ function ScoreOutputView({
                                 </svg>
                               )}
                               <ScoreMatrixGraphic
+                                doublePlay={dp}
                                 marks={found.entry.marks}
                                 hitType={found.entry.hitType}
                                 showInningEndSlash={found.entry.showInningEndSlash}
@@ -1805,7 +1837,7 @@ function ScoreOutputView({
                               />
                             </button>
                           ) : (
-                            <ScoreMatrixGraphic marks={[]} className="score-matrix-output" paper />
+                            <ScoreMatrixGraphic marks={[]} doublePlay={dp} className="score-matrix-output" paper />
                           )}
                         </td>
                       );

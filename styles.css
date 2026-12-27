@@ -3093,3 +3093,11 @@ i.red {
     padding-top: 3px;
   }
 }
+
+/* Leave the substitution wave its own space in a shared DP pitch strip. */
+.batter-change-wave + .score-matrix-output .matrix-double-play text {
+  transform: translateX(42px) scaleX(.87);
+}
+.batter-change-wave + .score-matrix-output .matrix-double-play + g > g {
+  translate: 14px 0;
+}
