@@ -1498,8 +1498,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
           style={{
             fill: textFill,
             fontSize: `${line.fontSize}px`,
-            ...(mark.kind !== "out" ? { fontWeight: /[0-9]/.test(line.text) ? 500 : 400 } : {}),
-            ...(mark.text === "l" ? { fontFamily: "Georgia, 'Times New Roman', serif", fontStyle: "italic", fontWeight: 400 } : {})
+            ...(mark.text === "l" ? { fontStyle: "italic" } : {})
           }}
           key={index}
         >

@@ -1,6 +1,7 @@
 ﻿@import "@fontsource/yomogi/400.css";
 
 :root {
+  --score-pen: "Yomogi", "Hiragino Maru Gothic ProN", "Yu Kyokasho", serif;
   --own-team-color: #ff4048;
   --own-team-color-rgb: 255 64 72;
   --opponent-team-color: #2a8dff;
@@ -690,7 +691,6 @@ input {
 .output-view {
   --scorebook-green: #18894c;
   --note-size: 0.68rem;
-  --score-pen: "Yomogi", "Hiragino Maru Gothic ProN", "Yu Kyokasho", serif;
   min-width: 0;
   padding: 14px 12px 40px;
 }
@@ -1202,15 +1202,8 @@ i.red {
 }
 
 .matrix-overlay text {
-  font-family:
-    Meiryo,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Hiragino Sans",
-    "Yu Gothic",
-    "Segoe UI",
-    sans-serif;
-  font-weight: 900;
+  font-family: var(--score-pen);
+  font-weight: 400;
   text-anchor: middle;
   dominant-baseline: central;
 }
@@ -1258,9 +1251,7 @@ i.red {
 
 .matrix-out {
   fill: #111;
-  font-family: Georgia, "Times New Roman", serif;
   font-size: 330px;
-  font-weight: 800;
   letter-spacing: 0;
 }
 
