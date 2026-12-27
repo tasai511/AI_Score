@@ -2859,13 +2859,13 @@ i.red {
   position: absolute;
   inset: auto 0 -3px;
   height: 1px;
-  background: repeating-linear-gradient(to right, #94b6a5 0 3px, transparent 3px 7px);
+  background: #ceded5;
   pointer-events: none;
 }
 .score-shell .player-summary-main::after { bottom: -4px; }
 .score-shell .pitcher-select {
   padding-left: 27px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Ccircle cx='11' cy='11' r='10' fill='%23fff7e4' stroke='%23153f3c' stroke-width='1.3'/%3E%3Cpath d='M2 8Q10 10 9 20M13 2Q12 11 20 14' stroke='%23dc4734' fill='none' stroke-width='1.6' stroke-dasharray='2 1'/%3E%3C/svg%3E") no-repeat left center / 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Ccircle cx='11' cy='11' r='10' fill='%23fff7e4' stroke='%23153f3c' stroke-width='1.3'/%3E%3Cpath d='M2 8Q10 10 9 20M13 2Q12 11 20 14' stroke='%23dc4734' fill='none' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat left center / 20px;
 }
 .score-shell .pitcher-select > span,
 .score-shell .player-copy p {

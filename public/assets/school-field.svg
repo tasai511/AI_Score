@@ -98,7 +98,6 @@
   <!-- Grass and sideline shelter -->
   <use xlink:href="#lawn" stroke-width="1.9" fill="#b4ddd0"/>
   <use xlink:href="#lawn" stroke="none" fill="url(#dots)" opacity=".2"/>
-  <path d="M-58 338.8Q195 242.2 448 338.8V672.3Q195 773.7 -58 672.3" stroke="#1b604f" stroke-width="1.1" stroke-dasharray="3 4"/>
   <g transform="translate(344 659) scale(.9)">
     <path d="M-36 18V-8M35 18V-8" stroke-width="2.2"/>
     <path d="M-40 -10L-22 -24H20L40 -10V-6H-40Z" fill="#5a94bd" stroke-width="1.5"/>
@@ -115,16 +114,19 @@
 
   <!-- Sand and chalk -->
   <path d="M25 491C69 315 321 315 365 491L250 613Q251 690 195 690Q139 690 140 613Z" fill="#ebb17e" stroke-width="1.8"/>
-  <path d="M32 490C75 324 315 324 358 490L244 611Q245 683 195 683Q145 683 146 611Z" stroke="#a35842" stroke-width="1.1" stroke-dasharray="3 4"/>
-  <path d="M83 505L195 392L307 505L195 625Z" stroke="#df9c6b" stroke-width="15"/>
   <circle cx="195" cy="514" r="26" fill="#da9667" stroke="#a86048" stroke-width="1.2"/>
-  <circle cx="195" cy="514" r="22" stroke="#ffdab1" stroke-dasharray="3 4"/>
-  <circle cx="195" cy="626" r="44" stroke="#fff7e4" stroke-width="2"/>
-  <path d="M-58 372L195 625L448 372 M167 608H186V643H167Z M204 608H223V643H204Z M36 551L48 539L85 576L73 588 M354 551L342 539L305 576L317 588" stroke="#fffdf3" stroke-width="2.3"/>
+  <!-- Both foul lines project from the back point of home (195,631).
+       Keep the batter boxes clear and chalk only the foul side of the arc. -->
+  <g stroke="#fffdf3" stroke-width="2.1">
+    <path d="M-58 378L161 597 M229 597L448 378"/>
+    <path d="M161 597A48.083 48.083 0 1 0 229 597"/>
+    <path d="M162 601H182V641H162Z M208 601H228V641H208Z"/>
+    <path d="M36 551L48 539L85 576L73 588 M354 551L342 539L305 576L317 588"/>
+  </g>
 
   <!-- Base centers projected from FIELD_IMAGE_POINTS in App.tsx -->
   <use xlink:href="#base" x="82.92" y="504.79"/>
   <use xlink:href="#base" x="194.8" y="392.15"/>
   <use xlink:href="#base" x="307.08" y="504.79"/>
-  <path d="M185.76 616.69H203.76V626.69L194.76 634.69L185.76 626.69Z" fill="#fffdf3" stroke-width="1.2"/>
+  <path d="M186 613H204V622L195 631L186 622Z" fill="#fffdf3" stroke-width="1.2"/>
 </svg>

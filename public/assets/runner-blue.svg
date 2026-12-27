@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="50" height="56" viewBox="-25 -28 50 56" stroke-linecap="round" stroke-linejoin="round">
-  <g transform="rotate(12)">
+  <g transform="scale(-1 1) rotate(12)">
     <path d="M-2 5L-10 13L-17 8M0 6L9 11L7 20H13" fill="none" stroke="#fffdf3" stroke-width="10"/>
     <path d="M-2 5L-10 13L-17 8M0 6L9 11L7 20H13" fill="none" stroke="#153f3c" stroke-width="6.5"/>
     <path d="M-2 5L-10 13L-16 9M0 6L9 11L7 18" fill="none" stroke="#fffdf3" stroke-width="3.4"/>
