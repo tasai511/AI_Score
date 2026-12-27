@@ -15,8 +15,8 @@ This audit only covers score-cell notation. It does not claim that the app is a 
 | Ground out by throw is `fielder-out maker`, e.g. `6-3` | Keeps `6-3` style for first-base throw outs |
 | First baseman fields and steps on first base | Displays `3A`, not `3-3` |
 | First baseman fields and pitcher covers first base | Displays `3-1A` |
-| Foul fly uses `F` plus fielder number | Adds `F` only for foul-zone catch flow |
-| Normal fly does not use `F` | Fair fly out label is the fielder number only |
+| Foul fly uses `F` plus fielder number and fly arc | Foul-zone catch flow records `F5` etc. with a visible arc spanning the entire label, as in the [federation notation p. 1](https://www.ssbb.jp/wp/wp-content/uploads/2023/04/zennanren_official_mark_201911.pdf#page=1) |
+| Normal fly has an arc above the fielder number | Explicit caught-fly decision records an arc, without F on a fair catch. Larger black arc and digit on both input and output. Explicit non-fly outs do not get an arc even if their label is numeric; old saved marks retain the legacy behavior. |
 | Passed ball is `P` | Displays `P`, not `PB` |
 | Batter interference is `IF` | Displays `IF`, not Japanese text |
 | Obstruction is `OB` | Displays `OB`, not Japanese text |
@@ -41,9 +41,7 @@ These still differ from the article. They should not be treated as fully impleme
 | Swinging strike differs from looking strike | Current UI has one strike input and one strike symbol | Requires new input or strike-type state |
 | Bunt foul and bunt swing have extra marks | No bunt input | Requires UI/input support |
 | Three-bunt failure has `K` with wavy underline | No bunt input | Requires UI/input support and new drawing |
-| Fly out has an arc over the fielder number | Current logic can output the number, but does not draw the arc | Requires score-cell drawing support |
 | Liner out has a line over the fielder number | No liner input | Requires UI/input support and drawing |
-| Foul fly has `F` plus fly arc | Current logic can output `F5`, but does not draw the arc | Requires score-cell drawing support |
 | Bunt foul fly has `F`, fly arc, and bunt mark | No bunt-fly distinction | Requires UI/input support and drawing |
 | Hit landing point uses fielder number plus dot position | Current hit location stores the fielder number, but not over/line/landing-dot position | Requires additional input/data/drawing |
 | Doubles/triples distinguish over/line by dot position | Current long-hit display cannot encode dot placement | Requires additional input/data/drawing |

@@ -909,4 +909,37 @@ function countPathCommand(path, command) {
   assert.equal(rules.classifyCurrentPlaySteals(moved, pendingHomeOut), moved, "A failed triple steal is not a successful DS");
 }
 
+// Fly arcs use the explicit catch decision for new records and retain the
+// same interpretation of legacy numeric/F-prefixed catch labels.
+{
+  for (const [result, flyOut] of [["8", true], ["F5", true], ["6", false], ["6-3", false], ["3A", false]]) {
+    const state = clone(data.initialState);
+    const pending = [{ source: "batter", resultLabel: result, flyOut }];
+    const preview = rules.buildCurrentScoreCellMarks(state, pending);
+    const logged = rules.buildScoreLogEntry(state, pending);
+    const resolved = rules.applyFieldOut(state, "batter", result, undefined, flyOut);
+    const finalized = rules.buildCurrentScoreCellMarks(resolved);
+    for (const marks of [preview, logged.marks, finalized]) {
+      const mark = marks.find((mark) => mark.kind === "fielderOut" && mark.text === result);
+      assert(mark, result);
+      assert.equal(Boolean(geometry.getFlyOutArcPath(mark)), flyOut, result);
+      assert(marks.some((mark) => mark.kind === "out" && mark.text === "I"));
+      assert.equal(marks.filter((mark) => mark.kind === "advance" && mark.area !== "pitch").length, 0);
+    }
+    assert.deepEqual(finalized, preview);
+    assert.deepEqual(JSON.parse(JSON.stringify(logged)).marks, logged.marks);
+  }
+  assert.equal(geometry.getFlyOutArcPath({ kind: "fielderOut", text: "8" }), "M -76 -96 Q 0 -218 76 -96");
+  assert.equal(geometry.getFlyOutArcPath({ kind: "fielderOut", text: "F5" }), "M -118 -96 Q 0 -218 118 -96");
+  for (const mark of [
+    { kind: "fielderOut", text: "8", flyOut: false },
+    { kind: "hitLocation", text: "8" },
+    ...["K", "6-3", "CS", "6-5 T.O", "3A", "F"].map((text) => ({ kind: "fielderOut", text, flyOut: true }))
+  ]) assert.equal(geometry.getFlyOutArcPath(mark), undefined);
+  const runnerMarks = rules.buildRunnerScoreCellMarks(makeRunner("r", 1), {
+    source: "first", destination: "second", resultLabel: "4", outNumber: 1
+  }, "first");
+  assert.equal(geometry.getFlyOutArcPath(runnerMarks.find((mark) => mark.kind === "fielderOut")), undefined);
+}
+
 console.log("scoreRules covered tests passed");

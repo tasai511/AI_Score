@@ -18,7 +18,7 @@ import type {
   TeamKey
 } from "./types";
 import { initialState } from "./data";
-import { buildLaterAdvancePathD } from "./scorebookGeometry";
+import { buildLaterAdvancePathD, getFlyOutArcPath } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { buildGameSummary, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
@@ -74,6 +74,7 @@ type PendingFieldOut = {
   destination?: RunnerDestination;
   runnerId?: string;
   resultLabel?: string;
+  flyOut?: boolean;
 };
 type PitchAdvanceType = Extract<PitchType, "ball" | "dead">;
 type PendingPitchContext = "live-count" | "dead-ball" | null;
@@ -664,11 +665,12 @@ export function App() {
     source: RunnerSource,
     resultLabel?: string,
     runnerId?: string,
-    destination?: RunnerDestination
+    destination?: RunnerDestination,
+    flyOut?: boolean
   ) {
     setPendingFieldOuts((current) => [
       ...current.filter((fieldOut) => fieldOut.nodeId !== nodeId),
-      { nodeId, source, destination, runnerId, resultLabel }
+      { nodeId, source, destination, runnerId, resultLabel, flyOut }
     ]);
     setNeedsPlateConfirm(true);
   }
@@ -744,7 +746,7 @@ export function App() {
       return applyHomeRunnerOut(current, fieldOut.source, fieldOut.resultLabel, fieldOut.runnerId);
     }
 
-    return applyFieldOut(current, resolvePendingFieldOutSource(current, fieldOut), fieldOut.resultLabel, fieldOut.destination);
+    return applyFieldOut(current, resolvePendingFieldOutSource(current, fieldOut), fieldOut.resultLabel, fieldOut.destination, fieldOut.flyOut);
   }
 
   function handleConfirmPlate() {
@@ -1450,8 +1452,11 @@ function getScoreFielderOutTextStyle(mark: ScoreCellMark, coordinate: { x: numbe
 }
 
 function renderScoreFielderOutMark(mark: ScoreCellMark, coordinate: { x: number; y: number }, key: string) {
-  const textStyle = getScoreFielderOutTextStyle(mark, coordinate);
-  const isCaughtFlyResult = /^F?[1-9]$/.test(mark.text);
+  const arcPath = getFlyOutArcPath(mark);
+  const textStyle = arcPath
+    // Keep the larger arc clear of the dotted infield diamond.
+    ? { x: coordinate.x + 65, y: coordinate.y + 35, fontSize: 175, strokeWidth: 12 }
+    : getScoreFielderOutTextStyle(mark, coordinate);
 
   if (mark.text === "K 2-3") {
     return (
@@ -1498,11 +1503,11 @@ function renderScoreFielderOutMark(mark: ScoreCellMark, coordinate: { x: number;
 
   return (
     <g transform={`translate(${textStyle.x} ${textStyle.y})`} key={key}>
-      {isCaughtFlyResult && (
-        <>
-          <path d="M -50 -108 Q 0 -156 50 -108" fill="none" stroke="#fff" strokeWidth="22" strokeLinecap="round" />
-          <path d="M -50 -108 Q 0 -156 50 -108" fill="none" stroke="#111" strokeWidth="10" strokeLinecap="round" />
-        </>
+      {arcPath && (
+        <g className="matrix-fly-arc" aria-hidden="true">
+          <path d={arcPath} fill="none" stroke="#fff" strokeWidth="30" strokeLinecap="round" />
+          <path d={arcPath} fill="none" stroke="#111" strokeWidth="18" strokeLinecap="round" />
+        </g>
       )}
       <text x="0" y="0" fill="#111" stroke="#fff" strokeWidth={textStyle.strokeWidth} paintOrder="stroke" style={{ fontSize: `${textStyle.fontSize}px` }}>
         {mark.text}
@@ -2147,7 +2152,8 @@ function FieldStage({
     source: RunnerSource,
     resultLabel?: string,
     runnerId?: string,
-    destination?: RunnerDestination
+    destination?: RunnerDestination,
+    flyOut?: boolean
   ) => void;
   onInitialFieldErrorDecision: (fieldingPosition?: string) => void;
   onThrowErrorDecision: (resultLabel: string) => void;
@@ -4827,7 +4833,9 @@ function FieldStage({
         decidedNode.id,
         resolvedRunnerSource,
         getFieldFlyOutResultLabel({ ...decidedNode, runnerSource: resolvedRunnerSource }),
-        resolvedRunnerId
+        resolvedRunnerId,
+        undefined,
+        true
       );
       return;
     }
@@ -4844,7 +4852,8 @@ function FieldStage({
         resolvedRunnerSource,
         getFieldOutResultLabel({ ...decidedNode, runnerSource: resolvedRunnerSource }),
         resolvedRunnerId,
-        decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : undefined
+        decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : undefined,
+        false
       );
       return;
     }

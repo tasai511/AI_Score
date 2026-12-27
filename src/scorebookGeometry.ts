@@ -1,4 +1,4 @@
-import type { RunnerDestination, ScorePlayGroup } from "./types";
+import type { RunnerDestination, ScoreCellMark, ScorePlayGroup } from "./types";
 
 // These are the outer perimeter tracks of the score cell (viewBox 1382 x 1025).
 // Each destination corresponds to an entire quarter of the perimeter, not a
@@ -85,3 +85,14 @@ export function buildLaterAdvancePathD(entries: { area: RunnerDestination; group
   return runs.map((run) => buildAdvanceRunD(run)).join(" ");
 }
 
+
+
+/** Scorebook fly marks: a visible arc over the full label (including F on a foul fly).
+ * Numeric legacy marks without metadata keep their existing arc; new explicitly
+ * non-fly outs must never acquire an arc just because the label is one digit.
+ */
+export function getFlyOutArcPath(mark: ScoreCellMark): string | undefined {
+  if (mark.kind !== "fielderOut" || mark.flyOut === false || !/^F?[1-9]$/.test(mark.text)) return undefined;
+  const halfWidth = mark.text.startsWith("F") ? 118 : 76;
+  return `M ${-halfWidth} -96 Q 0 -218 ${halfWidth} -96`;
+}

@@ -14,9 +14,8 @@ Covered 以外のルールは、今回の内部実装対象から外す。
 | 先行ランナーのフォースアウト | Partially Covered | フォースアウトや送球間の扱いが不足する |
 | タッグアウト | Partially Covered | タッグした守備者とT.O表記が不足する |
 | ベース踏みアウト、ベースカバーアウト | Partially Covered | A/B/Cやベースカバー選手の区別が不足する |
-| フライアウト | Partially Covered | フライ記号とライナー区別が不足する |
 | ライナーアウト | Not Covered | ライナー入力がない |
-| ファールフライアウト | Partially Covered | 専用表記とバントフライ区別が不足する |
+| バントファールフライ | Not Covered | 通常のファールフライ表記は対応済み。バントの識別入力がない |
 | 二塁打、三塁打 | Partially Covered | 長打種類、打球位置、線上/頭上の区別が不足する |
 | 打点 | Not Covered | 打点入力や自動判定に必要な情報がない |
 | 犠打 | Not Covered | バントや犠打の入力がない |

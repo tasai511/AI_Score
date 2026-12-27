@@ -111,6 +111,7 @@ export type ScoreCellPendingOut = {
   destination?: RunnerDestination;
   runnerId?: string;
   resultLabel?: string;
+  flyOut?: boolean;
   outNumber?: number;
   leftOnBase?: boolean;
 };
@@ -282,7 +283,12 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
     marks.push({
       kind: "fielderOut",
       text: result,
-      area: "first"
+      area: "first",
+      // A single digit can also be the result of a non-fly out at a base.
+      // Retain legacy behavior only when the old record has no out-type detail.
+      ...(isBatterCaughtOutResult(result) ? {
+        flyOut: pendingBatterOutEntry?.fieldOut.flyOut ?? state.plate.flyOut ?? true
+      } : {})
     });
   } else if (currentBatterDroppedThirdStrike) {
     marks.push({
@@ -471,7 +477,8 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
       marks.push({
         kind: "fielderOut",
         text: pendingOutLabel,
-        area: noteArea
+        area: noteArea,
+        ...(isBatterCaughtOutResult(pendingOutLabel) ? { flyOut: pendingOut.source === "batter" && pendingOut.flyOut === true } : {})
       });
     }
   }
@@ -1128,7 +1135,7 @@ function markCurrentBatterReachedOnFieldersChoice(state: AppState, resultLabel?:
   state.game.hitType = "";
 }
 
-export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel?: string, destination?: RunnerDestination): AppState {
+export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel?: string, destination?: RunnerDestination, flyOut?: boolean): AppState {
   const next: AppState = structuredClone(state);
   next.game.firstPitchEntered = true;
   next.game.gameStarted = true;
@@ -1136,6 +1143,7 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
   if (source === "batter") {
     removeCurrentBatterFromBases(next);
     next.plate.result = normalizeBatterOutResult(resultLabel || next.plate.result || "アウト");
+    next.plate.flyOut = flyOut;
     next.game.hitType = "";
     next.game.balls = 0;
     next.game.strikes = 0;
@@ -1168,7 +1176,7 @@ export function buildHomeRunnerOutMarks(marks: ScoreCellMark[], resultLabel: str
     !(mark.area === "home" && (mark.kind === "advance" || mark.kind === "note" || mark.kind === "fielderOut"))
   );
   const outLabel = getPendingOutLabel(resultLabel);
-  if (outLabel) result.push({ kind: "fielderOut", text: outLabel, area: "home" });
+  if (outLabel) result.push({ kind: "fielderOut", text: outLabel, area: "home", ...(isBatterCaughtOutResult(outLabel) ? { flyOut: false } : {}) });
   if (outNumber > 0) result.push({ kind: "out", text: outSymbols[outNumber] ?? "?", area: "center" });
   return result;
 }

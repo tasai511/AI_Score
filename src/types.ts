@@ -73,6 +73,8 @@ export type ScoreCellMark = {
   text: string;
   area?: "pitch" | "center" | "result" | "first" | "second" | "third" | "home";
   over?: boolean;
+  /** Whether a fielder-out label represents an explicitly caught fly. */
+  flyOut?: boolean;
   arrow?: boolean;
   playGroup?: ScorePlayGroup;
 };
@@ -110,6 +112,7 @@ export interface PlateAppearance {
   result: string;
   outNumber: number;
   batterScored?: boolean;
+  flyOut?: boolean;
 }
 
 export interface ScoreLogEntry {
