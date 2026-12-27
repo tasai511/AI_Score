@@ -3125,9 +3125,8 @@ i.red {
 .score-shell .play-decision-actions .error-text.selected { background: #945000; }
 
 /* Lineup and scorebook share the live scoring palette and team caps. */
-.phone-shell:has(.order-view, .output-view),
-.order-view,
-.output-view {
+.phone-shell:has(.order-view),
+.order-view {
   background: var(--paper);
   color: var(--paper-ink);
 }
@@ -3272,26 +3271,3 @@ i.red {
 }
 .output-team-switch button:active { box-shadow: inset 0 2px var(--paper-ink); }
 .output-team-switch button:focus-visible { outline: 2px solid #bd4925; }
-.output-grid {
-  --scorebook-green: #297257;
-  color: var(--paper-ink);
-  background: var(--paper-card);
-}
-.output-grid thead th,
-.output-grid thead th.output-col-name,
-.output-grid thead th.output-col-order {
-  background: var(--paper-green);
-  color: var(--paper-card);
-  font-weight: 700;
-}
-.output-grid td.output-col-order {
-  background: #e2f0dd;
-  color: var(--paper-green);
-  font-weight: 700;
-}
-.output-grid td.output-col-name,
-.output-grid td.output-cell { background: var(--paper-card); }
-.output-grid td.output-cell-supplement { background: #eef4e6; }
-.output-grid tbody tr:nth-child(3n+1) td.output-col-name { font-weight: 700; }
-.output-cell-button:hover .score-matrix-output,
-.output-cell-button:focus-visible .score-matrix-output { outline-color: var(--paper-green); }
