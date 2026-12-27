@@ -120,6 +120,8 @@ export interface GameState {
 export type BatterRecord = Pick<ScoreLogEntry, "jerseyNumber" | "playerName" | "positionNumber" | "batterBox">;
 
 export interface PlateAppearance {
+  /** Defensive jersey per delivery. Empty strings mark unidentified pitchers. */
+  pitchOwners?: string[];
   pinchHit?: { original: Player; incomingId: string };
   /** Number of confirmed inputs in this still-in-progress plate appearance. */
   confirmedPlayCount?: number;
@@ -137,6 +139,8 @@ export interface PlateAppearance {
 }
 
 export interface ScoreLogEntry {
+  /** Defensive jersey per delivery. Empty strings mark unidentified pitchers. */
+  pitchOwners?: string[];
   /** Explicit bench selection only. Older games have no substitution metadata. */
   pinchHitFor?: BatterRecord;
   /** Identity of the runner when this logged plate appearance receives a later advance. */

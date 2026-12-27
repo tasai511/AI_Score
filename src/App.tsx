@@ -23,6 +23,7 @@ import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { buildGameSummary, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
+  addDelivery, battingTotals, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
   advanceRunner,
   applyFieldOut,
@@ -536,6 +537,10 @@ export function App() {
     // call this multiple times, including before React renders the first update.
     if (playSnapshotTaken.current) return;
     playSnapshotTaken.current = true;
+    // Include pre-pitch lineup and pitcher changes when this plate is edited later.
+    if (!current.plate.confirmedPlayCount && !current.plate.pitches.length && !current.plate.result) {
+      preAtBatSnapshotRef.current = stripScoreLog(current);
+    }
     historyStackRef.current = [...historyStackRef.current, structuredClone(current)];
     setHistoryDepth(historyStackRef.current.length);
   }
@@ -731,10 +736,11 @@ export function App() {
     });
   }
 
-  function handleFieldPlayStarted() {
+  function handleFieldPlayStarted(contact = false) {
     captureInputSnapshot(state);
     setState((current) => ({
       ...current,
+      plate: contact ? addDelivery(current) : current.plate,
       game: {
         ...current.game,
         gameStarted: true
@@ -916,6 +922,9 @@ export function App() {
   const batterText = ownBatting
     ? `${state.game.battingOrder}番 ${currentOwnBatter?.name ?? "未登録"}`
     : `${state.game.battingOrder}番 ${formatPlayerLabel(currentOpponentBatter, state.game.currentOpponentBatterJerseyNumber) || "未登録"}`;
+  const activePitcher = pitcherNumber(state);
+  const pitchCount = useMemo(() => pitchingTotals(state, battingTeamKey, correctionActive).rows.get(activePitcher)?.total ?? 0,
+    [state, battingTeamKey, activePitcher, correctionActive]);
   const pitcherText = ownBatting
     ? formatPlayerLabel(opponentPitcher, state.game.currentOpponentPitcherJerseyNumber) || "?"
     : formatPlayerLabel(currentPitcher, state.game.currentPitcherJerseyNumber) || "?";
@@ -1021,6 +1030,7 @@ export function App() {
                         <span className="player-name-text">{pitcherText}</span>
                         <span className="edit-cue" aria-hidden="true" />
                       </b>
+                      <small className="live-pitches">{!activePitcher && "不明計 "}{pitchCount}球</small>
                     </button>
                     <div className="batter-row">
                       <img className="batter-icon" src={batterAsset(ownBatting)} alt="" />
@@ -1756,6 +1766,83 @@ function TitleScreen({
   );
 }
 
+const battingColumns = [
+  ["appearances", "打席"], ["runs", "得点"], ["hits", "安打"],
+  ["walks", "四球"], ["hbp", "死球"], ["strikeouts", "三振"]
+] as const;
+
+function GameTables({ state, teamKey, inningCount }: { state: AppState; teamKey: TeamKey; inningCount: number }) {
+  const teams: TeamKey[] = state.ownTeam.battingSide === "top" ? ["own", "opponent"] : ["opponent", "own"];
+  const name = (key: TeamKey) => key === "own" ? state.ownTeam.shortName || state.ownTeam.name || "自チーム" : getOpponentName(state);
+  const innings = Array.from({ length: inningCount }, (_, i) => i + 1);
+  const entries = getLatestScoreLogEntries(state.scoreLog).map(item => item.entry);
+  const selected = entries.filter(e => e.teamKey === teamKey);
+  const inningHeaders = innings.map(i => <th key={i}>{i}</th>);
+  const played = (team: TeamKey, i: number) => i < state.game.inning ||
+    (i === state.game.inning && (team === teams[0] || state.game.half === "裏"));
+  const statsCells = (group: ScoreLogEntry[]) => {
+    const stats = battingTotals(group);
+    return battingColumns.map(([key]) => <td key={key}>{stats[key]}</td>);
+  };
+  return (
+    <section className="game-tables" aria-label="試合集計">
+      <div className="stat-scroll">
+        <table className="inning-stats" aria-label="回別得点">
+          <thead><tr><th>回別得点</th>{inningHeaders}<th>計</th><th>安打</th></tr></thead>
+          <tbody>{teams.map(key => {
+            const group = entries.filter(e => e.teamKey === key);
+            return <tr key={key}><td>{name(key)}</td>{innings.map(i => {
+              const inning = group.filter(e => e.inning === i);
+              return <td key={i}>{played(key, i) || inning.length ? battingTotals(inning).runs : ""}</td>;
+            })}<td>{key === "own" ? state.game.ownScore : state.game.opponentScore}</td><td>{battingTotals(group).hits}</td></tr>;
+          })}</tbody>
+        </table>
+      </div>
+      {teams.map((defense, index) => {
+        const batting = teams[1 - index];
+        const { rows, estimated } = pitchingTotals(state, batting);
+        const order = defense === "own" ? state.ownOrder : state.opponentOrder;
+        const pitchers = [...rows.entries()];
+        return <section key={defense}>
+          <h3>投球数　<span>{name(defense)}</span></h3>
+          <div className="stat-scroll">
+            <table className="inning-stats" aria-label={name(defense) + "の投球数"}>
+              <thead><tr><th>投手</th><th>計</th>{inningHeaders}</tr></thead>
+              <tbody>{pitchers.map(([number, row]) => (
+                <tr key={number}><td>{number ? formatPlayerLabel(order.find(p => p.jerseyNumber === number), number) : "投手不明"}</td>
+                  <td>{row.total}</td>{innings.map(i => <td key={i}>{row.innings[i]}</td>)}</tr>
+              ))}</tbody>
+              <tfoot><tr><th>合計</th><td>{pitchers.reduce((sum, [, r]) => sum + r.total, 0)}</td>
+                {innings.map(i => <td key={i}>{pitchers.reduce((sum, [, r]) => sum + (r.innings[i] ?? 0), 0) || (played(batting, i) ? 0 : "")}</td>)}</tr></tfoot>
+            </table>
+          </div>
+          {estimated && <p>旧記録の球数は概算です。投手不明に含めています。</p>}
+        </section>;
+      })}
+      <section>
+        <h3>打撃成績　<span>{name(teamKey)}</span></h3>
+        <div className="stat-scroll">
+          <table aria-label="打撃成績">
+            <thead><tr><th>打順・選手</th>{battingColumns.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
+            <tbody>{Array.from({ length: 9 }, (_, index) => {
+              const groups: ScoreLogEntry[][] = [];
+              for (const entry of selected.filter(e => e.battingOrder === index + 1)) {
+                const group = groups.find(g => sameBatter(g[0], entry));
+                if (group) group.push(entry);
+                else groups.push([entry]);
+              }
+              return groups.map((group, j) => <tr key={index + "-" + j}>
+                <td>{index + 1}　{group[0].playerName || formatJerseyNumber(group[0].jerseyNumber) || "？"}</td>{statsCells(group)}
+              </tr>);
+            })}</tbody>
+            <tfoot><tr><th>合計</th>{statsCells(selected)}</tr></tfoot>
+          </table>
+        </div>
+      </section>
+    </section>
+  );
+}
+
 function ScoreOutputView({
   state,
   teamKey,
@@ -1922,6 +2009,7 @@ function ScoreOutputView({
           </tbody>
         </table>
       </div>
+      <GameTables state={state} teamKey={teamKey} inningCount={inningCount} />
     </section>
   );
 }
@@ -2111,7 +2199,7 @@ function FieldStage({
   onBatterBoxChange: (box: BatterBox) => void;
   onFieldFoulStart: () => boolean;
   onPitchAdvanceAnimationComplete: (type: PitchAdvanceType) => void;
-  onFieldPlayStarted: () => void;
+  onFieldPlayStarted: (contact?: boolean) => void;
   onHomeRun: (hitLocation?: string) => void;
   onPlateActionLockChange: (locked: boolean) => void;
   setFieldSelection: Dispatch<SetStateAction<string | null>>;
@@ -4570,7 +4658,7 @@ function FieldStage({
     }
     setFieldSelection(target.key);
     setAdvanceTarget(null);
-    onFieldPlayStarted();
+    onFieldPlayStarted(shouldAutoAdvanceBatterOnHit);
     if (shouldAutoAdvanceBatterOnHit) {
       preForcedAdvanceRef.current = {
         runners: structuredClone(state.game.runners),

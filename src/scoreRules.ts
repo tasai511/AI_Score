@@ -602,6 +602,7 @@ export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendin
     inning: state.game.inning,
     inningPlateIndex: state.game.inningPlateIndex ?? 0,
     marks,
+    pitchOwners: state.plate.pitchOwners,
     hitType: getScoreHitType(marks, state.game.hitType),
     showInningEndSlash: endsInning,
     ...batterRecord(batter),
@@ -1216,7 +1217,10 @@ export function advanceRunner(state: AppState, source: RunnerSource, reason: Adv
   if (reason === "dropped-third-strike") {
     // Two strikes may include fouls. Only append the deciding pitch if
     // the user hasn't already entered the strikeout.
-    if (next.plate.result !== "K") next.plate.pitches.push("✕");
+    if (next.plate.result !== "K") {
+      next.plate = addDelivery(next);
+      next.plate.pitches.push("✕");
+    }
     else if (next.game.outs > 0) next.game.outs -= 1;
     next.plate.outNumber = 0;
     next.plate.result = advanceReasonLabels[reason];
@@ -1810,6 +1814,7 @@ export function applyPitch(state: AppState, type: PitchType): AppState {
   };
 
   const next: AppState = structuredClone(state);
+  next.plate = addDelivery(next);
   next.game.firstPitchEntered = true;
   next.game.gameStarted = true;
 
@@ -1857,4 +1862,72 @@ export function applyPitch(state: AppState, type: PitchType): AppState {
 
   syncRunnerFirst(next);
   return next;
+}
+
+// A pitch can end with a batted ball or HP, neither of which has its own pitch mark.
+export function pitcherNumber(state: AppState) {
+  const defendingOwn = !isOwnBattingNow(state);
+  const number = defendingOwn ? state.game.currentPitcherJerseyNumber : state.game.currentOpponentPitcherJerseyNumber;
+  const order = defendingOwn ? state.ownOrder : state.opponentOrder;
+  const jersey = normalizeNumber(number || order.find(p => p.positionNumber === "1")?.jerseyNumber);
+  return /^\d+$/.test(jersey) ? jersey : "";
+}
+
+export function addDelivery(state: AppState) {
+  const previous = state.plate.pitchOwners ?? state.plate.pitches.map(() => "");
+  return { ...state.plate, pitchOwners: [...previous, pitcherNumber(state)] };
+}
+
+function legacyDeliveries(entry: ScoreLogEntry) {
+  const pitches = entry.marks.filter(m => m.kind === "pitch");
+  const contact = entry.marks.some(m => m.kind === "hitLocation" || ((m.area === "first" || m.area === "result") &&
+    (m.kind === "result" || m.kind === "fielderOut") && !/^(B|K|K 2-3)$/.test(m.text)));
+  const foulCatch = entry.marks.some(m => m.flyOut && m.text.startsWith("F")) && pitches[pitches.length - 1]?.text === "△";
+  return Array<string>(pitches.length + Number((contact || !!entry.hitType) && !foulCatch)).fill("");
+}
+
+export function pitchingTotals(state: AppState, batting: TeamKey, correction = false) {
+  const rows = new Map<string, { total: number; innings: Record<number, number> }>();
+  let estimated = false;
+  const add = (inning: number, numbers: string[]) => {
+    for (const number of numbers) {
+      const row = rows.get(number) ?? { total: 0, innings: {} as Record<number, number> };
+      row.total++;
+      row.innings[inning] = (row.innings[inning] ?? 0) + 1;
+      rows.set(number, row);
+    }
+  };
+  for (const { entry } of getLatestScoreLogEntries(state.scoreLog)) {
+    if (entry.teamKey !== batting) continue;
+    if (correction && (entry.inning > state.game.inning ||
+      (entry.inning === state.game.inning && (entry.inningPlateIndex ?? 0) >= (state.game.inningPlateIndex ?? 0)))) continue;
+    if (!entry.pitchOwners) estimated = true;
+    add(entry.inning, entry.pitchOwners ?? legacyDeliveries(entry));
+  }
+  if (getBattingTeamKey(state) === batting) {
+    add(state.game.inning, state.plate.pitchOwners ?? state.plate.pitches.map(() => ""));
+  }
+  return { rows, estimated };
+}
+
+export function battingTotals(entries: ScoreLogEntry[]) {
+  const totals = { appearances: 0, runs: 0, hits: 0, walks: 0, hbp: 0, strikeouts: 0 };
+  for (const entry of entries) {
+    const has = (label: string) => entry.marks.some(m =>
+      (m.kind === "result" || m.kind === "fielderOut") && m.text === label);
+    // A caught stealing may close the inning during an unfinished plate appearance.
+    if (!entry.marks.some(m => m.kind === "result" || m.kind === "hitLocation" || m.kind === "fielderOut" ||
+      m.kind === "score" || (m.kind === "advance" && m.area === "first"))) continue;
+    totals.appearances++;
+    if (entry.marks.some(m => m.kind === "score")) totals.runs++;
+    if (entry.marks.some(m => m.kind === "hitLocation" || (m.kind === "advance" && m.area === "first" && m.nonHit === false)) || entry.hitType === "home-run") totals.hits++;
+    if (has("B")) totals.walks++;
+    if (has("HP")) totals.hbp++;
+    if (has("K") || has("K 2-3")) totals.strikeouts++;
+  }
+  return totals;
+}
+
+export function sameBatter(a: BatterRecord, b: BatterRecord) {
+  return batterKey(a) === batterKey(b);
 }

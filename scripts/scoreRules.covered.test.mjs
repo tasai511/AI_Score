@@ -1306,4 +1306,43 @@ function countPathCommand(path, command) {
   assert(!forced.scoreLog[0].marks.some(m => m.area === "second" && m.kind === "note"));
 }
 
+// Count deliveries by the actual pitcher, not by the pitcher who ended the plate.
+{
+  let s = clone(data.initialState);
+  s.ownTeam.battingSide = "top";
+  s.game.currentOpponentPitcherJerseyNumber = "11";
+  const pitch = type => { s = rules.applyPitch(s, type); };
+  pitch("strike");
+  pitch("foul");
+  pitch("foul");
+  s.game.currentOpponentPitcherJerseyNumber = "33";
+  pitch("ball");
+  pitch("dead");
+  const entry = rules.buildScoreLogEntry(s);
+  assert.deepEqual(entry.pitchOwners, ["11", "11", "11", "33", "33"]);
+  assert.equal(rules.battingTotals([entry]).hbp, 1);
+  assert.equal(rules.pitchingTotals(s, "own").rows.get("11").total, 3);
+  s = rules.confirmPlateAppearance({ ...s, scoreLog: [entry] });
+  assert.equal(rules.pitchingTotals(s, "own").rows.get("33").total, 2);
+  assert.equal(rules.pitchingTotals(s, "opponent").rows.size, 0);
+  const corrected = { ...entry, pitchOwners: ["11"] };
+  const next = { ...entry, inning: 2, pitchOwners: ["11","33"] };
+  s.scoreLog = [entry, corrected, next];
+  const totals = rules.pitchingTotals(s, "own");
+  assert.equal(totals.rows.get("11").total, 2);
+  assert.deepEqual(totals.rows.get("33").innings, { 2: 1 });
+  s.scoreLog = [{ ...entry, pitchOwners: undefined }];
+  const old = rules.pitchingTotals(s, "own");
+  assert.equal(old.estimated, true);
+  assert.equal(old.rows.get("").total, 5);
+  s.scoreLog = [{...entry, pitchOwners: [], marks: []}];
+  assert.equal(rules.pitchingTotals(s, "own").rows.size, 0);
+  assert.equal(rules.battingTotals(s.scoreLog).appearances, 0);
+}
+{
+  let s = clone(data.initialState);
+  for (let i = 0; i < 3; i++) s = rules.applyPitch(s, "strike");
+  assert.equal(rules.battingTotals([rules.buildScoreLogEntry(s)]).strikeouts, 1);
+  assert.equal(rules.advanceRunner(s, "batter", "dropped-third-strike").plate.pitchOwners.length, 3);
+}
 console.log("scoreRules covered tests passed");
