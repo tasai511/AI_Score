@@ -1061,6 +1061,57 @@ function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceRe
   };
 }
 
+// Rule 9.04. The runner may cross home before the scorer selects the
+// fielding verdict. Revisit only this play, never a prior score by this batter.
+export function classifyCurrentPlay(
+  state: AppState,
+  outs: ScoreCellPendingOut[] = [],
+  errors: { homeRunnerId?: string }[] = []
+): AppState {
+  const current = classifyCurrentPlaySteals(state, outs, errors.length > 0);
+  if (!current.plate.scoringRunners?.length) return current;
+  // During a batted play the field UI labels force outs "6-4", tags
+  // "6-4 T.O" and caught stealing "CS ...". A fly plus a tag isn't a GDP.
+  const forces = outs.filter(o => o.source !== "batter" && isForceOutResult(o.resultLabel)).length;
+  const groundOut = outs.some(o => o.source === "batter" && !o.flyOut &&
+    (o.destination === "first" || isBatterGroundOutResult(o.resultLabel ?? "") || /A$/.test(o.resultLabel ?? "")));
+  const forceDoublePlay = forces >= 2 || (forces === 1 && groundOut);
+  const batterError = isErrorResult(current.plate.result);
+  const next = { ...current, plate: { ...current.plate } };
+  next.plate.scoringRunners = current.plate.scoringRunners.map(original => {
+    if (isCurrentBatterRunner(current, original)) return original;
+    const index = getRunnerScoreLogIndex(current, original);
+    const entry = current.scoreLog[index];
+    if (!entry?.marks.some(m => m.kind === "score")) return original;
+    const last = original.scoreAdvances[original.scoreAdvances.length - 1];
+    if (!last || last.destination !== "home" || last.playGroup !== getCurrentAdvancePlayGroup(current)) return original;
+
+    // A verdict at home can follow the provisional animation. It affects
+    // this runner only. A separate error elsewhere need not cancel a hit.
+    const homeError = errors.some(e => e.homeRunnerId === original.id);
+    const runner = homeError && last.reason !== "error" ? {
+      ...original, scoreAdvances: [...original.scoreAdvances.slice(0, -1), { ...last, reason: "error" as const }]
+    } : original;
+    // No input describes whether the runner would have scored without a
+    // fielding error. Do not assume an RBI on a provisional hit in that case.
+    const rbi = rbiAdvanceReasons.has(last.reason) && !homeError && !batterError && !forceDoublePlay;
+    const number = getScoringBatterNumberText(current.game.battingOrder, rbi);
+    const marks = entry.marks.map(m => m.kind === "note" && m.area === "home" && /^(?:[1-9]|[①-⑨])$/.test(m.text)
+      ? { ...m, text: number } : m);
+    if (homeError && !marks.some(m => m.kind === "note" && m.area === "home" && m.text === "E")) {
+      marks.push({ kind: "note", area: "home", text: "E" });
+    }
+    if (homeError) {
+      const scoreIndex = marks.findIndex(m => m.kind === "score");
+      marks[scoreIndex] = { ...marks[scoreIndex], text: "" };
+    }
+    if (next.scoreLog === current.scoreLog) next.scoreLog = [...current.scoreLog];
+    next.scoreLog[index] = { ...entry, marks };
+    return runner;
+  });
+  return next;
+}
+
 function scoreRunner(state: AppState, runner: RunnerState) {
   (state.plate.scoringRunners ??= []).push(runner);
   if (runner.teamKey === "own") {

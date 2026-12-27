@@ -36,7 +36,7 @@ import {
   buildRunnerScoreCellMarks,
   buildScoreLogEntry,
   canUseDroppedThirdStrike,
-  classifyCurrentPlaySteals,
+  classifyCurrentPlay,
   confirmPlateAppearance,
   fieldOutResultLabels,
   formatBatterGroundOutResultLabel,
@@ -71,6 +71,7 @@ import {
 } from "./scoreRules";
 
 type DialogMode = "batter" | "pitcher" | null;
+type PendingFieldError = { nodeId: string; homeRunnerId?: string };
 type PendingFieldOut = {
   nodeId: string;
   source: RunnerSource;
@@ -243,7 +244,7 @@ export function App() {
   const [needsPlateConfirm, setNeedsPlateConfirm] = useState(false);
   const [fieldResetToken, setFieldResetToken] = useState(0);
   const [pendingFieldOuts, setPendingFieldOuts] = useState<PendingFieldOut[]>([]);
-  const [pendingFieldErrorIds, setPendingFieldErrorIds] = useState<string[]>([]);
+  const [pendingFieldErrors, setPendingFieldErrors] = useState<PendingFieldError[]>([]);
   const [pitchAdvanceRequest, setPitchAdvanceRequest] = useState<PitchAdvanceRequest | null>(null);
   const [pendingPitchContext, setPendingPitchContext] = useState<PendingPitchContext>(null);
   const [liveScorePreviewActive, setLiveScorePreviewActive] = useState(false);
@@ -304,7 +305,7 @@ export function App() {
 
   function resetTransientInputState() {
     setPendingFieldOuts([]);
-    setPendingFieldErrorIds([]);
+    setPendingFieldErrors([]);
     setPitchAdvanceRequest(null);
     setPendingPitchContext(null);
     setLiveScorePreviewActive(false);
@@ -672,6 +673,7 @@ export function App() {
     destination?: RunnerDestination,
     flyOut?: boolean
   ) {
+    setPendingFieldErrors((current) => current.filter(error => error.nodeId !== nodeId));
     setPendingFieldOuts((current) => [
       ...current.filter((fieldOut) => fieldOut.nodeId !== nodeId),
       { nodeId, source, destination, runnerId, resultLabel, flyOut }
@@ -689,12 +691,12 @@ export function App() {
     setNeedsPlateConfirm(true);
   }
 
-  function clearFieldOutDecision(nodeId: string, decision?: "safe" | "error") {
+  function clearFieldOutDecision(nodeId: string, decision?: "safe" | "error", homeRunnerId?: string) {
     setPendingFieldOuts((current) => current.filter((fieldOut) => fieldOut.nodeId !== nodeId));
     if (decision) {
-      setPendingFieldErrorIds((current) => [
-        ...current.filter((id) => id !== nodeId),
-        ...(decision === "error" ? [nodeId] : [])
+      setPendingFieldErrors((current) => [
+        ...current.filter((error) => error.nodeId !== nodeId),
+        ...(decision === "error" ? [{ nodeId, homeRunnerId }] : [])
       ]);
     }
   }
@@ -757,7 +759,7 @@ export function App() {
     const withFieldOuts = refreshScoreLogWithRunners(
       pendingFieldOuts.reduce(
         (next, fieldOut) => applyPendingFieldOutDecision(next, fieldOut),
-        classifyCurrentPlaySteals(state, pendingFieldOuts, pendingFieldErrorIds.length > 0)
+        classifyCurrentPlay(state, pendingFieldOuts, pendingFieldErrors)
       )
     );
     const endsAtBat = isCurrentBatterPlateAppearanceComplete(withFieldOuts) || withFieldOuts.game.outs >= 3;
@@ -777,7 +779,7 @@ export function App() {
 
     setState(nextState);
     setPendingFieldOuts([]);
-    setPendingFieldErrorIds([]);
+    setPendingFieldErrors([]);
     setPitchAdvanceRequest(null);
     setPendingPitchContext(null);
     setLiveScorePreviewActive(false);
@@ -984,7 +986,7 @@ export function App() {
                   </div>
                   <ScoreCell state={state} pendingOuts={pendingFieldOuts} ghostEntry={correctionGhostEntry} />
                 </div>
-                <RunnerScoreStrip state={state} baseState={runnerScoreBaseState} pendingOuts={pendingFieldOuts} hasErrorVerdict={pendingFieldErrorIds.length > 0} />
+                <RunnerScoreStrip state={state} baseState={runnerScoreBaseState} pendingOuts={pendingFieldOuts} pendingErrors={pendingFieldErrors} />
               </div>
             </section>
 
@@ -1445,7 +1447,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
           style={{
             fill: textFill,
             fontSize: `${line.fontSize}px`,
-            ...(/[0-9]/.test(line.text) ? { fontWeight: 500 } : {}),
+            ...(mark.kind !== "out" ? { fontWeight: /[0-9]/.test(line.text) ? 500 : 400 } : {}),
             ...(mark.text === "l" ? { fontFamily: "Georgia, 'Times New Roman', serif", fontStyle: "italic", fontWeight: 400 } : {})
           }}
           key={index}
@@ -1850,14 +1852,14 @@ function RunnerScoreStrip({
   state: rawState,
   baseState,
   pendingOuts = [],
-  hasErrorVerdict = false
+  pendingErrors = []
 }: {
   state: AppState;
   baseState: AppState;
   pendingOuts?: PendingFieldOut[];
-  hasErrorVerdict?: boolean;
+  pendingErrors?: PendingFieldError[];
 }) {
-  const state = classifyCurrentPlaySteals(rawState, pendingOuts, hasErrorVerdict);
+  const state = classifyCurrentPlay(rawState, pendingOuts, pendingErrors);
   function getRunnerForScoreStrip(runner: RunnerState | null) {
     if (isScorebookCurrentBatterRunner(state, runner)) return null;
     return runner;
@@ -1999,7 +2001,7 @@ function FieldStage({
   onInitialFieldErrorDecision: (fieldingPosition?: string) => void;
   onThrowErrorDecision: (resultLabel: string) => void;
   onRevertForcedAdvance: (snapshot: { runners: BaseRunners; ownScore: number; opponentScore: number }) => void;
-  onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error") => void;
+  onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error", homeRunnerId?: string) => void;
   onBatterBoxChange: (box: BatterBox) => void;
   onFieldFoulStart: () => boolean;
   onPitchAdvanceAnimationComplete: (type: PitchAdvanceType) => void;
@@ -4710,7 +4712,8 @@ function FieldStage({
       return;
     }
 
-    onFieldDecisionCleared(nodeId, decision === "safe" || decision === "error" ? decision : undefined);
+    onFieldDecisionCleared(nodeId, decision === "safe" || decision === "error" ? decision : undefined,
+      getJudgementDestination(decidedNode) === "home" ? resolvedRunnerId ?? undefined : undefined);
 
     if ((decision === "safe" || decision === "error") && resolvedRunnerSource) {
       const destination = decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : getClosestBaseDestination(decidedNode.point);

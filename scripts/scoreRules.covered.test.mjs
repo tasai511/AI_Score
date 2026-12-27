@@ -1124,4 +1124,42 @@ function countPathCommand(path, command) {
   assert.deepEqual(rules.recountScoresFromLog(homer(missedThird).scoreLog), {own: 2, opponent: 0});
 }
 
+// Rule 9.04: runner moves are provisional until field decisions are known.
+{
+  const third = confirmLoggedPlate(rules.moveRunnerToDestination(clone(data.initialState), "batter", "third", "hit", "8"));
+  const home = (s, reason = "hit") => rules.advanceRunner(s, "third", reason);
+  const number = (s, i = 0) => s.scoreLog[i].marks.find(m => m.kind === "note" && m.area === "home" && /^[1-9①-⑨]$/.test(m.text))?.text;
+  const ground = {source: "batter", destination: "first", resultLabel: "4-3", flyOut: false};
+  const fly = {source: "batter", resultLabel: "8", flyOut: true};
+  const force = {source: "first", destination: "second", resultLabel: "6-4"};
+  const tag = {...force, resultLabel: "6-4 T.O"};
+  for (const verdict of [fly, ground]) {
+    const preview = rules.classifyCurrentPlay(home(third), [verdict]);
+    const settled = confirmLoggedPlate(rules.applyFieldOut(preview, "batter", verdict.resultLabel, verdict.destination, verdict.flyOut));
+    assert.equal(number(settled), "②");
+  }
+  for (const reason of ["steal", "passed-ball", "balk", "error", "runner-interference"]) {
+    assert.equal(number(rules.classifyCurrentPlay(home(third, reason))), "2");
+  }
+  const corners = confirmLoggedPlate(rules.advanceRunner(third, "batter", "hit", "7"));
+  const run = home(corners);
+  assert.equal(number(rules.classifyCurrentPlay(run, [force, ground])), "3");
+  assert.equal(number(rules.classifyCurrentPlay(run, [ground, force])), "3");
+  assert.equal(number(rules.classifyCurrentPlay(run, [fly, tag])), "③");
+  assert.equal(number(rules.classifyCurrentPlay(run, [force])), "③");
+  assert.equal(number(rules.classifyCurrentPlay(rules.applyInitialFieldError(run, "6"))), "3");
+  assert.equal(number(run), "③", "changing the preview must not mutate the original");
+  const loaded = confirmLoggedPlate(rules.applyPitch(corners, "dead"));
+  const forced = rules.classifyCurrentPlay(rules.applyPitch(loaded, "dead"));
+  assert.equal(number(forced), "④");
+  const two = rules.moveRunnerToDestination(home(loaded), "second", "home", "hit");
+  const reviewed = rules.classifyCurrentPlay(two, [], [{homeRunnerId: two.plate.scoringRunners[1].id}]);
+  assert.equal(number(reviewed), "④");
+  assert.equal(number(reviewed, 1), "4");
+  assert.equal(reviewed.plate.scoringRunners[1].scoreAdvances.at(-1).reason, "error");
+  assert.equal(two.plate.scoringRunners[1].scoreAdvances.at(-1).reason, "hit");
+  const sameBatter = rules.confirmPlateAppearance(home(third, "passed-ball"));
+  assert.equal(number(rules.classifyCurrentPlay(rules.applyHomeRun(sameBatter))), "2");
+}
+
 console.log("scoreRules covered tests passed");
