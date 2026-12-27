@@ -409,9 +409,15 @@ for (const outResult of ["K", "\u30a2\u30a6\u30c8", "1", "F9", "4-3"]) {
   const runnerMarks = rules.buildRunnerScoreCellMarks(runner, null, "first");
 
   assert.equal(next.plate.result, "\u632f\u308a\u9003\u3052");
-  assert.equal(visibleAdvanceMarks(currentMarks).length, 0);
-  assert.equal(currentMarks.filter((mark) => mark.kind === "fielderOut" && mark.text === "K 2-3").length, 1);
-  assert.equal(runnerMarks.filter((mark) => mark.kind === "fielderOut" && mark.text === "K 2-3").length, 1);
+  for (const marks of [currentMarks, runnerMarks]) {
+    assert.equal(visibleAdvanceMarks(marks).length, 1);
+    assert(visibleAdvanceMarks(marks)[0].nonHit);
+    assert(marks.some(m => m.kind === "result" && m.text === "K"));
+    assert(!marks.some(m => m.kind === "out" || m.text === "K 2-3"));
+  }
+  const thrown = rules.buildCurrentScoreCellMarks(next, [{source:"batter", destination:"first", resultLabel:"2-3"}]);
+  assert(thrown.some(m => m.text === "K 2-3"));
+  assert.equal(visibleAdvanceMarks(thrown).length, 0);
   assert.equal(currentMarks.some((mark) => mark.text === "\u632f\u308a\u9003\u3052" || mark.text === "K\u9003"), false);
   assert.equal(hasJapaneseScoreText(currentMarks), false);
   assert.equal(hasJapaneseScoreText(runnerMarks), false);
@@ -1242,6 +1248,62 @@ function countPathCommand(path, command) {
   const home = rules.moveRunnerToDestination(triple, "batter", "home", "error");
   assert.equal(rules.buildScoreLogEntry(home).hitType, "three-base");
   assert.equal(rules.buildScoreLogEntry(rules.applyHomeRun(triple, "8")).hitType, "home-run");
+}
+
+// End-of-inning review: preserve the out on the correct player, leave
+// stranded runners, and reverse only invalid provisional runs.
+{
+  const {state} = makeWalkGame(4);
+  state.game.outs = 2;
+  const ball = rules.advanceRunner(state, "batter", "hit", "6");
+  assert.equal(ball.game.ownScore, 2);
+  for (const [source, destination, resultLabel] of [["batter","first","6-3"], ["second","second","6-4"]]) {
+    const resolved = rules.applyFieldOut(ball, source, resultLabel, destination, false);
+    const refreshed = rules.refreshScoreLogWithRunners(resolved);
+    const entry = rules.buildScoreLogEntry(ball, [{source, destination, resultLabel, flyOut:false}]);
+    const done = rules.confirmPlateAppearance({...refreshed, scoreLog:[...refreshed.scoreLog, entry]});
+    assert.equal(done.game.ownScore, 1);
+    assert.equal(rules.recountScoresFromLog(done.scoreLog).own, 1);
+    assert.equal(done.game.half, "裏");
+    assert.equal(entry.showInningEndSlash, true);
+    assert.equal(done.scoreLog.flatMap(e => e.marks).filter(m => m.text === "III").length, 1);
+    assert.equal(done.scoreLog.flatMap(e => e.marks).filter(m => m.text === "l").length, 3);
+    assert.equal(entry.marks.some(m => m.text === "III"), source === "batter");
+    assert(!done.scoreLog[1].marks.some(m => m.kind === "score" || m.area === "home"));
+  }
+  assert.equal(rules.applyFieldOut(ball, "second", "6-4 T.O", "second").game.ownScore, 2);
+  assert.equal(rules.applyFieldOut(ball, "batter", "5", "third").game.ownScore, 2);
+  assert.equal(ball.game.ownScore, 2);
+}
+{
+  const pitches = applyPitches(clone(data.initialState), ["foul", "strike", "strike"]);
+  const dropped = rules.moveRunnerToDestination(pitches, "batter", "first", "dropped-third-strike");
+  assert.equal(dropped.plate.pitches.length, 3);
+  assert.equal(dropped.game.outs, 0);
+  const stolen = rules.advanceRunner(confirmLoggedPlate(dropped), "first", "steal");
+  const marks = stolen.scoreLog[0].marks;
+  assert.equal(marks.filter(m => m.kind === "pitch").length, 3);
+  assert.deepEqual(visibleAdvanceMarks(marks).map(m => m.area), ["first","second"]);
+  assert(marks.some(m => m.text === "S"));
+  assert(!marks.some(m => m.kind === "out" || m.text === "K 2-3"));
+  const first = makeWalkGame(1).state;
+  first.game.outs = 1;
+  assert.equal(rules.canUseDroppedThirdStrike(applyPitches(first, ["strike","strike","strike"])), false);
+  first.game.outs = 2;
+  assert.equal(rules.canUseDroppedThirdStrike(applyPitches(first, ["strike","strike","strike"])), true);
+}
+
+// A return out must not remove the original hit or a previously confirmed steal.
+{
+  const single = confirmLoggedPlate(rules.advanceRunner(clone(data.initialState), "batter", "hit", "9"));
+  const picked = rules.applyFieldOut(single, "first", "1-3 T.O", "first");
+  assert.equal(visibleAdvanceMarks(picked.scoreLog[0].marks).length, 1);
+  const stolen = rules.confirmPlateAppearance(rules.advanceRunner(single, "first", "steal"));
+  const returned = rules.applyFieldOut(stolen, "second", "8-4 T.O", "second");
+  assert(returned.scoreLog[0].marks.some(m => m.text === "S"));
+  assert.equal(visibleAdvanceMarks(returned.scoreLog[0].marks).length, 2);
+  const forced = rules.applyFieldOut(rules.advanceRunner(single, "batter", "hit", "6"), "second", "6-4", "second");
+  assert(!forced.scoreLog[0].marks.some(m => m.area === "second" && m.kind === "note"));
 }
 
 console.log("scoreRules covered tests passed");

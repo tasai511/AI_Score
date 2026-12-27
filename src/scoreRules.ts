@@ -107,6 +107,7 @@ const scoreAdvanceLabels: Record<AdvanceReason, string> = {
 };
 
 export type ScoreCellPendingOut = {
+  playGroup?: ScorePlayGroup;
   source: RunnerSource;
   destination?: RunnerDestination;
   runnerId?: string;
@@ -308,7 +309,7 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
   const resultLabel = getScoreResultLabel(result);
   const currentBatterDroppedThirdStrike = isDroppedThirdStrikeResult(result) || hasDroppedThirdStrikeAdvance(scoreAdvances);
   const currentBatterIsOut = Boolean(pendingBatterOutEntry) || Boolean(outNumber > 0 && result && isBatterOutResult(result));
-  const shouldSuppressCurrentBatterAdvances = currentBatterIsOut || currentBatterDroppedThirdStrike || isFielderChoiceResult(result);
+  const shouldSuppressCurrentBatterAdvances = currentBatterIsOut || isFielderChoiceResult(result);
   const currentBatterNote =
     !shouldSuppressCurrentBatterAdvances && !result && currentBatterRunner?.scoreNotes.length
       ? currentBatterRunner.scoreNotes[currentBatterRunner.scoreNotes.length - 1]
@@ -329,11 +330,8 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
       } : {})
     });
   } else if (currentBatterDroppedThirdStrike) {
-    marks.push({
-      kind: "fielderOut",
-      text: "K 2-3",
-      area: "first"
-    });
+    const throwOut = pendingBatterOutEntry?.fieldOut.resultLabel === "2-3" || result === "K 2-3";
+    marks.push({ kind: throwOut ? "fielderOut" : "result", text: throwOut ? "K 2-3" : "K", area: "first" });
   } else if (isBatterTextOutResult(result)) {
     if (resultLabel) {
       marks.push({
@@ -431,10 +429,12 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
   const result = normalizeBatterOutResult(runner.scoreCard.result);
   const resultLabel = getScoreResultLabel(result);
   const runnerDroppedThirdStrike = isDroppedThirdStrikeResult(result) || hasDroppedThirdStrikeAdvance(scoreAdvances);
-  const blockedAdvanceDestination = pendingOut ? pendingOut.destination : undefined;
-  const caughtStealingDestination = isCaughtStealingResult(pendingOut?.resultLabel)
-    ? blockedAdvanceDestination
-    : undefined;
+  // A runner put out returning to a base keeps the earlier safe path.
+  // Only the failed leg of this particular play loses its line and notes.
+  const attempted = scoreAdvances.find(a => a.destination === pendingOut?.destination);
+  const blockedAdvanceDestination = attempted && (pendingOut?.playGroup === undefined ||
+    attempted.playGroup === pendingOut.playGroup || isCaughtStealingResult(pendingOut.resultLabel))
+    ? pendingOut?.destination : undefined;
 
   if (isBatterFieldOutResult(result)) {
     marks.push({
@@ -443,11 +443,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
       area: "first"
     });
   } else if (runnerDroppedThirdStrike) {
-    marks.push({
-      kind: "fielderOut",
-      text: "K 2-3",
-      area: "first"
-    });
+    marks.push({ kind: "result", text: "K", area: "first" });
   } else if (isBatterTextOutResult(result)) {
     if (resultLabel) {
       marks.push({
@@ -472,39 +468,37 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
     });
   }
 
-  if (!runnerDroppedThirdStrike) {
-    scoreAdvances.forEach((advance) => {
-      if (shouldDrawAdvancePath(advance, blockedAdvanceDestination)) {
-        marks.push({
-          kind: "advance",
-          text: "",
-          area: advance.destination,
-          ...(advance.laterPlay ? { arrow: true, playGroup: getAdvancePlayGroup(advance) } : { nonHit: advance.reason !== "hit" })
-        });
-      }
+  scoreAdvances.forEach((advance) => {
+    if (shouldDrawAdvancePath(advance, blockedAdvanceDestination)) {
+      marks.push({
+        kind: "advance",
+        text: "",
+        area: advance.destination,
+        ...(advance.laterPlay ? { arrow: true, playGroup: getAdvancePlayGroup(advance) } : { nonHit: advance.reason !== "hit" })
+      });
+    }
 
-      const label = getScoreAdvanceLabel(advance);
-      if (advance.destination !== caughtStealingDestination && label && label !== result && label !== resultLabel && !isRedundantErrorAdvanceNote(advance.reason, label, result)) {
-        marks.push({
-          kind: "note",
-          text: label,
-          area: advance.destination,
-          ...(advance.reason === "steal" && advance.playGroup !== undefined ? { playGroup: advance.playGroup } : {})
-        });
-      }
+    const label = getScoreAdvanceLabel(advance);
+    if (advance.destination !== blockedAdvanceDestination && label && label !== result && label !== resultLabel && !isRedundantErrorAdvanceNote(advance.reason, label, result)) {
+      marks.push({
+        kind: "note",
+        text: label,
+        area: advance.destination,
+        ...(advance.reason === "steal" && advance.playGroup !== undefined ? { playGroup: advance.playGroup } : {})
+      });
+    }
 
-      const hitLocationText = getHitLocationText(runner, advance);
-      if (hitLocationText) {
-        marks.push({
-          kind: "hitLocation",
-          text: hitLocationText,
-          over: isHitLocationOverFielder(runner)
-        });
-      }
-    });
+    const hitLocationText = getHitLocationText(runner, advance);
+    if (hitLocationText) {
+      marks.push({
+        kind: "hitLocation",
+        text: hitLocationText,
+        over: isHitLocationOverFielder(runner)
+      });
+    }
+  });
 
-    appendLaterAdvanceOriginNotes(marks, scoreAdvances.filter((advance) => advance.destination !== caughtStealingDestination));
-  }
+  appendLaterAdvanceOriginNotes(marks, scoreAdvances.filter((advance) => advance.destination !== blockedAdvanceDestination));
 
   if (pendingOut && !pendingOut.leftOnBase) {
     const pendingOutLabel = getPendingOutLabel(pendingOut.resultLabel);
@@ -598,6 +592,10 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
 export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendingOut[] = []): ScoreLogEntry {
   const batter = getCurrentBatter(state);
   const marks = buildCurrentScoreCellMarks(state, pendingOuts);
+  const endsInning = shouldShowScorebookInningEndSlash(state, pendingOuts);
+  if (endsInning && getCurrentBatterBase(state) && !pendingOuts.some(o => o.source === "batter")) {
+    marks.push({ kind: "note", text: "l", area: "center" });
+  }
   return {
     teamKey: getBattingTeamKey(state),
     battingOrder: state.game.battingOrder,
@@ -605,7 +603,7 @@ export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendin
     inningPlateIndex: state.game.inningPlateIndex ?? 0,
     marks,
     hitType: getScoreHitType(marks, state.game.hitType),
-    showInningEndSlash: shouldShowScorebookInningEndSlash(state, pendingOuts),
+    showInningEndSlash: endsInning,
     ...batterRecord(batter),
     ...(state.plate.pinchHit && state.plate.pinchHit.incomingId === batter?.rowId && isOwnBattingNow(state)
       ? { pinchHitFor: batterRecord(state.plate.pinchHit.original) } : {})
@@ -1005,13 +1003,8 @@ export function isCurrentBatterPlateAppearanceComplete(state: AppState) {
 }
 
 export function shouldShowScorebookInningEndSlash(state: AppState, pendingOuts: ScoreCellPendingOut[] = []) {
-  if (state.plate.outNumber === 3) return true;
-
-  return pendingOuts.some((fieldOut, index) => {
-    const outNumber = Math.min(3, state.game.outs + index + 1);
-    if (outNumber !== 3) return false;
-    return fieldOut.source === "batter" || !isCurrentBatterPlateAppearanceComplete(state);
-  });
+  // The slash ends the batting sequence. III belongs to the retired player.
+  return state.game.outs + pendingOuts.length >= 3;
 }
 
 export function shouldResetPlateAfterConfirm(state: AppState) {
@@ -1019,7 +1012,7 @@ export function shouldResetPlateAfterConfirm(state: AppState) {
 }
 
 /** All changes made before the next 確定 belong to one play, not to the whole at-bat. */
-function getCurrentAdvancePlayGroup(state: AppState): ScorePlayGroup {
+export function getCurrentAdvancePlayGroup(state: AppState): ScorePlayGroup {
   return `play:${getCurrentScoreLogKey(state)}:${state.plate.confirmedPlayCount ?? 0}`;
 }
 
@@ -1221,9 +1214,10 @@ export function advanceRunner(state: AppState, source: RunnerSource, reason: Adv
   next.game.gameStarted = true;
 
   if (reason === "dropped-third-strike") {
-    const strikeCount = next.plate.pitches.filter((pitch) => pitch === "\u2715").length;
-    if (strikeCount < 3) next.plate.pitches.push("\u2715");
-    if (next.plate.result === "K" && next.game.outs > 0) next.game.outs -= 1;
+    // Two strikes may include fouls. Only append the deciding pitch if
+    // the user hasn't already entered the strikeout.
+    if (next.plate.result !== "K") next.plate.pitches.push("✕");
+    else if (next.game.outs > 0) next.game.outs -= 1;
     next.plate.outNumber = 0;
     next.plate.result = advanceReasonLabels[reason];
     next.game.balls = 0;
@@ -1291,6 +1285,27 @@ function markCurrentBatterReachedOnFieldersChoice(state: AppState, resultLabel?:
   state.game.hitType = "";
 }
 
+// 5.08(a): a third out before first or a force invalidates every run on
+// this play. A tag after first is a timing play. Never erase earlier runs.
+function cancelRunsOnThirdOut(state: AppState, invalidatesRuns: boolean) {
+  if (!invalidatesRuns || state.game.outs !== 3 || !state.plate.scoringRunners?.length) return;
+  const group = getCurrentAdvancePlayGroup(state);
+  for (const runner of state.plate.scoringRunners) {
+    const total = runner.teamKey === "own" ? "ownScore" : "opponentScore";
+    state.game[total] = Math.max(0, state.game[total] - 1);
+    if (isCurrentBatterRunner(state, runner)) {
+      delete state.plate.batterScored;
+      continue;
+    }
+    const history = runner.scoreAdvances.filter(a => a.playGroup !== group);
+    const last = history[history.length - 1]?.destination;
+    const base = last && last !== "home" ? last : "third";
+    updateRunnerScoreLogEntryInPlace(state, { ...runner, scoreAdvances: history },
+      { source: base, leftOnBase: true }, base);
+  }
+  delete state.plate.scoringRunners;
+}
+
 export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel?: string, destination?: RunnerDestination, flyOut?: boolean): AppState {
   const next: AppState = structuredClone(state);
   next.game.firstPitchEntered = true;
@@ -1310,7 +1325,7 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
       updateRunnerScoreLogEntryInPlace(
         next,
         runner,
-        { source, destination: destination ?? nextBaseMap[source], resultLabel, outNumber: Math.min(3, next.game.outs + 1) },
+        { source, playGroup: getCurrentAdvancePlayGroup(next), destination: destination ?? nextBaseMap[source], resultLabel, outNumber: Math.min(3, next.game.outs + 1) },
         source
       );
       next.game.runners[source] = null;
@@ -1320,6 +1335,9 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
 
   next.game.outs = Math.min(3, next.game.outs + 1);
   if (source === "batter") next.plate.outNumber = next.game.outs;
+  cancelRunsOnThirdOut(next, source === "batter"
+    ? !destination || destination === "first" || Boolean(flyOut)
+    : Boolean(getCurrentBatterBase(next)) && isForceOutResult(resultLabel));
   refreshOnBaseRunnersScoreLogInPlace(next);
   syncRunnerFirst(next);
   return next;
@@ -1383,6 +1401,7 @@ export function applyHomeRunnerOut(state: AppState, source: RunnerSource, result
 
   next.game.outs = Math.min(3, next.game.outs + 1);
   if (source === "batter") next.plate.outNumber = next.game.outs;
+  cancelRunsOnThirdOut(next, source !== "batter" && Boolean(getCurrentBatterBase(next)) && isForceOutResult(resultLabel));
   syncRunnerFirst(next);
   return next;
 }
@@ -1520,6 +1539,10 @@ export function moveRunnerToDestination(
   resultLabel?: string
 ): AppState {
   if (!canMoveRunnerForward(state, source, destination)) return state;
+  if (source === "batter" && reason === "dropped-third-strike") {
+    const reached = advanceRunner(state, "batter", reason);
+    return destination === "first" ? reached : moveRunnerToDestination(reached, "first", destination, reason);
+  }
 
   const next: AppState = structuredClone(state);
   const runner = removeRunnerFromSource(next, source, source === "batter" ? reason : undefined, hitLocation);
@@ -1531,16 +1554,6 @@ export function moveRunnerToDestination(
     scoreRunner(next, withAdvanceNote(next, runner, reason, "home"));
   } else {
     placeRunnerOnBase(next, destination, runner, reason);
-  }
-
-  if (reason === "dropped-third-strike") {
-    const strikeCount = next.plate.pitches.filter((pitch) => pitch === "\u2715").length;
-    if (strikeCount < 3) next.plate.pitches.push("\u2715");
-    if (next.plate.result === "K" && next.game.outs > 0) next.game.outs -= 1;
-    next.plate.outNumber = 0;
-    next.plate.result = advanceReasonLabels[reason];
-    next.game.balls = 0;
-    next.game.strikes = 0;
   }
 
   if (reason === "catcher-interference") {
@@ -1579,7 +1592,8 @@ export function moveRunnerToDestination(
 export function canUseDroppedThirdStrike(state: AppState) {
   const strikeCount = state.plate.pitches.filter((pitch) => pitch === "\u2715").length;
   const hasTwoStrikes = state.game.strikes >= 2 || strikeCount >= 2 || state.plate.result === "K";
-  return hasTwoStrikes && (!state.game.runners.first || state.game.outs >= 2);
+  const outsBeforePitch = state.game.outs - (state.plate.result === "K" ? 1 : 0);
+  return hasTwoStrikes && (!state.game.runners.first || outsBeforePitch >= 2);
 }
 
 function runnerCellKey(state: AppState, runner: RunnerState) {

@@ -11,7 +11,7 @@ This audit only covers score-cell notation. It does not claim that the app is a 
 | Article notation | Current handling |
 |---|---|
 | Strikeout is `K` | Displays as a black out mark, not a red result |
-| Dropped third strike out is `K` plus `2-3` | Displays `K 2-3`; no Japanese `振り逃げ` / `K逃` in score cell |
+| Dropped third strike | A safe reach uses K and a black first-base line. K 2-3 is reserved for a known catcher-to-first out. The app cannot identify the pitch as a wild pitch or passed ball. |
 | Ground out by throw is `fielder-out maker`, e.g. `6-3` | Keeps `6-3` style for first-base throw outs |
 | First baseman fields and steps on first base | Displays `3A`, not `3-3` |
 | First baseman fields and pitcher covers first base | Displays `3-1A` |
@@ -28,8 +28,8 @@ This audit only covers score-cell notation. It does not claim that the app is a 
 | Walk `B` and hit-by-pitch `HP` are blue | Kept blue (#006fc9) per article sections 7 and 8.2; the federation p. 1 examples use black, so blue is an article convention rather than a universal rule. `IB` still has no UI input. |
 | Hit paths are red | Own hit paths remain red. Own non-hit reaches use black paths to keep the app’s existing base-reach visualization without indicating an extra hit. Later-play rounded paths remain black. Black own non-hit paths are an app display choice, not a claim that paper scorebooks require them. Legacy first-base paths change only for explicit non-hit results; ambiguous saved paths retain their original color. |
 | Hit placement | Per article 8.5 and federation p. 1, infield hits retain a half-circle, normal outfield hits show a dot below, explicit over-fielders show a dot above; explicit home runs show a red arc above the chosen outfielder. A normal outfield tap is treated as a front hit by app convention; no dot is added to old marks with unknown placement. |
-| Earned vs unearned run marks | Earned runs (no error/passed-ball in the runner's chain, simplified rule) draw a filled red circle; unearned runs draw an outline-only red circle; home runs count as earned |
-| RBI circles the batting order number | When a runner scores, the driving batter's order number is written at the scoring runner's home corner, circled (①-style, with a thin independent SVG ring) when the advance reason carries an RBI (hit/walk/HP/CI/FC), plain otherwise; run itself marked with the red center circle |
+| Earned vs unearned run marks | A filled circle indicates a projected team earned run. Reconstruct the half-inning without errors and passed balls, revisiting earlier scores on subsequent hits and forces. No individual relief-pitcher allocation. |
+| RBI circles the batting order number | At confirmation, check the scoring reason against fielding verdicts, including force double plays and errors. The circle belongs in the scoring runner’s home corner. |
 | Three-out slash and left-on-base mark | Inning-end slash recorded on the final entry; runners stranded at the third out get `ℓ` written into their completed scorebook cells |
 | Completed cells keep updating with later baserunning | Runner advances, steals, outs on base, and runs recorded during later at-bats are now written back into that runner's scorebook cell (output mirrors input) |
 
@@ -46,16 +46,20 @@ These still differ from the article. They should not be treated as fully impleme
 | Bunt foul fly has `F`, fly arc, and bunt mark | No bunt-fly distinction | Requires UI/input support and drawing |
 | Hit landing point uses fielder number plus dot position | Ordinary / over targets covered; side, line and other exact landing points are not recorded | There is no corresponding input; do not infer |
 | Doubles/triples distinguish over/line by dot position | Red segments reach the selected base and the existing over target yields the above-dot mark; line placements not supported | No separate line/between-fielders input or official hit-type selection |
-| Home run has central run/scoring mark | Current home-run handling does not fully draw the article's center mark | Requires score-cell drawing support |
-| Force out records the forced runner's play such as `4-6` and batter safe on throw | Current runner-out flow does not reliably distinguish force out vs tag out vs throw interval | Requires more play-detail state |
-| Tag out records fielder plus `T.O` | Current fallback is only `T.O` for runner out | Requires tag fielder tracking |
+| Force outs and throws | The runner can show 4-6 and the batter 4-. Exact advances on a throw remain ambiguous. | No separate input for these advances. |
+| Tag outs | T.O with available fielding numbers, or T.O alone. | The player making the tag is not always known. |
 | Caught stealing includes fielding sequence and pitch timing | `CS` and entered throw chains are supported; exact pitch timing and unentered fielders are not inferred | Requires explicit pitch linkage and fielding input |
 | Wild pitch is `W` | No wild-pitch input | Requires UI/input support |
 | Double/triple steal pitch timing and failed or mixed attempts | Successful unambiguous plays are grouped as `DS`/`TS`; no group is inferred for multi-base jumps, mixed reasons, or any out/error verdict | Timing and official scoring of complex attempts are not covered by this change |
-| Fielder's choice is `Fc` | No fielder's-choice input | Requires UI/input support |
-| Double play is `DP` | Multiple outs can be recorded, but not as one `DP` notation | Requires play-level grouping |
+| Fielder’s choice | A batter reaching on a throw may have a partial fielder chain. | No dedicated Fc selection when all runners are safe. |
 | Rundown play records a throw chain | No full throw-chain score-cell notation | Requires richer play-detail state |
 
-## Conclusion
+## v40 review
 
-I cannot honestly say the current app has no differences from the article. The current code is closer for the score-cell labels that the existing UI can already infer, but complete article parity still needs UI/input and score-cell drawing changes.
+The [43-item inventory](ui-coverage.md) covers the app's existing controls. The classifications describe feature coverage, not a statistical accuracy rate or a certification of any single scorekeeping style.
+
+- Home runs include a center run mark and an RBI circle. Doubles and triples preserve the last safely earned base on a subsequent extra-base out.
+- Two distinct outs in one confirmed play without an entered error are linked with DP. Separate confirmations are independent. See [scorekeeping examples, section 4.7](https://gakudou.fukui89.com/swfu/d/annai/s-kinyuusassi2022.pdf#page=25).
+- Keep the third-out number on the retired player's cell and the inning slash on the final batter's cell. Mark the remaining runners, including a batter left on base. Returning to a base and being retired does not erase a previously recorded hit or steal.
+- [Rule 5.08(a)](https://content.mlb.com/documents/2/2/4/305750224/2019_Official_Baseball_Rules_FINAL_.pdf#page=49) excludes provisional runs on an inning-ending force or a third out of the batter before first. Timing plays and missed-base appeals require more information.
+- See [NPB scoring rules](https://npb.jp/scoring/officialrule_900.pdf) for RBI, double plays and earned runs. The app uses the existing confirmation boundary to identify a play. Previously saved final cells are not rewritten in bulk.

@@ -52,6 +52,7 @@ import {
   getCurrentOpponentBatter,
   getCurrentOwnBatter,
   getCurrentScoreLogKey,
+  getCurrentAdvancePlayGroup,
   getLatestScoreLogEntries,
   getRunnerScoreLogIndex,
   getScorebookColumns,
@@ -1938,6 +1939,7 @@ function RunnerScoreStrip({
     if (index < 0) return null;
     return {
       ...pendingOuts[index],
+      playGroup: getCurrentAdvancePlayGroup(state),
       outNumber: Math.min(3, state.game.outs + index + 1)
     };
   }
