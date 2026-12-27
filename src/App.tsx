@@ -128,8 +128,12 @@ const FIELD_IMAGE_POINTS = {
   "batter-box-right": { x: 571.47, y: 920 }
 } as const;
 
-const RUNNER_RED_ASSET = "assets/runner-red-outline.png?v=20260618-2";
-const RUNNER_BLUE_ASSET = "assets/runner-blue-outline.png?v=20260618-2";
+function batterAsset(ownBatting: boolean) {
+  return ownBatting ? "assets/batter-red.svg" : "assets/batter-blue.svg";
+}
+
+const RUNNER_RED_ASSET = "assets/runner-red.svg";
+const RUNNER_BLUE_ASSET = "assets/runner-blue.svg";
 const RUNNER_PROGRESS_RANK: Record<RunnerSource | RunnerDestination, number> = {
   batter: 0,
   first: 1,
@@ -167,7 +171,7 @@ function ScoreMarkIcon({ type, className = "" }: { type: "strike" | "ball" | "fo
   return (
     <svg className={`pitch-mark-icon text-mark dead-mark ${className}`.trim()} viewBox="0 0 28 20" aria-hidden="true">
       <text x="14" y="10.5">
-        DB
+        HP
       </text>
     </svg>
   );
@@ -978,7 +982,7 @@ export function App() {
                       </b>
                     </button>
                     <div className="batter-row">
-                      <img className="batter-icon" src={ownBatting ? "assets/batter-red.png" : "assets/batter-blue.png"} alt="" />
+                      <img className="batter-icon" src={batterAsset(ownBatting)} alt="" />
                       <button className="player-copy batter-select battery-row" type="button" onClick={() => setDialogMode("batter")}>
                         <p>バッター</p>
                         <strong>
@@ -3723,7 +3727,7 @@ function FieldStage({
   function getFieldRunnerImageForSource(source: RunnerSource) {
     const runnerImageSrc = ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET;
     if (source !== "batter") return runnerImageSrc;
-    return currentBatterIsOnBase ? runnerImageSrc : ownBatting ? "assets/batter-red.png" : "assets/batter-blue.png";
+    return currentBatterIsOnBase ? runnerImageSrc : batterAsset(ownBatting);
   }
 
   function startFieldRunnerAnimation(source: RunnerSource, destination: RunnerDestination) {
@@ -3749,7 +3753,7 @@ function FieldStage({
 
   function buildForcedHitAdvanceAnimations(): RunnerAnimation[] {
     const runnerImageSrc = ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET;
-    const batterImageSrc = ownBatting ? "assets/batter-red.png" : "assets/batter-blue.png";
+    const batterImageSrc = batterAsset(ownBatting);
     const animations: RunnerAnimation[] = [
       {
         id: `advance-batter-${Date.now()}`,
@@ -3802,7 +3806,7 @@ function FieldStage({
   }
 
   function getRunnerImageForSource(source: RunnerSource) {
-    if (source === "batter") return ownBatting ? "assets/batter-red.png" : "assets/batter-blue.png";
+    if (source === "batter") return batterAsset(ownBatting);
     return ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET;
   }
 
@@ -3935,7 +3939,7 @@ function FieldStage({
     };
 
     const runnerImageSrc = ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET;
-    const batterImageSrc = ownBatting ? "assets/batter-red.png" : "assets/batter-blue.png";
+    const batterImageSrc = batterAsset(ownBatting);
     const homePoint = getHomePendingPoint();
     const phaseDuration = 360;
     const now = Date.now();
@@ -4965,7 +4969,7 @@ function FieldStage({
         dismissOpenBubbles();
       }}
     >
-      <img ref={fieldArtRef} className="field-art" src="assets/baseball-field.png" alt="" />
+      <img ref={fieldArtRef} className="field-art" src="assets/school-field.svg" alt="" />
 
       {fieldArtBox && (
         <div ref={fieldLayerRef} className="field-anchor-layer" style={getFieldLayerStyle()}>
@@ -5168,9 +5172,9 @@ function FieldStage({
           aria-label="batter runner"
         style={getFieldAnchorStyle(`batter-box-${currentBatterBox}` as keyof typeof FIELD_IMAGE_POINTS)}
         ref={(node) => setTargetRef("runner-batter", node)}
-        onPointerDown={(event) => startRunnerDrag("batter", ownBatting ? "assets/batter-red.png" : "assets/batter-blue.png", event, currentBatterBox === "left")}
+        onPointerDown={(event) => startRunnerDrag("batter", batterAsset(ownBatting), event, currentBatterBox === "left")}
       >
-        <img src={ownBatting ? "assets/batter-red.png" : "assets/batter-blue.png"} alt="" />
+        <img src={batterAsset(ownBatting)} alt="" />
       </button>
       )}
 
@@ -5324,13 +5328,13 @@ function FieldStage({
 
       <aside className="broadcast-board" aria-label="broadcast board">
         <div className="broadcast-inning">
-          {`${state.game.inning}${state.game.half}`}
+          {`${state.game.inning} 回 ${state.game.half}`}
         </div>
         <div className="broadcast-score">
           <span className={`team side-left ${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].name}</span>
-          <strong className={slots[0].key}>{slots[0].score}</strong>
+          <strong className={`${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].score}</strong>
           <span className="separator">-</span>
-          <strong className={slots[1].key}>{slots[1].score}</strong>
+          <strong className={`${slots[1].key}${slots[1].key === battingTeamKey ? " batting" : ""}`}>{slots[1].score}</strong>
           <span className={`team side-right ${slots[1].key}${slots[1].key === battingTeamKey ? " batting" : ""}`}>{slots[1].name}</span>
         </div>
         <div className="broadcast-counts" aria-label="count">

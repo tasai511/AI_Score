@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="42" height="38" viewBox="-21 -19 42 38" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M-16 6L-15.5 -1C-15 -10 -8 -14 0 -14C8 -14 15 -10 15.5 -1L16 6Q0 12 -16 6Z" fill="#fffdf3" stroke="#fffdf3" stroke-width="4.4"/>
+  <path d="M-15.5 6.5Q0 2.8 15.5 6.5L18.1 11.2Q18.5 14 15 14Q0 10 -15 14Q-18.5 14 -18.1 11.2Z" fill="#fffdf3" stroke="#fffdf3" stroke-width="4.4"/>
+  <circle cx="0" cy="-14" r="2.05" fill="#fffdf3" stroke="#fffdf3" stroke-width="4"/>
+  <rect x="-2.5" y="-16.4" width="5" height="4" rx="1.9" fill="#729dd0" stroke="#153f3c" stroke-width="1.35"/>
+  <path d="M-16 6L-15.5 -1C-15 -10 -8 -14 0 -14C8 -14 15 -10 15.5 -1L16 6Q0 12 -16 6Z" fill="#3166ac" stroke="#153f3c" stroke-width="1.55"/>
+  <path d="M-8.6 5Q-9 -10 0 -14Q9 -10 8.6 5Z" fill="#214d91"/>
+  <path d="M-9 4Q-10 -9 -2 -13M9 4Q10 -9 2 -13" fill="none" stroke="#86acdc" stroke-width="0.95" stroke-dasharray="1.6 1.9"/>
+  <path d="M-13.4 -2L-13.6 2M13.4 -2L13.6 2" fill="none" stroke="#5786c1" stroke-width="1.4"/>
+  <path d="M-15.5 6.5Q0 2.8 15.5 6.5L18.1 11.2Q18.5 14 15 14Q0 10 -15 14Q-18.5 14 -18.1 11.2Z" fill="#477fc3" stroke="#153f3c" stroke-width="1.6"/>
+  <path d="M-16.7 12.1Q0 7.4 16.7 12.1" fill="none" stroke="#182f60" stroke-width="1.65"/>
+  <path d="M-13 8.8Q0 5.2 13 8.8" fill="none" stroke="#c3d6ef" stroke-width="0.95" stroke-dasharray="1.6 1.9"/>
+</svg>

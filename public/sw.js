@@ -1,13 +1,16 @@
-const CACHE_NAME = "ai-score-v41";
+const CACHE_NAME = "ai-score-v42";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./assets/baseball-field.png",
-  "./assets/batter-red.png",
-  "./assets/batter-blue.png",
-  "./assets/runner-red-outline.png",
-  "./assets/runner-blue-outline.png",
+  "./assets/school-field.svg",
+  "./assets/cap-red.svg",
+  "./assets/cap-blue.svg",
+  "./assets/flight.svg",
+  "./assets/batter-red.svg",
+  "./assets/batter-blue.svg",
+  "./assets/runner-red.svg",
+  "./assets/runner-blue.svg",
   "./assets/score_matrix.png",
   "./assets/single.svg",
   "./assets/two-base.svg",
