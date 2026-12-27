@@ -2,6 +2,8 @@
 
 Source: https://baseball-one.com/blog/archives/274598/
 
+For multi-runner steals, use the [All Japan Rubber Baseball Federation recording committee notation, p. 2](https://www.ssbb.jp/wp/wp-content/uploads/2023/04/zennanren_official_mark_201911.pdf#page=2) (`DS`/`TS`), rather than the article's `DS`/`TP`.
+
 This audit only covers score-cell notation. It does not claim that the app is a complete official scorebook.
 
 ## Fixed In Current UI Logic
@@ -19,6 +21,7 @@ This audit only covers score-cell notation. It does not claim that the app is a 
 | Batter interference is `IF` | Displays `IF`, not Japanese text |
 | Obstruction is `OB` | Displays `OB`, not Japanese text |
 | Runner tag out shorthand | Displays `T.O` instead of Japanese `走死` |
+| Successful double/triple steal | In one confirmed play, if two or three distinct runners each advance exactly one base with steal as the only reason and no out or error verdict, their cells show `DS` / `TS`. A separate confirmation keeps each steal independent. |
 | Caught stealing is `CS` | An explicit steal followed by an out before confirming that play displays `CS`, with a throw chain only when known from the entered play. The failed advance and any provisional run are removed; earlier successful advances are retained. |
 | Score cell should not show Japanese labels | Display conversion suppresses Japanese result text in score cells |
 | Ball/strike/foul pitch symbols are black | Pitch symbols render black (#111) |
@@ -49,7 +52,7 @@ These still differ from the article. They should not be treated as fully impleme
 | Tag out records fielder plus `T.O` | Current fallback is only `T.O` for runner out | Requires tag fielder tracking |
 | Caught stealing includes fielding sequence and pitch timing | `CS` and entered throw chains are supported; exact pitch timing and unentered fielders are not inferred | Requires explicit pitch linkage and fielding input |
 | Wild pitch is `W` | No wild-pitch input | Requires UI/input support |
-| Double steal/triple steal are `DS`/`TP` | Not grouped as one play | Requires multi-runner steal classification |
+| Double/triple steal pitch timing and failed or mixed attempts | Successful unambiguous plays are grouped as `DS`/`TS`; no group is inferred for multi-base jumps, mixed reasons, or any out/error verdict | Timing and official scoring of complex attempts are not covered by this change |
 | Fielder's choice is `Fc` | No fielder's-choice input | Requires UI/input support |
 | Double play is `DP` | Multiple outs can be recorded, but not as one `DP` notation | Requires play-level grouping |
 | Rundown play records a throw chain | No full throw-chain score-cell notation | Requires richer play-detail state |

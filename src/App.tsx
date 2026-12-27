@@ -35,6 +35,7 @@ import {
   buildRunnerScoreCellMarks,
   buildScoreLogEntry,
   canUseDroppedThirdStrike,
+  classifyCurrentPlaySteals,
   confirmPlateAppearance,
   fieldOutResultLabels,
   formatBatterGroundOutResultLabel,
@@ -238,6 +239,7 @@ export function App() {
   const [needsPlateConfirm, setNeedsPlateConfirm] = useState(false);
   const [fieldResetToken, setFieldResetToken] = useState(0);
   const [pendingFieldOuts, setPendingFieldOuts] = useState<PendingFieldOut[]>([]);
+  const [pendingFieldErrorIds, setPendingFieldErrorIds] = useState<string[]>([]);
   const [pitchAdvanceRequest, setPitchAdvanceRequest] = useState<PitchAdvanceRequest | null>(null);
   const [pendingPitchContext, setPendingPitchContext] = useState<PendingPitchContext>(null);
   const [liveScorePreviewActive, setLiveScorePreviewActive] = useState(false);
@@ -298,6 +300,7 @@ export function App() {
 
   function resetTransientInputState() {
     setPendingFieldOuts([]);
+    setPendingFieldErrorIds([]);
     setPitchAdvanceRequest(null);
     setPendingPitchContext(null);
     setLiveScorePreviewActive(false);
@@ -680,8 +683,14 @@ export function App() {
     setNeedsPlateConfirm(true);
   }
 
-  function clearFieldOutDecision(nodeId: string) {
+  function clearFieldOutDecision(nodeId: string, decision?: "safe" | "error") {
     setPendingFieldOuts((current) => current.filter((fieldOut) => fieldOut.nodeId !== nodeId));
+    if (decision) {
+      setPendingFieldErrorIds((current) => [
+        ...current.filter((id) => id !== nodeId),
+        ...(decision === "error" ? [nodeId] : [])
+      ]);
+    }
   }
 
   function handleBatterBoxChange(box: BatterBox) {
@@ -740,7 +749,10 @@ export function App() {
 
   function handleConfirmPlate() {
     const withFieldOuts = refreshScoreLogWithRunners(
-      pendingFieldOuts.reduce((next, fieldOut) => applyPendingFieldOutDecision(next, fieldOut), state)
+      pendingFieldOuts.reduce(
+        (next, fieldOut) => applyPendingFieldOutDecision(next, fieldOut),
+        classifyCurrentPlaySteals(state, pendingFieldOuts, pendingFieldErrorIds.length > 0)
+      )
     );
     const endsAtBat = isCurrentBatterPlateAppearanceComplete(withFieldOuts) || withFieldOuts.game.outs >= 3;
     const nextScoreLog = endsAtBat
@@ -760,6 +772,7 @@ export function App() {
 
     setState(nextState);
     setPendingFieldOuts([]);
+    setPendingFieldErrorIds([]);
     setPitchAdvanceRequest(null);
     setPendingPitchContext(null);
     setLiveScorePreviewActive(false);
@@ -971,7 +984,7 @@ export function App() {
                   </div>
                   <ScoreCell state={state} pendingOuts={pendingFieldOuts} ghostEntry={correctionGhostEntry} />
                 </div>
-                <RunnerScoreStrip state={state} baseState={runnerScoreBaseState} pendingOuts={pendingFieldOuts} />
+                <RunnerScoreStrip state={state} baseState={runnerScoreBaseState} pendingOuts={pendingFieldOuts} hasErrorVerdict={pendingFieldErrorIds.length > 0} />
               </div>
             </section>
 
@@ -1988,14 +2001,17 @@ function ScoreCell({
 }
 
 function RunnerScoreStrip({
-  state,
+  state: rawState,
   baseState,
-  pendingOuts = []
+  pendingOuts = [],
+  hasErrorVerdict = false
 }: {
   state: AppState;
   baseState: AppState;
   pendingOuts?: PendingFieldOut[];
+  hasErrorVerdict?: boolean;
 }) {
+  const state = classifyCurrentPlaySteals(rawState, pendingOuts, hasErrorVerdict);
   function getRunnerForScoreStrip(runner: RunnerState | null) {
     if (isScorebookCurrentBatterRunner(state, runner)) return null;
     return runner;
@@ -2136,7 +2152,7 @@ function FieldStage({
   onInitialFieldErrorDecision: (fieldingPosition?: string) => void;
   onThrowErrorDecision: (resultLabel: string) => void;
   onRevertForcedAdvance: (snapshot: { runners: BaseRunners; ownScore: number; opponentScore: number }) => void;
-  onFieldDecisionCleared: (nodeId: string) => void;
+  onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error") => void;
   onBatterBoxChange: (box: BatterBox) => void;
   onFieldFoulStart: () => boolean;
   onPitchAdvanceAnimationComplete: (type: PitchAdvanceType) => void;
@@ -4839,12 +4855,12 @@ function FieldStage({
         runnerAnimationTimerRef.current = null;
       }
       setRunnerAnimations([]);
-      onFieldDecisionCleared(nodeId);
+      onFieldDecisionCleared(nodeId, "error");
       onInitialFieldErrorDecision(getInitialFieldingPositionNode()?.label);
       return;
     }
 
-    onFieldDecisionCleared(nodeId);
+    onFieldDecisionCleared(nodeId, decision === "safe" || decision === "error" ? decision : undefined);
 
     if ((decision === "safe" || decision === "error") && resolvedRunnerSource) {
       const destination = decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : getClosestBaseDestination(decidedNode.point);

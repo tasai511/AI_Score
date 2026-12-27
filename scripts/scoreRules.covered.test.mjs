@@ -843,4 +843,70 @@ function countPathCommand(path, command) {
   assert.equal(rules.recountScoresFromLog(home.scoreLog).own, 1, "Safe / undo snapshot remains unmodified");
 }
 
+// Classify only distinct runners stealing one base each in the same confirmed play.
+{
+  const stealNotes = (entry) => entry.marks.filter((mark) => mark.kind === "note" && ["S", "DS", "TS"].includes(mark.text));
+  const { state } = makeWalkGame(2);
+  const double = rules.moveRunnerToDestination(state, "first", "second", "steal");
+  const raw = clone(double);
+  const classified = rules.classifyCurrentPlaySteals(double);
+  assert.deepEqual(double, raw, "Live preview must not mutate the original state");
+  assert.equal(classified.scoreLog.length, 2);
+  assert.deepEqual(classified.scoreLog.map(stealNotes).map((notes) => notes.map((mark) => [mark.text, mark.area])), [
+    [["DS", "third"]], [["DS", "second"]]
+  ]);
+  for (const base of ["second", "third"]) {
+    const runner = classified.game.runners[base];
+    assert.equal(runner.scoreAdvances.at(-1).reason, "steal");
+    assert.equal(runner.scoreAdvances.at(-1).stealLabel, "DS");
+    assert(rules.buildRunnerScoreCellMarks(runner, null, base).some((mark) => mark.kind === "note" && mark.text === "DS"));
+  }
+  assert.deepEqual(rules.refreshScoreLogWithRunners(classified).scoreLog, classified.scoreLog);
+  assert.equal(rules.classifyCurrentPlaySteals(classified), classified, "Do not relabel an already classified play");
+
+  // Later movement and serialization must retain the already confirmed DS on both cells.
+  const saved = JSON.parse(JSON.stringify(rules.confirmPlateAppearance(classified)));
+  const later = rules.moveRunnerToDestination(saved, "third", "home", "steal");
+  assert.deepEqual(stealNotes(later.scoreLog[0]).map((mark) => mark.text), ["DS", "S"]);
+  assert.deepEqual(stealNotes(later.scoreLog[1]).map((mark) => mark.text), ["DS"]);
+  assert.equal(rules.recountScoresFromLog(later.scoreLog).own, 1);
+
+  // Separate confirmations during one at-bat are independent steals, not DS.
+  const lead = rules.moveRunnerToDestination(state, "second", "third", "steal");
+  const leadConfirmed = rules.confirmPlateAppearance(rules.classifyCurrentPlaySteals(lead));
+  const trail = rules.moveRunnerToDestination(leadConfirmed, "first", "second", "steal");
+  assert.equal(rules.classifyCurrentPlaySteals(trail), trail);
+  assert.deepEqual(trail.scoreLog.map(stealNotes).map((notes) => notes.map((mark) => mark.text)), [["S"], ["S"]]);
+
+  // Two separately dragged runners before the same confirmation still qualify.
+  const together = rules.moveRunnerToDestination(lead, "first", "second", "steal");
+  assert.deepEqual(rules.classifyCurrentPlaySteals(together).scoreLog.map(stealNotes).map((notes) => notes[0].text), ["DS","DS"]);
+
+  // Mixed advance reasons, a pending out, and multi-base movement are ambiguous.
+  const mixed = rules.moveRunnerToDestination(lead, "first", "second", "passed-ball");
+  assert.equal(rules.classifyCurrentPlaySteals(mixed), mixed);
+  const pending = [{ source: "third", runnerId: double.game.runners.third.id, destination: "third", resultLabel: "CS" }];
+  assert.equal(rules.classifyCurrentPlaySteals(double, pending), double);
+  assert.equal(rules.classifyCurrentPlaySteals(double, [], true), double);
+  const failed = rules.applyFieldOut(double, "third", "CS", "third");
+  assert.equal(stealNotes(failed.scoreLog[0]).length, 0);
+  assert.equal(stealNotes(failed.scoreLog[1])[0].text, "S");
+  const jump = rules.moveRunnerToDestination(state, "first", "third", "steal");
+  assert.equal(rules.classifyCurrentPlaySteals(jump), jump);
+}
+
+{
+  const { state } = makeWalkGame(3);
+  const moved = rules.moveRunnerToDestination(state, "first", "second", "steal");
+  assert.equal(moved.game.ownScore, 1);
+  const triple = rules.classifyCurrentPlaySteals(moved);
+  assert.deepEqual(triple.scoreLog.map((entry) => entry.marks.filter((mark) => mark.kind === "note" && mark.text === "TS").map((mark) => mark.area)),
+    [["home"], ["third"], ["second"]]);
+  assert.equal(rules.recountScoresFromLog(triple.scoreLog).own, 1);
+  assert.equal(triple.scoreLog[0].marks.filter((mark) => mark.kind === "score").length, 1);
+  assert.deepEqual(rules.refreshScoreLogWithRunners(triple).scoreLog, triple.scoreLog);
+  const pendingHomeOut = [{ source: "third", runnerId: moved.scoreLog[0].runnerId, destination: "home", resultLabel: "CS" }];
+  assert.equal(rules.classifyCurrentPlaySteals(moved, pendingHomeOut), moved, "A failed triple steal is not a successful DS");
+}
+
 console.log("scoreRules covered tests passed");

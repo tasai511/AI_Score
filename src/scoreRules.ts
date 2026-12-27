@@ -201,7 +201,7 @@ function buildHiddenHitMarkSuppressor(): ScoreCellMark {
 }
 
 function getScoreAdvanceLabel(advance: RunnerState["scoreAdvances"][number]) {
-  return scoreAdvanceLabels[advance.reason];
+  return advance.reason === "steal" ? (advance.stealLabel ?? "S") : scoreAdvanceLabels[advance.reason];
 }
 
 function normalizeBatterOutResult(result: string) {
@@ -361,7 +361,8 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
         marks.push({
           kind: "note",
           text: label,
-          area: advance.destination
+          area: advance.destination,
+          ...(advance.reason === "steal" && advance.playGroup !== undefined ? { playGroup: advance.playGroup } : {})
         });
       }
 
@@ -446,7 +447,8 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
         marks.push({
           kind: "note",
           text: label,
-          area: advance.destination
+          area: advance.destination,
+          ...(advance.reason === "steal" && advance.playGroup !== undefined ? { playGroup: advance.playGroup } : {})
         });
       }
 
@@ -911,6 +913,60 @@ export function shouldResetPlateAfterConfirm(state: AppState) {
 /** All changes made before the next 確定 belong to one play, not to the whole at-bat. */
 function getCurrentAdvancePlayGroup(state: AppState): ScorePlayGroup {
   return `play:${getCurrentScoreLogKey(state)}:${state.plate.confirmedPlayCount ?? 0}`;
+}
+
+/**
+ * Apply collective steal notation only to an unambiguous successful play.
+ * The existing UI treats a single 確定 as one play. Calculate before pending
+ * outs are resolved so a failed triple steal can never become a double steal.
+ * The same pure transform is used for live preview and the confirmed record.
+ */
+export function classifyCurrentPlaySteals(state: AppState, pendingOuts: ScoreCellPendingOut[] = [], hasErrorVerdict = false): AppState {
+  if (hasErrorVerdict || pendingOuts.length || isCurrentBatterPlateAppearanceComplete(state) || state.game.outs >= 3) return state;
+
+  const group = getCurrentAdvancePlayGroup(state);
+  const advances = getLatestScoreLogEntries(state.scoreLog)
+    .filter(({ entry }) => entry.teamKey === getBattingTeamKey(state) && entry.inning === state.game.inning)
+    .map(({ entry, index }) => ({
+      entry,
+      index,
+      paths: entry.marks.filter((mark) => mark.kind === "advance" && mark.playGroup === group),
+      steals: entry.marks.filter((mark) => mark.kind === "note" && mark.playGroup === group && mark.text === "S")
+    }))
+    .filter(({ paths }) => paths.length > 0);
+
+  // No guessing across mixed reasons, two-base jumps, or unidentifiable
+  // legacy records. A distinct runner must have advanced exactly one base.
+  if (advances.length < 2 || advances.length > 3 ||
+      advances.some(({ entry, paths, steals }) =>
+        !entry.runnerId || paths.length !== 1 || steals.length !== 1 ||
+        !paths[0].area || paths[0].area === "first" || paths[0].area !== steals[0].area
+      ) ||
+      new Set(advances.map(({ entry }) => entry.runnerId)).size !== advances.length) return state;
+
+  const label = advances.length === 2 ? "DS" : "TS";
+  const indexes = new Set(advances.map(({ index }) => index));
+  const runnerIds = new Set(advances.map(({ entry }) => entry.runnerId));
+  const runners = { ...state.game.runners };
+  for (const base of ["first", "second", "third"] as BaseKey[]) {
+    const runner = runners[base];
+    if (!runner || !runnerIds.has(runner.id)) continue;
+    runners[base] = {
+      ...runner,
+      scoreAdvances: runner.scoreAdvances.map((advance) =>
+        advance.reason === "steal" && advance.playGroup === group ? { ...advance, stealLabel: label } : advance)
+    };
+  }
+
+  return {
+    ...state,
+    game: { ...state.game, runners },
+    scoreLog: state.scoreLog.map((entry, index) =>
+      indexes.has(index)
+        ? { ...entry, marks: entry.marks.map((mark) =>
+            mark.kind === "note" && mark.text === "S" && mark.playGroup === group ? { ...mark, text: label } : mark) }
+        : entry)
+  };
 }
 
 function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceReason, destination: RunnerDestination): RunnerState {

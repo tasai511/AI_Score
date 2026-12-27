@@ -62,6 +62,8 @@ export interface RunnerState {
     laterPlay?: boolean;
     byBattingOrder?: number;
     playGroup?: ScorePlayGroup;
+    /** Confirmed multi-runner steal notation; reason remains "steal". */
+    stealLabel?: "DS" | "TS";
   }[];
   scoreNotes: string[];
 }
