@@ -1769,13 +1769,23 @@ function ScoreOutputView({
 
   return (
     <section className="view output-view" data-view="output">
-      <div className="output-team-switch">
-        <button type="button" className={teamKey === "own" ? "active" : ""} onClick={() => setTeamKey("own")}>
-          {state.ownTeam.shortName || state.ownTeam.name}
-        </button>
-        <button type="button" className={teamKey === "opponent" ? "active" : ""} onClick={() => setTeamKey("opponent")}>
-          {getOpponentName(state)}
-        </button>
+      <div className="output-team-switch" role="group" aria-label="表示するチーム">
+        {(["own", "opponent"] as const).map((key) => {
+          const first = (state.ownTeam.battingSide === "top") === (key === "own");
+          const name = key === "own" ? state.ownTeam.name || state.ownTeam.shortName || "自チーム" : getOpponentName(state);
+          return (
+            <button
+              key={key}
+              type="button"
+              className={teamKey === key ? "active" : ""}
+              aria-pressed={teamKey === key}
+              onClick={() => setTeamKey(key)}
+            >
+              <span className="output-side">{first ? "先攻" : "後攻"}</span>
+              <span className="output-team-name">{name}</span>
+            </button>
+          );
+        })}
       </div>
       <div className="output-grid-scroll">
         <table className="output-grid">
