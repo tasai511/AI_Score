@@ -2843,7 +2843,7 @@ i.red {
 }
 .score-shell .score-view {
   color: var(--paper-ink);
-  background: repeating-linear-gradient(var(--paper) 0 11px, #eee6d3 11px 12px);
+  background: var(--paper);
 }
 .score-shell .player-summary-card {
   border-radius: 11px;

@@ -2,9 +2,6 @@
      width="1254" height="1254" viewBox="-50.6953125 247.078125 491.390625 491.390625"
      stroke="#153f3c" stroke-linejoin="round" stroke-linecap="round" fill="none">
   <defs>
-    <pattern id="paper" width="10" height="12" patternUnits="userSpaceOnUse">
-      <path d="M0 1H10" stroke="#e3ddc8" stroke-width=".55"/>
-    </pattern>
     <pattern id="net" width="7" height="7" patternUnits="userSpaceOnUse">
       <path d="M0 0L7 7M0 7L7 0" stroke="#125f52" stroke-width=".6" opacity=".36"/>
     </pattern>
@@ -25,7 +22,6 @@
     <rect id="base" x="-10" y="-10" width="20" height="20" rx="1" transform="rotate(45)" fill="#fffdf3" stroke-width="1.6"/>
   </defs>
   <rect x="-58" y="242" width="506" height="502" fill="#fff7e4" stroke="none"/>
-  <rect x="-58" y="242" width="506" height="502" fill="url(#paper)" stroke="none"/>
 
   <!-- School and trees behind the net -->
   <path d="M-58 280Q-20 264 0 283Q50 254 89 278Q167 257 199 269Q243 248 286 271Q340 250 390 268Q425 279 448 269V330H-58Z" fill="#d8e9c9" stroke="#48826e"/>
