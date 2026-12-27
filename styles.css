@@ -1541,14 +1541,6 @@ i.red {
   width: 116px;
 }
 
-.play-decision-bubble.is-out,
-.play-decision-bubble.is-safe,
-.play-decision-bubble.is-fly-out,
-.play-decision-bubble.is-error,
-.play-decision-bubble.is-home-run {
-  opacity: 0.62;
-}
-
 .play-decision-bubble::after {
   content: "";
   position: absolute;
@@ -3158,7 +3150,25 @@ i.red {
   background: var(--paper-card);
   color: #214d91;
 }
-.score-shell .play-decision-actions .danger-text:not(.selected) { color: #b73325; }
+.score-shell .play-decision-actions .danger-text:not(.selected) { color: #a22720; background: #ffede9; }
+.play-decision-bubble[data-verdict="アウト"] { --verdict-color: #b32c26; }
+.play-decision-bubble[data-verdict="セーフ"] { --verdict-color: #1858a4; }
+.score-shell .play-decision-bubble[data-verdict]:not([data-verdict=""]) {
+  border-color: var(--verdict-color);
+  background: var(--verdict-color);
+}
+.score-shell .play-decision-bubble[data-verdict]:not([data-verdict=""]) .play-decision-subject {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #fff;
+  font-size: 10px;
+  padding: 3px 1px;
+  line-height: 13px;
+}
+.play-decision-subject strong { font-size: 12px; font-weight: 900; }
+.play-decision-bubble.compact-bubble:not(.home-run-bubble) .play-decision-subject strong { font-size: 10px; }
 .score-shell .play-decision-actions .error-text:not(.selected) { color: #945000; }
 .score-shell .play-decision-actions .selected { background: #214d91; }
 .score-shell .play-decision-actions .danger-text.selected { background: #b73325; }

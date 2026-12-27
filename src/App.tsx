@@ -4962,6 +4962,16 @@ function FieldStage({
     }));
   }
 
+  function bubbleVerdict(node: FieldPlayNode) {
+    if (node.decision === "out" || node.decision === "fly-out") return "アウト";
+    if (node.kind === "foul") return "";
+    // A fair hit advances the batter by default. Once the ball is relayed,
+    // the base bubble owns the runner's verdict.
+    if (isInitialHitNode(node) && fieldPlay.nodes.some(other => other.kind === "base" && other.decisionEnabled)) return "";
+    if (node.kind === "base" && !getResolvedRunnerSource(node)) return "";
+    return "セーフ";
+  }
+
   function renderDecisionButtons(node: FieldPlayNode) {
     if (isHomeRunDecisionNode(node)) {
       return (
@@ -5332,10 +5342,13 @@ function FieldStage({
       )}
 
       <div className="field-bubble-layer">
-        {getDecisionBubbleEntries().map(({ node, point, shift, zIndex }) => (
+        {getDecisionBubbleEntries().map(({ node, point, shift, zIndex }) => {
+          const verdict = bubbleVerdict(node);
+          return (
             <div
               className={`play-decision-bubble${isSingleDecisionActionNode(node) ? " compact-bubble" : ""}${isHomeRunDecisionNode(node) ? " home-run-bubble" : ""}${node.decision ? ` is-${node.decision}` : ""}`}
               key={node.id}
+              data-verdict={verdict}
               style={
                 {
                   left: `${point.x}px`,
@@ -5346,12 +5359,13 @@ function FieldStage({
                 } as CSSProperties & Record<"--bubble-shift-x" | "--bubble-shift-y", string>
               }
             >
-              <div className="play-decision-subject">{node.subject}</div>
+              <div className="play-decision-subject">{node.subject}{verdict && <strong>{verdict}</strong>}</div>
               <div className={`play-decision-actions${isSingleDecisionActionNode(node) ? " single-action" : ""}`}>
                 {renderDecisionButtons(node)}
               </div>
             </div>
-          ))}
+          );
+        })}
 
         {advanceTarget && (
           <div className="advance-bubble" style={{ left: `${advanceTarget.point.x}px`, top: `${advanceTarget.point.y}px` }}>
