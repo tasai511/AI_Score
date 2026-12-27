@@ -92,6 +92,7 @@ type PitchAdvanceRequest = {
   type: PitchAdvanceType;
 };
 type CorrectionSession = {
+  originalSnapshots: StateSnapshot[];
   returnState: AppState;
   returnHistory: AppState[];
   returnPreAtBatStart: StateSnapshot;
@@ -259,6 +260,7 @@ export function App() {
   const [plateActionsLocked, setPlateActionsLocked] = useState(false);
   const [historyDepth, setHistoryDepth] = useState(0);
   const historyStackRef = useRef<AppState[]>([]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionActive, setCorrectionActive] = useState(false);
   const correctionRef = useRef<CorrectionSession | null>(null);
 
@@ -268,15 +270,16 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!currentGameId) return;
-    saveGame(currentGameId, { state, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current });
+    if (!currentGameId || correctionActive) return;
+    saveGame(currentGameId, { notes, state, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current });
     setGameIndex(loadGameIndex());
-  }, [state, preAtBatSnapshots, currentGameId]);
+  }, [state, preAtBatSnapshots, currentGameId, notes, correctionActive]);
 
   function handleStartNewGame() {
     const id = createNewGameId();
     const freshState = structuredClone(initialState);
     freshState.game.inningPlateIndex = 0;
+    setNotes({});
     setState(freshState);
     setPreAtBatSnapshots([]);
     preAtBatSnapshotRef.current = stripScoreLog(freshState);
@@ -288,6 +291,7 @@ export function App() {
   function handleResumeGame(id: string) {
     const record = loadGame(id);
     if (!record) return;
+    setNotes(record.notes ?? {});
     setState(record.state);
     setPreAtBatSnapshots(record.preAtBatSnapshots);
     preAtBatSnapshotRef.current = record.currentAtBatStartSnapshot;
@@ -302,7 +306,6 @@ export function App() {
   }
 
   function handleReturnToTitle() {
-    if (correctionActive) finishCorrection();
     setCurrentGameId(null);
     setGameIndex(loadGameIndex());
   }
@@ -330,6 +333,7 @@ export function App() {
     // record stays in scoreLog as a grayed-out ghost template; each confirm appends a fresh
     // entry that supersedes the old one in the output grid (latest entry per cell wins).
     correctionRef.current = {
+      originalSnapshots: preAtBatSnapshots,
       returnState: structuredClone(state),
       returnHistory: historyStackRef.current,
       returnPreAtBatStart: preAtBatSnapshotRef.current,
@@ -345,33 +349,31 @@ export function App() {
     setActiveTab("score");
   }
 
-  function finishCorrection() {
+  const stagedCount = state.scoreLog.length - (correctionRef.current?.preSessionLog.length ?? state.scoreLog.length);
+
+  function finishCorrection(log?: ScoreLogEntry[]) {
     const session = correctionRef.current;
     if (!session) return;
-    // Return to the live game. Everything recorded after the corrected span stays as written;
-    // the totals are recounted from the scorebook itself so corrections propagate across innings.
-    const recounted = recountScoresFromLog(state.scoreLog);
-    const exitState: AppState = {
-      ...session.returnState,
-      scoreLog: state.scoreLog,
-      game: {
-        ...session.returnState.game,
-        ownScore: recounted.own,
-        opponentScore: recounted.opponent
-      }
-    };
-    setState(exitState);
-    historyStackRef.current = session.returnHistory;
-    setHistoryDepth(session.returnHistory.length);
+    if (log) {
+      const scores = recountScoresFromLog(log);
+      setState({
+        ...session.returnState,
+        scoreLog: log,
+        game: { ...session.returnState.game, ownScore: scores.own, opponentScore: scores.opponent }
+      });
+      // Old live undo frames contain the pre-edit log and would undo the whole correction.
+      clearPitchHistory();
+    } else {
+      setState(session.returnState);
+      setPreAtBatSnapshots(session.originalSnapshots);
+      historyStackRef.current = session.returnHistory;
+      setHistoryDepth(session.returnHistory.length);
+    }
     preAtBatSnapshotRef.current = session.returnPreAtBatStart;
     correctionRef.current = null;
     setCorrectionActive(false);
     resetTransientInputState();
-  }
-
-  function handleSelectTab(tab: TabKey) {
-    if (correctionActive && tab !== "score") finishCorrection();
-    setActiveTab(tab);
+    setActiveTab("output");
   }
 
   const ownBatting = isOwnBattingNow(state);
@@ -501,7 +503,7 @@ export function App() {
   }, [activeTab]);
 
   useEffect(() => {
-    if (activeTab !== "score") return;
+    if (activeTab !== "score" || correctionActive) return;
     if (normalizeNumber(currentBatter?.jerseyNumber)) return;
 
     const key = getCurrentBatterPromptKey(state);
@@ -763,14 +765,29 @@ export function App() {
     return applyFieldOut(current, resolvePendingFieldOutSource(current, fieldOut), fieldOut.resultLabel, fieldOut.destination, fieldOut.flyOut);
   }
 
-  function handleConfirmPlate() {
-    const withFieldOuts = refreshScoreLogWithRunners(
+  function pendingPlateState() {
+    return refreshScoreLogWithRunners(
       pendingFieldOuts.reduce(
         (next, fieldOut) => applyPendingFieldOutDecision(next, fieldOut),
         classifyCurrentPlay(state, pendingFieldOuts, pendingFieldErrors)
       )
     );
-    const endsAtBat = isCurrentBatterPlateAppearanceComplete(withFieldOuts) || withFieldOuts.game.outs >= 3;
+  }
+
+  function endsPlate(play: AppState) {
+    return isCurrentBatterPlateAppearanceComplete(play) || play.game.outs >= 3;
+  }
+  const pendingCorrection = correctionActive && needsPlateConfirm ? pendingPlateState() : null;
+  const endsPendingPlate = pendingCorrection && endsPlate(pendingCorrection);
+  const lastCorrection = (() => {
+    if (!pendingCorrection || !endsPendingPlate) return false;
+    const nextKey = getCurrentScoreLogKey(confirmPlateAppearance(pendingCorrection, pendingFieldErrors.length > 0));
+    return !correctionRef.current?.preSessionLog.some(entry => getScoreLogKey(entry) === nextKey);
+  })();
+
+  function handleConfirmPlate(finish = false) {
+    const withFieldOuts = pendingPlateState();
+    const endsAtBat = endsPlate(withFieldOuts);
     const nextScoreLog = endsAtBat
       ? [...withFieldOuts.scoreLog, buildScoreLogEntry(state, pendingFieldOuts)]
       : withFieldOuts.scoreLog;
@@ -785,6 +802,10 @@ export function App() {
       preAtBatSnapshotRef.current = stripScoreLog(nextState);
     }
 
+    if (finish && endsAtBat) {
+      finishCorrection(nextState.scoreLog);
+      return;
+    }
     setState(nextState);
     setPendingFieldOuts([]);
     setPendingFieldErrors([]);
@@ -931,6 +952,17 @@ export function App() {
 
   return (
     <>
+      {correctionActive ? (
+        <nav className="main-tabs correction-tabs" aria-label="打席の修正">
+          <button type="button" onClick={() => requestConfirm("今回の修正をすべて取り消しますか？", () => finishCorrection())}>取消</button>
+          <strong aria-live="polite">修正中・{stagedCount}打席</strong>
+          <button type="button" className="correction-save"
+            disabled={plateActionsLocked || Boolean(pitchAdvanceRequest) || (needsPlateConfirm
+              ? !endsPendingPlate
+              : !stagedCount || Boolean(state.plate.pitches.length || state.plate.confirmedPlayCount || fieldSelection))}
+            onClick={() => needsPlateConfirm ? handleConfirmPlate(true) : finishCorrection(state.scoreLog)}>確定</button>
+        </nav>
+      ) : (
       <nav className="main-tabs" aria-label="メインメニュー">
         <button type="button" className="main-tabs-home" aria-label="試合一覧に戻る" onClick={handleReturnToTitle}>
           {"‹"}
@@ -945,12 +977,13 @@ export function App() {
             type="button"
             className={activeTab === key ? "active" : ""}
             aria-current={activeTab === key ? "page" : undefined}
-            onClick={() => handleSelectTab(key as TabKey)}
+            onClick={() => setActiveTab(key as TabKey)}
           >
             {label}
           </button>
         ))}
       </nav>
+      )}
 
       <main className={`phone-shell${activeTab === "score" ? " score-shell" : ""}`} aria-label="AIスコア 試合入力画面">
         {activeTab === "order" && (
@@ -1080,8 +1113,8 @@ export function App() {
                     </button>
                   )}
                   {needsPlateConfirm && (
-                    <button className="plate-confirm-button" type="button" onClick={handleConfirmPlate}>
-                      {"確定"}
+                    <button className="plate-confirm-button" type="button" onClick={() => handleConfirmPlate(lastCorrection)}>
+                      {correctionActive ? (lastCorrection ? "修正を確定" : endsPendingPlate ? "次へ" : "プレーを記録") : "確定"}
                     </button>
                   )}
                 </>
@@ -1096,6 +1129,8 @@ export function App() {
             state={state}
             teamKey={outputTeamKey}
             setTeamKey={setOutputTeamKey}
+            notes={notes}
+            onNote={(key, value) => setNotes(current => ({ ...current, [key]: value }))}
             onRedoAtBat={handleStartCorrection}
             onRequestConfirm={requestConfirm}
           />
@@ -1715,12 +1750,15 @@ function ScoreOutputView({
   state,
   teamKey,
   setTeamKey,
+  notes, onNote,
   onRedoAtBat,
   onRequestConfirm
 }: {
   state: AppState;
   teamKey: TeamKey;
   setTeamKey: (teamKey: TeamKey) => void;
+  notes: Record<string, string>;
+  onNote: (key: string, value: string) => void;
   onRedoAtBat: (index: number) => void;
   onRequestConfirm: (message: string, onConfirm: () => void) => void;
 }) {
@@ -1764,7 +1802,7 @@ function ScoreOutputView({
   }
 
   function handleCellClick(index: number) {
-    onRequestConfirm("この打席から修正モードに入ります。記録はグレー表示のまま残り、入力し直した分だけ上書きされます。「スコア出力」をタップすると修正を終えて試合に戻ります。", () => onRedoAtBat(index));
+    onRequestConfirm("この打席から修正します。続けて直すときは「次へ」、最後の打席は画面上の「確定」でまとめて保存します。「取消」で修正前に戻ります。", () => onRedoAtBat(index));
   }
 
   return (
@@ -1863,7 +1901,11 @@ function ScoreOutputView({
                         </td>
                       );
                     })}
-                  {playerIndex === 0 && <td className="output-cell output-cell-supplement" rowSpan={SLOT_PLAYER_COUNT} />}
+                  {playerIndex === 0 && <td className="output-cell output-cell-supplement" rowSpan={SLOT_PLAYER_COUNT}>
+                    <textarea aria-label={battingOrder + "番の補足"} key={teamKey}
+                      value={notes[teamKey + "-" + battingOrder] ?? ""}
+                      onChange={event => onNote(teamKey + "-" + battingOrder, event.currentTarget.value)} />
+                  </td>}
                 </tr>
               ));
             })}
