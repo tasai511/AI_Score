@@ -991,4 +991,62 @@ function countPathCommand(path, command) {
   }
   assert.equal(geometry.isNonHitAdvance({ kind: "advance", text: "", area: "first" }, []), false, "unknown legacy advance");
 }
+// Shared visual layout: symbols never leave their semantic area, and their
+// design bounds clear the green axes, outer border, advance lines and neighbors.
+{
+  const note = (text, area) => ({ kind: "note", text, area });
+  const hit = (text, over) => ({ kind: "hitLocation", text, over });
+  const fielder = (text, area, flyOut = false) => ({ kind: "fielderOut", text, area, flyOut });
+  const outSizes = ["I", "II", "III"].map((text) => {
+    const [placement] = geometry.layoutScoreMarks([{ kind: "out", text, area: "center" }], "", [], []);
+    return placement.lines[0].fontSize * placement.scale;
+  });
+  assert.equal(outSizes[0], outSizes[1]);
+  assert.equal(outSizes[1], outSizes[2]);
+  const cases = [
+    { marks: [{ kind: "result", text: "HP", area: "first" }], own: ["first"] },
+    { marks: [hit("7", false)], own: ["first"] },
+    { marks: [hit("8", true)], own: ["first", "second", "third"] },
+    { marks: [hit("4", false)], own: ["first"] },
+    { marks: [hit("9", true), note("①", "home"), { kind: "score", text: "E", area: "center" }], type: "home-run", own: ["first", "second", "third", "home"] },
+    { marks: [fielder("F5", "first", true), { kind: "out", text: "III", area: "center" }], slash: true },
+    { marks: [fielder("K 2-3", "first")], slash: true },
+    { marks: [fielder("6-5 T.O", "home"), note("(8)", "home")], later: ["home"] },
+    { marks: [fielder("CS 2-4-6-5", "second")], later: ["second"] },
+    { marks: [note("B", "home"), note("③", "home")], later: ["home"] },
+    { marks: [note("DS", "second"), note("(2)", "second"), note("TS", "third"), note("(4)", "third"), hit("7", false), note("E", "first")], own: ["first"], later: ["second", "third"] },
+    { marks: [note("S", "first"), note("HP", "first"), fielder("6-3", "first"), note("E", "first"), hit("9", false)], own: ["first"], slash: true },
+    { marks: [note("l", "center"), { kind: "out", text: "II", area: "center" }] },
+    { marks: [hit("9", true), note("E", "first"), note("(8)", "first")], own: ["first"] }
+  ];
+  for (const { marks, type = "", own = [], later = [], slash = false } of cases) {
+    const placed = geometry.layoutScoreMarks(marks, type, own, later, slash);
+    assert.equal(placed.length, marks.length);
+    assert.deepEqual(placed, geometry.layoutScoreMarks(marks, type, own, later, slash));
+    for (const item of placed) {
+      const { x, y, scale, width, height, area } = item;
+      assert(scale > 0 && scale <= 1 && Number.isFinite(x) && Number.isFinite(y));
+      const halfW = width * scale / 2, halfH = height * scale / 2;
+      if (area === "center") {
+        assert(Math.abs(x - 856) + Math.abs(y - 510) + halfW + halfH <= 215.01);
+        continue;
+      }
+      const right = area === "first" || area === "second";
+      const bottom = area === "first" || area === "home";
+      const u = (right ? 1 : -1) * (x - 856), v = (bottom ? 1 : -1) * (y - 510);
+      assert(u - halfW >= 37.99 && v - halfH >= 37.99);
+      assert(u + halfW <= (later.includes(area) ? right ? 371 : 363 : right ? 458 : 453) + 0.01);
+      assert(v + halfH <= (later.includes(area) ? bottom ? 407 : 387 : 445) + 0.01);
+      assert(own.includes(area) ? u - halfW + 1.033 * (v - halfH) >= 499.99 : u - halfW + v - halfH >= 288.99);
+      if (area === "first" && slash) assert(u + halfW + v + halfH <= 750.01);
+    }
+    for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
+      const a = placed[i], b = placed[j];
+      if (a.area !== b.area) continue;
+      const separatedX = Math.abs(b.x - a.x) >= (a.width * a.scale + b.width * b.scale) / 2;
+      const separatedY = Math.abs(b.y - a.y) >= (a.height * a.scale + b.height * b.scale) / 2;
+      assert(separatedX || separatedY, "labels in the same area never overlap");
+    }
+  }
+}
 console.log("scoreRules covered tests passed");

@@ -123,3 +123,260 @@ export function isNonHitAdvance(mark: ScoreCellMark, marks: ScoreCellMark[]) {
     entry.kind === "result" && /^(B|HP|IB|CI|IF|OB|E|[1-9]E|[1-9]E-[1-9]|Fc)$/i.test(entry.text)
   );
 }
+
+// Shared layout for the four scoring sectors in the 1382 × 1025 template.
+// The labels are packed into the WHITE space outside the dotted center diamond;
+// an own-base diagonal or rounded continuation also reserves its stroke area.
+export type ScoreMarkArea = RunnerDestination | "center";
+
+export type ScoreMarkLine = { text: string; y: number; fontSize: number; strokeWidth?: number };
+export type ScoreMarkVisual = {
+  mark: ScoreCellMark;
+  area: ScoreMarkArea;
+  width: number;
+  height: number;
+  lines: ScoreMarkLine[];
+  decoration?: "fly" | "front" | "over" | "infield" | "home-run" | "rbi" | "score";
+  rbiNumber?: number;
+};
+
+export type ScoreMarkPlacement = ScoreMarkVisual & { x: number; y: number; scale: number };
+
+const CELL_CENTER = { x: 856, y: 510 };
+const LABEL_GAP = 26;
+
+// Use conservative glyph widths so the fit also works with iOS/Android fonts.
+// Geometry includes extra allowance for the white outline of fielder marks.
+function labelWidth(line: ScoreMarkLine) {
+  const units = Array.from(line.text).reduce((sum, char) => {
+    if (char === " " || char === "." || char === "I" || char === "l") return sum + 0.4;
+    if (char === "-" || char === "(" || char === ")") return sum + 0.48;
+    if (/[0-9]/.test(char)) return sum + 0.7;
+    if (/[MW]/.test(char)) return sum + 0.98;
+    if (/^[A-Z]$/.test(char)) return sum + 0.81;
+    return sum + 1;
+  }, 0);
+  return Math.max(44, units * line.fontSize + (line.strokeWidth ?? 0) + 16);
+}
+
+export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): ScoreMarkVisual | undefined {
+  if (mark.kind === "pitch" || mark.kind === "advance") return undefined;
+  const area = mark.kind === "out" || mark.kind === "score" ? "center" :
+    mark.kind === "hitLocation" ? "first" :
+    mark.area === "second" || mark.area === "third" || mark.area === "home" || mark.area === "center" ? mark.area : "first";
+  const make = (
+    lines: ScoreMarkLine[],
+    height: number,
+    minWidth = 0,
+    decoration?: ScoreMarkVisual["decoration"],
+    rbiNumber?: number
+  ): ScoreMarkVisual => ({
+    mark, area, lines, height, width: Math.max(minWidth, ...lines.map(labelWidth)),
+    ...(decoration ? { decoration } : {}),
+    ...(rbiNumber !== undefined ? { rbiNumber } : {})
+  });
+
+  if (mark.kind === "score") return make([], 188, 188, "score");
+  if (mark.kind === "out") {
+    // I / II / III should be the same height, not shrink as the count rises.
+    // Reserve the widest count's box for each one; the text remains Roman.
+    const visual = make([{ text: mark.text, y: 0, fontSize: 240 }], 278);
+    return /^I{1,3}$/.test(mark.text) ? { ...visual, width: 246 } : visual;
+  }
+  const rbiNumber = getRbiNumber(mark);
+  if (rbiNumber !== undefined) {
+    return make([{ text: String(rbiNumber), y: 0, fontSize: rbiNumber > 9 ? 105 : 144 }], 203, 203, "rbi", rbiNumber);
+  }
+  if (mark.kind === "hitLocation") {
+    const decoration = getHitLocationDecoration(mark, hitType);
+    if (decoration === "infield") return make([{ text: mark.text, y: -12, fontSize: 150, strokeWidth: 12 }], 205, 205, decoration);
+    if (decoration === "front" || decoration === "over") {
+      return make([{ text: mark.text, y: decoration === "front" ? -31 : 31, fontSize: 155, strokeWidth: 12 }], 220, 140, decoration);
+    }
+    if (decoration === "home-run") return make([{ text: mark.text, y: 35, fontSize: 155, strokeWidth: 12 }], 255, 184, decoration);
+    return make([{ text: mark.text, y: 0, fontSize: 155, strokeWidth: 12 }], 160);
+  }
+  if (!mark.text) return undefined;
+
+  if (mark.kind === "fielderOut") {
+    if (getFlyOutArcPath(mark)) {
+      return make([{ text: mark.text, y: 35, fontSize: 175, strokeWidth: 12 }], 270, mark.text.startsWith("F") ? 268 : 184, "fly");
+    }
+    if (mark.text === "K 2-3") {
+      return make([{ text: "K", y: -66, fontSize: 208, strokeWidth: 12 }, { text: "2-3", y: 91, fontSize: 116, strokeWidth: 9 }], 335);
+    }
+    if (/^CS(?: [1-9](?:-[1-9])+)?$/.test(mark.text)) {
+      const chain = mark.text.startsWith("CS ") ? mark.text.slice(3) : "";
+      if (!chain) return make([{ text: "CS", y: 0, fontSize: 165, strokeWidth: 10 }], 178);
+      return make([{ text: "CS", y: -67, fontSize: 160, strokeWidth: 10 }, { text: chain, y: 75, fontSize: chain.length > 5 ? 94 : 112, strokeWidth: 9 }], 290);
+    }
+    if (/^[1-9](?:-[1-9])+ T\.O$/.test(mark.text)) {
+      return make([{ text: mark.text.slice(0, -4), y: -68, fontSize: 138, strokeWidth: 10 }, { text: "T.O", y: 70, fontSize: 112, strokeWidth: 9 }], 285);
+    }
+    const fontSize = mark.text === "K" ? 230 : /^[1-9]-[1-9]$/.test(mark.text) ? 180 : mark.text.length > 4 ? 135 : 165;
+    return make([{ text: mark.text, y: 0, fontSize, strokeWidth: 12 }], fontSize + 20);
+  }
+
+  const fontSize = mark.text === "l" ? 190 :
+    area === "home" && /^\d{1,2}$/.test(mark.text) ? 195 :
+    /^\(\d{1,2}\)$/.test(mark.text) ? 150 :
+    mark.kind === "result" ? 178 : 145;
+  return make([{ text: mark.text, y: 0, fontSize }], fontSize + 12);
+}
+
+type ScoreLayoutRow = {
+  items: { visual: ScoreMarkVisual; offsetX: number }[];
+  width: number;
+  height: number;
+  offset: number;
+};
+
+function groupRows(visuals: ScoreMarkVisual[], pairNotes = false): ScoreLayoutRow[] {
+  const rows: ScoreLayoutRow[] = [];
+  const plainNote = (visual: ScoreMarkVisual) => visual.mark.kind === "note" && !visual.decoration;
+  for (let i = 0; i < visuals.length; i++) {
+    const first = visuals[i];
+    const second = visuals[i + 1];
+    if (pairNotes && second && plainNote(first) && plainNote(second)) {
+      const width = first.width + LABEL_GAP + second.width;
+      rows.push({
+        items: [
+          { visual: first, offsetX: -width / 2 + first.width / 2 },
+          { visual: second, offsetX: width / 2 - second.width / 2 }
+        ],
+        width, height: Math.max(first.height, second.height), offset: 0
+      });
+      i++;
+    } else {
+      rows.push({ items: [{ visual: first, offsetX: 0 }], width: first.width, height: first.height, offset: 0 });
+    }
+  }
+  const verticalGap = visuals.length >= 3 || visuals[0]?.area === "center" ? 48 : LABEL_GAP;
+  const height = rows.reduce((sum, row) => sum + row.height, 0) + Math.max(0, rows.length - 1) * verticalGap;
+  let top = -height / 2;
+  for (const row of rows) {
+    row.offset = top + row.height / 2;
+    top += row.height + verticalGap;
+  }
+  return rows;
+}
+
+type SectorShape = { sx: number; sy: number; maxU: number; maxV: number; own: boolean; slash: boolean };
+
+function fitSector(
+  rows: ReturnType<typeof groupRows>, shape: SectorShape, scale: number, targetU: number, targetV: number
+) {
+  // Local u/v increase away from the central axes. Each row is centered on
+  // the same horizontal axis but its actual bounding box must fit separately.
+  const min = 38;
+  let vLow = min;
+  let vHigh = shape.maxV;
+  rows.forEach(({ height, offset }) => {
+    const shift = shape.sy * offset * scale;
+    const half = height * scale / 2;
+    vLow = Math.max(vLow, min - shift + half);
+    vHigh = Math.min(vHigh, shape.maxV - shift - half);
+  });
+  if (vLow > vHigh) return undefined;
+
+  let best: { u: number; v: number; cost: number } | undefined;
+  const check = (v: number) => {
+    let uLow = min;
+    let uHigh = shape.maxU;
+    for (const { width, height, offset } of rows) {
+      const vv = v + shape.sy * offset * scale;
+      const vMin = vv - height * scale / 2;
+      const vMax = vv + height * scale / 2;
+      const half = width * scale / 2;
+      // Dotted diamond radius ~250 plus ink clearance. Own advance segments
+      // are near u + 1.03v = 459; put labels on the OUTER side of the segment.
+      const diagonalMin = shape.own ? 500 - 1.033 * vMin : 289 - vMin;
+      uLow = Math.max(uLow, min + half, diagonalMin + half);
+      uHigh = Math.min(uHigh, shape.maxU - half);
+      if (shape.slash) uHigh = Math.min(uHigh, 750 - vMax - half);
+    }
+    if (uLow > uHigh) return;
+    const u = Math.max(uLow, Math.min(uHigh, targetU));
+    const cost = (u - targetU) ** 2 + (v - targetV) ** 2;
+    if (!best || cost < best.cost) best = { u, v, cost };
+  };
+  check(vLow);
+  check(vHigh);
+  check(Math.max(vLow, Math.min(vHigh, targetV)));
+  for (let v = vLow + 4; v < vHigh; v += 4) check(v);
+  return best;
+}
+
+function findSectorFit(rows: ScoreLayoutRow[], shape: SectorShape, targetU: number, targetV: number) {
+  let scale = 1;
+  let fit = fitSector(rows, shape, scale, targetU, targetV);
+  if (!fit) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 15; i++) {
+      const mid = (lo + hi) / 2;
+      if (fitSector(rows, shape, mid, targetU, targetV)) lo = mid;
+      else hi = mid;
+    }
+    scale = lo * 0.98;
+    fit = fitSector(rows, shape, scale, targetU, targetV);
+  }
+  return { rows, scale, fit };
+}
+
+/** Position ALL composite symbols in their semantic quadrant together; scale a
+ * crowded group uniformly only when it cannot fit at its preferred size.
+ * No mark is removed, moved to another base, or semantically changed. */
+export function layoutScoreMarks(
+  marks: ScoreCellMark[], hitType: HitType,
+  ownAreas: readonly RunnerDestination[], laterAreas: readonly RunnerDestination[], showInningEndSlash = false
+): ScoreMarkPlacement[] {
+  const visuals = marks.map((mark) => getScoreMarkVisual(mark, hitType)).filter((visual): visual is ScoreMarkVisual => Boolean(visual));
+  const placements: ScoreMarkPlacement[] = [];
+  const areas: ScoreMarkArea[] = ["first", "second", "third", "home", "center"];
+  for (const area of areas) {
+    const items = visuals.filter((visual) => visual.area === area);
+    if (!items.length) continue;
+    const rows = groupRows(items);
+    if (area === "center") {
+      // Keep even combined score/out/LOB markings inside the small diamond.
+      const extent = Math.max(...rows.map(({ width, height, offset }) => Math.abs(offset) + (height + width) / 2));
+      const scale = Math.min(1, 215 / extent);
+      placements.push(...rows.flatMap(({ items, offset }) => items.map(({ visual, offsetX }) => ({ ...visual, x: CELL_CENTER.x + offsetX * scale, y: CELL_CENTER.y + offset * scale, scale }))));
+      continue;
+    }
+    const sx = area === "first" || area === "second" ? 1 : -1;
+    const sy = area === "first" || area === "home" ? 1 : -1;
+    const own = ownAreas.includes(area);
+    const later = laterAreas.includes(area);
+    const slash = area === "first" && showInningEndSlash;
+    // Actual green borders are at x=363/1354, y=27/993. Inset from both
+    // those edges and the existing rounded later-play path when present.
+    const maxU = later ? (sx === 1 ? 371 : 363) : (sx === 1 ? 458 : 453);
+    const maxV = later ? (sy === 1 ? 407 : 387) : 445;
+    const shape = { sx, sy, maxU, maxV, own, slash };
+    // Optical center of the available corner: closer to the outside for a
+    // diagonal hit, otherwise centered in the larger open quadrant.
+    const targetU = own ? 326 : later ? 239 : 265;
+    const targetV = own ? 320 : later ? 239 : 265;
+    let arranged = findSectorFit(rows, shape, targetU, targetV);
+    // Three or more marks sometimes fit substantially better if two short,
+    // successive note labels share a centered row. Keep normal two-mark
+    // notation vertical, and never split an RBI, catch or hit glyph.
+    if (items.length >= 3 && arranged.scale < 0.95) {
+      const paired = groupRows(items, true);
+      if (paired.length < rows.length) {
+        const alternative = findSectorFit(paired, shape, targetU, targetV);
+        if (alternative.fit && alternative.scale > arranged.scale * 1.08) arranged = alternative;
+      }
+    }
+    // At arbitrarily small scale the known sectors have room, even with a
+    // reserved slash; never discard a mark on account of crowding.
+    const fit = arranged.fit ?? { u: targetU, v: targetV, cost: 0 };
+    const scale = arranged.fit ? arranged.scale : 0.01;
+    placements.push(...arranged.rows.flatMap(({ items: rowItems, offset }) => rowItems.map(({ visual, offsetX }) => ({
+      ...visual, x: CELL_CENTER.x + sx * fit.u + offsetX * scale, y: CELL_CENTER.y + sy * fit.v + offset * scale, scale
+    }))));
+
+  }
+  return placements;
+}

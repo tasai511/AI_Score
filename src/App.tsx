@@ -18,7 +18,8 @@ import type {
   TeamKey
 } from "./types";
 import { initialState } from "./data";
-import { buildLaterAdvancePathD, getFlyOutArcPath, getRbiNumber, getHitLocationDecoration, isNonHitAdvance } from "./scorebookGeometry";
+import { buildLaterAdvancePathD, getFlyOutArcPath, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
+import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { buildGameSummary, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
@@ -1376,19 +1377,6 @@ function getPitchSymbolLayout(total: number) {
   };
 }
 
-const SCORE_MATRIX_MARK_COORDINATES = {
-  out: { x: 856, y: 508 },
-  areas: {
-    center: { x: 856, y: 508, stack: "up" },
-    result: { x: 1120, y: 870, stack: "up" },
-    first: { x: 1120, y: 870, stack: "up" },
-    second: { x: 1120, y: 165, stack: "down" },
-    third: { x: 590, y: 165, stack: "down" },
-    home: { x: 590, y: 870, stack: "up" }
-  },
-  playGap: 115
-} as const;
-
 const SCORE_MATRIX_BASE_PATHS: Record<RunnerDestination, { x1: number; y1: number; x2: number; y2: number }> = {
   first: { x1: 856, y1: 955, x2: 1315, y2: 510 },
   second: { x1: 1315, y1: 510, x2: 856, y2: 65 },
@@ -1403,142 +1391,71 @@ const SCORE_MATRIX_HIT_PATHS: Record<Exclude<HitType, "">, RunnerDestination[]> 
   "home-run": ["first", "second", "third", "home"]
 };
 
-const SCORE_MATRIX_FIELDER_OUT_COORDINATES: Record<RunnerDestination, { x: number; y: number }> = {
-  first: { x: 1050, y: 756 },
-  second: { x: 1032, y: 276 },
-  third: { x: 642, y: 276 },
-  home: { x: 642, y: 756 }
-};
-
-const SCORE_MATRIX_HIT_LOCATION_COORDINATE = { x: 1134, y: 850 } as const;
-const SCORE_MATRIX_INFIELD_HIT_ARC_PATH = "M -112 -20 A 168 168 0 0 0 128 -278";
-const SCORE_MATRIX_INFIELD_HIT_TEXT_OFFSET = { x: 44, y: -86 } as const;
-const SCORE_MATRIX_HIT_LOCATION_FONT_SIZE = 150;
-
-function getScoreFielderOutTextStyle(mark: ScoreCellMark, coordinate: { x: number; y: number }) {
-  if (mark.text === "K" || mark.text === "K 2-3") {
-    return {
-      x: 1136,
-      y: 758,
-      fontSize: 250,
-      strokeWidth: 14
-    };
-  }
-
-  if (/^[1-9]-[1-9] T\.O$/.test(mark.text)) {
-    return {
-      x: coordinate.x + 16,
-      y: coordinate.y,
-      fontSize: 132,
-      strokeWidth: 11
-    };
-  }
-
-  if (/^[1-9]-[1-9]$/.test(mark.text)) {
-    return {
-      x: coordinate.x + 32,
-      y: coordinate.y,
-      fontSize: 180,
-      strokeWidth: 14
-    };
-  }
-
-  return {
-    x: coordinate.x,
-    y: coordinate.y,
-    fontSize: 150,
-    strokeWidth: 18
-  };
-}
-
-function renderScoreFielderOutMark(mark: ScoreCellMark, coordinate: { x: number; y: number }, key: string) {
-  const arcPath = getFlyOutArcPath(mark);
-  const textStyle = arcPath
-    // Keep the larger arc clear of the dotted infield diamond.
-    ? { x: coordinate.x + 65, y: coordinate.y + 35, fontSize: 175, strokeWidth: 12 }
-    : getScoreFielderOutTextStyle(mark, coordinate);
-
-  if (mark.text === "K 2-3") {
-    return (
-      <g transform={`translate(${textStyle.x} ${textStyle.y})`} key={key}>
-        <text x="0" y="-42" fill="#111" stroke="#fff" strokeWidth={textStyle.strokeWidth} paintOrder="stroke" style={{ fontSize: `${textStyle.fontSize}px` }}>
-          K
-        </text>
-        <text x="34" y="100" fill="#111" stroke="#fff" strokeWidth="9" paintOrder="stroke" style={{ fontSize: "104px" }}>
-          2-3
-        </text>
-      </g>
-    );
-  }
-
-  if (/^CS(?: [1-9](?:-[1-9])+)?$/.test(mark.text)) {
-    const chain = mark.text.startsWith("CS ") ? mark.text.slice(3) : "";
-    return (
-      <g transform={`translate(${coordinate.x} ${coordinate.y})`} key={key}>
-        <text x="0" y={chain ? -48 : 0} fill="#111" stroke="#fff" strokeWidth="10" paintOrder="stroke" style={{ fontSize: "150px" }}>
-          CS
-        </text>
-        {chain && (
-          <text x="0" y="78" fill="#111" stroke="#fff" strokeWidth="9" paintOrder="stroke" style={{ fontSize: `${chain.length > 5 ? 90 : 108}px` }}>
-            {chain}
-          </text>
-        )}
-      </g>
-    );
-  }
-
-  if (/^[1-9]-[1-9] T\.O$/.test(mark.text)) {
-    const throwText = mark.text.replace(" T.O", "");
-    return (
-      <g transform={`translate(${textStyle.x} ${textStyle.y})`} key={key}>
-        <text x="0" y="-48" fill="#111" stroke="#fff" strokeWidth={textStyle.strokeWidth} paintOrder="stroke" style={{ fontSize: `${textStyle.fontSize}px` }}>
-          {throwText}
-        </text>
-        <text x="0" y="76" fill="#111" stroke="#fff" strokeWidth="9" paintOrder="stroke" style={{ fontSize: "108px" }}>
-          T.O
-        </text>
-      </g>
-    );
-  }
+// All result/note/compound glyphs use the same quadrant-aware layout. Their
+// local artwork stays centered in its measured design box before positioning.
+function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
+  const { mark, decoration, lines, x, y, scale, area } = placement;
+  const arcPath = decoration === "fly" ? getFlyOutArcPath(mark) : undefined;
+  const textClass = mark.kind === "hitLocation" ? "matrix-hit-location" :
+    mark.kind === "result" ? "matrix-play" :
+    mark.kind === "out" ? "matrix-out" : "matrix-note";
+  const textFill = mark.kind === "hitLocation" ? "#e83b2e" :
+    mark.text === "B" || mark.text === "HP" ? "#006fc9" : "#111";
 
   return (
-    <g transform={`translate(${textStyle.x} ${textStyle.y})`} key={key}>
+    <g
+      className={`matrix-placed-mark${decoration === "rbi" ? " matrix-rbi" : ""}`}
+      data-area={area}
+      data-kind={mark.kind}
+      data-mark={mark.text}
+      transform={`translate(${x} ${y}) scale(${scale})`}
+      aria-label={mark.text}
+      key={key}
+    >
+      {decoration === "score" && (
+        <circle className={`matrix-score-mark${mark.text === "E" ? " earned" : ""}`} cx="0" cy="0" r="86" />
+      )}
+      {decoration === "rbi" && <circle cx="0" cy="0" r="94" fill="none" stroke="#111" strokeWidth="11" />}
       {arcPath && (
-        <g className="matrix-fly-arc" aria-hidden="true">
+        <g className="matrix-fly-arc" transform="translate(0 35)" aria-hidden="true">
           <path d={arcPath} fill="none" stroke="#fff" strokeWidth="30" strokeLinecap="round" />
           <path d={arcPath} fill="none" stroke="#111" strokeWidth="18" strokeLinecap="round" />
         </g>
       )}
-      <text x="0" y="0" fill="#111" stroke="#fff" strokeWidth={textStyle.strokeWidth} paintOrder="stroke" style={{ fontSize: `${textStyle.fontSize}px` }}>
-        {mark.text}
-      </text>
+      {decoration === "infield" && (
+        <g transform="translate(-15 -15)">
+          <path d="M -72 72 A 102 102 0 0 0 72 -72" fill="none" stroke="#fff" strokeWidth="24" strokeLinecap="round" />
+          <path d="M -72 72 A 102 102 0 0 0 72 -72" fill="none" stroke="#e83b2e" strokeWidth="13" strokeLinecap="round" />
+        </g>
+      )}
+      {(decoration === "front" || decoration === "over") && (
+        <circle className="matrix-hit-dot" data-location={decoration} cx="0" cy={decoration === "front" ? 82 : -82} r="18" />
+      )}
+      {decoration === "home-run" && (
+        <path className="matrix-hit-home-run-arc" d="M -72 -96 Q 0 -208 72 -96" transform="translate(0 35)"
+          fill="none" stroke="#e83b2e" strokeWidth="16" strokeLinecap="round" />
+      )}
+      {lines.map((line, index) => (
+        <text
+          className={textClass}
+          x="0"
+          y={line.y}
+          stroke={line.strokeWidth ? "#fff" : undefined}
+          strokeWidth={line.strokeWidth}
+          paintOrder={line.strokeWidth ? "stroke" : undefined}
+          style={{
+            fill: textFill,
+            fontSize: `${line.fontSize}px`,
+            ...(decoration === "rbi" ? { fontWeight: 600 } : {}),
+            ...(mark.text === "l" ? { fontFamily: "Georgia, 'Times New Roman', serif", fontStyle: "italic", fontWeight: 400 } : {})
+          }}
+          key={index}
+        >
+          {line.text}
+        </text>
+      ))}
     </g>
   );
-}
-
-type ScoreMatrixTextArea = keyof typeof SCORE_MATRIX_MARK_COORDINATES.areas;
-
-function getScoreTextArea(area: ScoreCellMark["area"]): ScoreMatrixTextArea {
-  if (area === "center" || area === "first" || area === "second" || area === "third" || area === "home" || area === "result") return area;
-  return "result";
-}
-
-function getScorePlayCoordinate(area: ScoreMatrixTextArea, index: number, total: number, gap: number = SCORE_MATRIX_MARK_COORDINATES.playGap) {
-  const coordinate = SCORE_MATRIX_MARK_COORDINATES.areas[area];
-  const upwardOffset = total === 1 ? 0 : (total - 1 - index) * gap;
-  return {
-    x: coordinate.x,
-    y: coordinate.stack === "up" ? coordinate.y - upwardOffset : coordinate.y + index * gap
-  };
-}
-
-function getScorePlayTextStyle(mark: ScoreCellMark) {
-  if (mark.text === "l") return { fill: "#111", fontFamily: "Georgia, 'Times New Roman', serif", fontSize: "190px", fontStyle: "italic" };
-  if (mark.text === "B" || mark.text === "HP") return { fill: "#006fc9" };
-  if (/^[1-9]-$/.test(mark.text)) return { fill: "#111" };
-  if (/^\(\d{1,2}\)$/.test(mark.text)) return { fill: "#111", fontSize: "150px" };
-  if (mark.area === "home" && /^\d{1,2}$/.test(mark.text)) return { fill: "#111", fontSize: "220px" };
-  return undefined;
 }
 
 function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: number, key: string) {
@@ -1588,13 +1505,7 @@ function ScoreMatrixMarksLayer({
   pitchTotal?: number;
 }) {
   const pitchMarks = marks.filter((mark) => mark.kind === "pitch");
-  const resultMark = marks.find((mark) => mark.kind === "result");
-  const outMark = marks.find((mark) => mark.kind === "out");
-  const noteMarks = marks.filter((mark) => mark.kind === "note");
   const advanceMarks = marks.filter((mark) => mark.kind === "advance" && mark.area);
-  const fielderOutMarks = marks.filter((mark) => mark.kind === "fielderOut" && mark.area);
-  const hitLocationMarks = marks.filter((mark) => mark.kind === "hitLocation");
-  const scoreMarks = marks.filter((mark) => mark.kind === "score");
   const effectivePitchTotal = pitchTotal ?? pitchOffset + pitchMarks.length;
   const advanceLineEntries =
     advanceMarks.length > 0
@@ -1606,19 +1517,11 @@ function ScoreMatrixMarksLayer({
     .filter((mark) => mark.arrow)
     .map((mark) => ({ area: mark.area as RunnerDestination, group: mark.playGroup }));
   const pitchSymbolScale = getPitchSymbolLayout(effectivePitchTotal).symbolScale;
-  const playMarks = [resultMark, ...noteMarks].filter((mark): mark is ScoreCellMark => Boolean(mark));
-  const playMarkEntries = playMarks.map((mark, index) => {
-    const area = getScoreTextArea(mark.area);
-    const areaMarks = playMarks.filter((current) => getScoreTextArea(current.area) === area);
-    const areaIndex = playMarks.slice(0, index).filter((current) => getScoreTextArea(current.area) === area).length;
-    return {
-      area,
-      areaIndex,
-      areaTotal: areaMarks.length,
-      gap: area === "home" && areaMarks.some((current) => getRbiNumber(current) !== undefined) ? 170 : SCORE_MATRIX_MARK_COORDINATES.playGap,
-      mark
-    };
-  });
+  const placements = layoutScoreMarks(marks, hitType,
+    advanceLineEntries.map((entry) => entry.area),
+    arrowEntries.map((entry) => entry.area),
+    showInningEndSlash
+  );
 
   return (
     <>
@@ -1640,90 +1543,14 @@ function ScoreMatrixMarksLayer({
             return renderScorePitchSymbol(mark.text, coordinate.x, coordinate.y, pitchSymbolScale, `${mark.text}-${index}`);
           })}
         </g>
-        {outMark && (
-          <text className="matrix-out" x={SCORE_MATRIX_MARK_COORDINATES.out.x} y={SCORE_MATRIX_MARK_COORDINATES.out.y}>
-            {outMark.text}
-          </text>
-        )}
-        {scoreMarks.length > 0 && (
-          <circle
-            className={`matrix-score-mark${scoreMarks.some((mark) => mark.text === "E") ? " earned" : ""}`}
-            cx={SCORE_MATRIX_MARK_COORDINATES.out.x}
-            cy={SCORE_MATRIX_MARK_COORDINATES.out.y}
-            r="86"
-          />
-        )}
         {showInningEndSlash && (
           <g className="matrix-inning-end-slash">
-            <path d="M 1210 1112 L 1446 778" />
-            <path d="M 1260 1122 L 1496 788" />
+            <path d="M 1218 968 L 1288 873" />
+            <path d="M 1260 968 L 1330 873" />
           </g>
         )}
-        {fielderOutMarks.map((mark, index) => {
-          const coordinate = SCORE_MATRIX_FIELDER_OUT_COORDINATES[mark.area as RunnerDestination];
-          if (!coordinate) return null;
-          return renderScoreFielderOutMark(mark, coordinate, `${mark.text}-${mark.area}-${index}`);
-        })}
-        {hitLocationMarks.map((mark, index) => {
-          const decoration = getHitLocationDecoration(mark, hitType);
-          const isInfieldHit = decoration === "infield";
-          return (
-            <g transform={`translate(${SCORE_MATRIX_HIT_LOCATION_COORDINATE.x + (decoration === "home-run" ? 45 : 0)} ${SCORE_MATRIX_HIT_LOCATION_COORDINATE.y + (decoration === "home-run" ? 12 : 0)})`} key={`${mark.text}-${index}`}>
-              {isInfieldHit && (
-                <>
-                  <path d={SCORE_MATRIX_INFIELD_HIT_ARC_PATH} fill="none" stroke="#fff" strokeWidth="30" strokeLinecap="round" />
-                  <path d={SCORE_MATRIX_INFIELD_HIT_ARC_PATH} fill="none" stroke="#e83b2e" strokeWidth="13" strokeLinecap="round" />
-                </>
-              )}
-              {(decoration === "over" || decoration === "front") && (
-                <circle
-                  className="matrix-hit-dot"
-                  data-location={decoration}
-                  cx="0"
-                  cy={decoration === "over" ? -118 : 118}
-                  r="18"
-                />
-              )}
-              {decoration === "home-run" && (
-                <path className="matrix-hit-home-run-arc" d="M -72 -96 Q 0 -208 72 -96"
-                  fill="none" stroke="#e83b2e" strokeWidth="16" strokeLinecap="round" />
-              )}
-              <text
-                className="matrix-hit-location"
-                x={isInfieldHit ? SCORE_MATRIX_INFIELD_HIT_TEXT_OFFSET.x : 0}
-                y={isInfieldHit ? SCORE_MATRIX_INFIELD_HIT_TEXT_OFFSET.y : 0}
-                stroke="#fff"
-                strokeWidth="16"
-                paintOrder="stroke"
-                style={{ fontSize: `${SCORE_MATRIX_HIT_LOCATION_FONT_SIZE}px` }}
-              >
-                {mark.text}
-              </text>
-            </g>
-          );
-        })}
-        {playMarkEntries.map(({ area, areaIndex, areaTotal, gap, mark }, index) => {
-          const coordinate = getScorePlayCoordinate(area, areaIndex, areaTotal, gap);
-          // A continuation line reaching home now rounds the lower-left corner.
-          // Move its annotations slightly inward so the score/RBI number stays clear of it.
-          const insideHomeRunLine = area === "home" && arrowEntries.some((entry) => entry.area === "home");
-          const x = coordinate.x + (insideHomeRunLine ? 25 : 0);
-          const y = coordinate.y - (insideHomeRunLine ? 55 : 0);
-          const rbiNumber = getRbiNumber(mark);
-          if (rbiNumber !== undefined) {
-            return (
-              <g className="matrix-rbi" aria-label={mark.text} transform={`translate(${x} ${y})`} key={`${mark.text}-${index}`}>
-                <circle cx="0" cy="0" r="94" fill="none" stroke="#111" strokeWidth="11" />
-                <text x="0" y="0" fill="#111" style={{ fontSize: rbiNumber > 9 ? "105px" : "144px", fontWeight: 600 }}>{rbiNumber}</text>
-              </g>
-            );
-          }
-          return (
-            <text className={mark.kind === "result" ? "matrix-play" : "matrix-note"} x={x} y={y} style={getScorePlayTextStyle(mark)} key={`${mark.text}-${index}`}>
-              {mark.text}
-            </text>
-          );
-        })}
+        {placements.map((placement, index) => renderPlacedScoreMark(placement, `${placement.mark.kind}-${index}`))}
+
     </>
   );
 }
@@ -1735,7 +1562,8 @@ function ScoreMatrixGraphic({
   showInningEndSlash = false,
   ghostMarks,
   ghostHitType = "",
-  ghostShowInningEndSlash = false
+  ghostShowInningEndSlash = false,
+  paper = false
 }: {
   marks: ScoreCellMark[];
   hitType?: HitType;
@@ -1744,6 +1572,7 @@ function ScoreMatrixGraphic({
   ghostMarks?: ScoreCellMark[];
   ghostHitType?: HitType;
   ghostShowInningEndSlash?: boolean;
+  paper?: boolean;
 }) {
   const mainPitchCount = marks.filter((mark) => mark.kind === "pitch").length;
   const mainHasOutcome = marks.some((mark) => mark.kind !== "pitch" && !(mark.kind === "advance" && mark.area === "pitch"));
@@ -1754,8 +1583,21 @@ function ScoreMatrixGraphic({
 
   return (
     <div className={`score-matrix ${className}`.trim()}>
-      <img src="assets/score_matrix.png" alt="" />
-      <svg className="matrix-overlay" viewBox="0 0 1382 1025" aria-hidden="true">
+      {paper ? (
+        // On the paper grid the HTML table owns the shared outer edges.
+        // Draw only the internal pitch divider and dotted base guides, so
+        // adjacent filled and empty cells never get doubled green borders.
+        <svg className="matrix-paper-template" viewBox="0 0 1382 1025" preserveAspectRatio="none" aria-hidden="true">
+          <path className="matrix-paper-divider" d="M 350 0 V 1025" />
+          <g className="matrix-paper-guides">
+            <path d="M 856 0 V 255 M 856 765 V 1025 M 350 510 H 606 M 1106 510 H 1382" />
+            <path d="M 856 255 L 1106 510 L 856 765 L 606 510 Z" />
+          </g>
+        </svg>
+      ) : (
+        <img src="assets/score_matrix.png" alt="" />
+      )}
+      <svg className="matrix-overlay" viewBox="0 0 1382 1025" preserveAspectRatio={paper ? "none" : undefined} aria-hidden="true">
         {ghostLayerMarks.length > 0 && (
           <g className="matrix-ghost">
             <ScoreMatrixMarksLayer
@@ -1965,7 +1807,7 @@ function ScoreOutputView({
                       const found = getEntry(battingOrder, inning, column);
                       return (
                         <td key={`${inning}-${column}`} className="output-cell" rowSpan={SLOT_PLAYER_COUNT}>
-                          {found && (
+                          {found ? (
                             <button
                               type="button"
                               className="output-cell-button"
@@ -1977,8 +1819,11 @@ function ScoreOutputView({
                                 hitType={found.entry.hitType}
                                 showInningEndSlash={found.entry.showInningEndSlash}
                                 className="score-matrix-output"
+                                paper
                               />
                             </button>
+                          ) : (
+                            <ScoreMatrixGraphic marks={[]} className="score-matrix-output" paper />
                           )}
                         </td>
                       );
