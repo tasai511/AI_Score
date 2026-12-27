@@ -1201,4 +1201,47 @@ function countPathCommand(path, command) {
   assert.deepEqual(parts(confirmLoggedPlate(ground(caught))), ["top","bottom"]);
 }
 
+// Extra-base hits use only the batter's own uninterrupted hit path.
+{
+  const start = () => rules.advanceRunner(clone(data.initialState), "batter", "hit", "8+");
+  const double = rules.moveRunnerToDestination(start(), "batter", "second", "hit");
+  const triple = rules.moveRunnerToDestination(double, "second", "third", "hit");
+  const reds = e => visibleAdvanceMarks(e.marks).filter(m => !m.arrow && !m.nonHit).map(m => m.area);
+  for (const [s, base, kind, areas] of [
+    [double, "second", "two-base", ["first", "second"]],
+    [triple, "third", "three-base", ["first", "second", "third"]]
+  ]) {
+    assert.equal(s.game.runners[base].scoreCard.hitType, kind);
+    const saved = JSON.parse(JSON.stringify(confirmLoggedPlate(s)));
+    const entry = saved.scoreLog[0];
+    assert.equal(entry.hitType, kind);
+    assert.deepEqual(reds(entry), areas);
+    assert(entry.marks.some(m => m.kind === "hitLocation" && m.text === "8" && m.over));
+    const scored = rules.moveRunnerToDestination(saved, base, "home", "hit");
+    assert.equal(scored.scoreLog[0].hitType, kind);
+    assert.deepEqual(reds(scored.scoreLog[0]), areas);
+    assert(scored.scoreLog[0].marks.some(m => m.area === "home" && m.arrow));
+  }
+  const later = rules.advanceRunner(confirmLoggedPlate(double), "second", "steal");
+  assert.equal(later.scoreLog[0].hitType, "two-base");
+  assert.deepEqual(reds(later.scoreLog[0]), ["first", "second"]);
+  const separate = rules.moveRunnerToDestination(confirmLoggedPlate(start()), "first", "third", "hit");
+  assert.equal(separate.scoreLog[0].hitType, "single");
+  const extra = rules.buildScoreLogEntry(rules.applyThrowError(triple, "8-5E", "third"));
+  assert.equal(extra.hitType, "two-base");
+  assert.deepEqual(reds(extra), ["first", "second"]);
+  assert(extra.marks.some(m => m.text === "8-5E" && m.area === "third"));
+  const single = rules.moveRunnerToDestination(start(), "batter", "second", "error", undefined, "8-4E");
+  assert.equal(rules.buildScoreLogEntry(single).hitType, "single");
+  assert.equal(rules.buildScoreLogEntry(rules.applyInitialFieldError(triple, "8")).hitType, "");
+  const out = rules.buildScoreLogEntry(triple, [{source:"batter", destination:"third", resultLabel:"5", flyOut:false}]);
+  assert.equal(out.hitType, "two-base");
+  assert.deepEqual(reds(out), ["first", "second"]);
+  assert(out.marks.some(m => m.kind === "fielderOut" && m.area === "third" && m.flyOut === false));
+  assert.equal(rules.buildScoreLogEntry(triple, [{source:"batter", destination:"first", resultLabel:"6-3"}]).hitType, "");
+  const home = rules.moveRunnerToDestination(triple, "batter", "home", "error");
+  assert.equal(rules.buildScoreLogEntry(home).hitType, "three-base");
+  assert.equal(rules.buildScoreLogEntry(rules.applyHomeRun(triple, "8")).hitType, "home-run");
+}
+
 console.log("scoreRules covered tests passed");

@@ -59,6 +59,7 @@ export interface RunnerState {
   scoreAdvances: {
     destination: RunnerDestination;
     reason: AdvanceReason;
+    errorLabel?: string;
     laterPlay?: boolean;
     byBattingOrder?: number;
     playGroup?: ScorePlayGroup;

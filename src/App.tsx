@@ -56,6 +56,7 @@ import {
   getRunnerScoreLogIndex,
   getScorebookColumns,
   getScoreLogKey,
+  getScoreHitType,
   getDuplicateValues,
   getDoublePlayParts,
   type DoublePlayPart,
@@ -688,8 +689,8 @@ export function App() {
     setNeedsPlateConfirm(true);
   }
 
-  function handleThrowErrorDecision(resultLabel: string) {
-    setState((current) => applyThrowError(current, resultLabel));
+  function handleThrowErrorDecision(resultLabel: string, destination: RunnerDestination) {
+    setState((current) => applyThrowError(current, resultLabel, destination));
     setNeedsPlateConfirm(true);
   }
 
@@ -1603,6 +1604,8 @@ function ScoreMatrixGraphic({
   doublePlay?: DoublePlayPart;
   paper?: boolean;
 }) {
+  const recordedHit = getScoreHitType(marks, hitType);
+  const hitName = recordedHit === "two-base" ? "二塁打" : recordedHit === "three-base" ? "三塁打" : undefined;
   const mainPitchCount = marks.filter((mark) => mark.kind === "pitch").length;
   const mainHasOutcome = marks.some((mark) => mark.kind !== "pitch" && !(mark.kind === "advance" && mark.area === "pitch"));
   const ghostPitchRemainder = (ghostMarks ?? []).filter((mark) => mark.kind === "pitch").slice(mainPitchCount);
@@ -1611,7 +1614,7 @@ function ScoreMatrixGraphic({
   const pitchTotal = mainPitchCount + ghostPitchRemainder.length;
 
   return (
-    <div className={`score-matrix ${className}`.trim()}>
+    <div className={`score-matrix ${className}`.trim()} data-hit-type={recordedHit || undefined} title={hitName}>
       {paper ? (
         // On the paper grid the HTML table owns the shared outer edges.
         // Draw only the internal pitch divider and dotted base guides, so
@@ -1818,7 +1821,10 @@ function ScoreOutputView({
                               type="button"
                               className={found.entry.showInningEndSlash ? "output-cell-button inning-end" : "output-cell-button"}
                               aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席をやり直す`}
-                              aria-description={dp && dp !== "middle" && dp !== "through" ? "併殺 DP" : undefined}
+                              aria-description={[
+                                dp && dp !== "middle" && dp !== "through" ? "併殺 DP" : "",
+                                found.entry.hitType === "two-base" ? "二塁打" : found.entry.hitType === "three-base" ? "三塁打" : ""
+                              ].filter(Boolean).join(" ") || undefined}
                               title={changed ? (found.entry.pinchHitFor ? "代打 " : "打者変更 ") + (found.entry.playerName || formatJerseyNumber(found.entry.jerseyNumber)) : undefined}
                               onClick={() => handleCellClick(found.index)}
                             >
@@ -2031,7 +2037,7 @@ function FieldStage({
     flyOut?: boolean
   ) => void;
   onInitialFieldErrorDecision: (fieldingPosition?: string) => void;
-  onThrowErrorDecision: (resultLabel: string) => void;
+  onThrowErrorDecision: (resultLabel: string, destination: RunnerDestination) => void;
   onRevertForcedAdvance: (snapshot: { runners: BaseRunners; ownScore: number; opponentScore: number }) => void;
   onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error", homeRunnerId?: string) => void;
   onBatterBoxChange: (box: BatterBox) => void;
@@ -4760,7 +4766,7 @@ function FieldStage({
         decision === "error" && resolvedRunnerSource === "batter" && decidedNode.kind === "base" ? getFieldOutResultLabel(decidedNode) : "";
       const throwErrorResultLabel = /^[1-9](?:-[1-9])?A?$/.test(throwErrorFieldingLabel) ? `${throwErrorFieldingLabel}E` : undefined;
       if (runnerAlreadyThere && throwErrorResultLabel) {
-        onThrowErrorDecision(throwErrorResultLabel);
+        onThrowErrorDecision(throwErrorResultLabel, destination);
       } else if (!runnerAlreadyThere) {
         if (destination === "home") addScoredRunner(resolvedRunnerSource, false, false, resolvedRunnerSource === "batter");
         onRunnerMove(
