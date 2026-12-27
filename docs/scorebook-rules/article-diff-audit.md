@@ -19,6 +19,7 @@ This audit only covers score-cell notation. It does not claim that the app is a 
 | Batter interference is `IF` | Displays `IF`, not Japanese text |
 | Obstruction is `OB` | Displays `OB`, not Japanese text |
 | Runner tag out shorthand | Displays `T.O` instead of Japanese `走死` |
+| Caught stealing is `CS` | An explicit steal followed by an out before confirming that play displays `CS`, with a throw chain only when known from the entered play. The failed advance and any provisional run are removed; earlier successful advances are retained. |
 | Score cell should not show Japanese labels | Display conversion suppresses Japanese result text in score cells |
 | Ball/strike/foul pitch symbols are black | Pitch symbols render black (#111) |
 | Walk `B` and hit-by-pitch `HP` are blue | `B`/`HP` render blue (#006fc9); `IB` still has no UI input |
@@ -46,7 +47,7 @@ These still differ from the article. They should not be treated as fully impleme
 | Home run has central run/scoring mark | Current home-run handling does not fully draw the article's center mark | Requires score-cell drawing support |
 | Force out records the forced runner's play such as `4-6` and batter safe on throw | Current runner-out flow does not reliably distinguish force out vs tag out vs throw interval | Requires more play-detail state |
 | Tag out records fielder plus `T.O` | Current fallback is only `T.O` for runner out | Requires tag fielder tracking |
-| Stolen base caught stealing is `CS` | Runner-out after steal is not converted to `CS` | Requires steal-out detail state |
+| Caught stealing includes fielding sequence and pitch timing | `CS` and entered throw chains are supported; exact pitch timing and unentered fielders are not inferred | Requires explicit pitch linkage and fielding input |
 | Wild pitch is `W` | No wild-pitch input | Requires UI/input support |
 | Double steal/triple steal are `DS`/`TP` | Not grouped as one play | Requires multi-runner steal classification |
 | Fielder's choice is `Fc` | No fielder's-choice input | Requires UI/input support |

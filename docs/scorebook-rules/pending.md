@@ -25,7 +25,7 @@ Covered 以外のルールは、今回の内部実装対象から外す。
 | 犠飛 | Not Covered | 犠飛入力、打点、打数除外の扱いがない |
 | エラー | Partially Covered | 捕球ミス、送球ミス、落球、対象守備者の詳細が不足する |
 | 重盗、三重盗 | Partially Covered | DS/TPとして1つのプレーにまとめる表記が不足する |
-| 盗塁刺 | Partially Covered | CS表記、送球した守備者、タッグした守備者が不足する |
+| 盗塁刺 | Partially Covered | CS表記と入力済み送球経路の付記は実装済み。投球時点と未入力の守備者は推定しない |
 | 後逸、暴投、捕逸 | Partially Covered | 暴投と捕逸の区別、後逸としてまとめる方針との整合が不足する |
 | 打撃妨害 | Too Advanced | 初心者が試合中に判断するには難しい |
 | 走塁妨害 | Too Advanced | 初心者向け初期版には重い |

@@ -111,6 +111,8 @@ export interface PlateAppearance {
 }
 
 export interface ScoreLogEntry {
+  /** Identity of the runner when this logged plate appearance receives a later advance. */
+  runnerId?: string;
   teamKey: TeamKey;
   battingOrder: number;
   inning: number;

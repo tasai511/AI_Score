@@ -783,4 +783,64 @@ function countPathCommand(path, command) {
     "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 856 80 L 540 80 Q 450 80 450 170 L 450 510 L 450 870 Q 450 960 540 960 L 792 960");
 }
 
+// A steal explicitly marked out must not be displayed or counted as a success.
+{
+  assert.equal(rules.formatCaughtStealingResultLabel(), "CS");
+  assert.equal(rules.formatCaughtStealingResultLabel(["2"]), "CS");
+  assert.equal(rules.formatCaughtStealingResultLabel(["2", "6"]), "CS 2-6");
+  assert.equal(rules.formatCaughtStealingResultLabel(["2", "?"]), "CS");
+  const { state } = makeWalkGame(1);
+  const moved = rules.moveRunnerToDestination(state, "first", "second", "steal");
+  const runner = moved.game.runners.second;
+  const preview = rules.buildRunnerScoreCellMarks(runner, {
+    source: "second", destination: "second", outNumber: 1, resultLabel: "CS 2-6"
+  }, "second");
+  assert(preview.some((mark) => mark.kind === "fielderOut" && mark.area === "second" && mark.text === "CS 2-6"));
+  assert(preview.some((mark) => mark.kind === "out" && mark.text === "I"));
+  assert(!preview.some((mark) => mark.area === "second" && (mark.kind === "advance" || mark.kind === "note")));
+  assert(preview.some((mark) => mark.kind === "advance" && mark.area === "first"));
+  const next = rules.applyFieldOut(moved, "second", "CS 2-6", "second");
+  assert.equal(next.game.runners.second, null);
+  assert.equal(next.game.outs, 1);
+  assert.deepEqual(next.scoreLog[0].marks, preview);
+  assert(!rules.isCurrentBatterPlateAppearanceComplete(next));
+
+  // A successful prior steal remains S; a subsequent failed steal is CS.
+  const confirmed = rules.confirmPlateAppearance(moved);
+  const thirdAttempt = rules.moveRunnerToDestination(confirmed, "second", "third", "steal");
+  const thirdOut = rules.applyFieldOut(thirdAttempt, "third", "CS", "third");
+  const marks = thirdOut.scoreLog[0].marks;
+  assert(marks.some((mark) => mark.kind === "note" && mark.area === "second" && mark.text === "S"));
+  assert(marks.some((mark) => mark.kind === "advance" && mark.area === "second"));
+  assert(marks.some((mark) => mark.kind === "fielderOut" && mark.area === "third" && mark.text === "CS"));
+  assert(!marks.some((mark) => mark.area === "third" && (mark.kind === "advance" || mark.kind === "note")));
+
+  // A runner tagged out after a confirmed steal is not relabelled CS.
+  const tagOut = rules.applyFieldOut(confirmed, "second", "6 T.O", "second");
+  assert(tagOut.scoreLog[0].marks.some((mark) => mark.kind === "note" && mark.area === "second" && mark.text === "S"));
+  assert(!tagOut.scoreLog[0].marks.some((mark) => mark.text.startsWith("CS")));
+}
+
+{
+  // When the app tentatively writes a run at home, a later OUT verdict must also
+  // remove the run from the scorebook, including when the saved score is recounted.
+  const { state } = makeWalkGame(1);
+  const third = rules.confirmPlateAppearance(rules.moveRunnerToDestination(state, "first", "third", "hit"));
+  const runner = third.game.runners.third;
+  const home = rules.moveRunnerToDestination(third, "third", "home", "steal");
+  assert.equal(home.game.ownScore, 1);
+  assert.equal(rules.recountScoresFromLog(home.scoreLog).own, 1);
+  assert.equal(home.scoreLog[0].runnerId, runner.id);
+  const preview = rules.buildHomeRunnerOutMarks(home.scoreLog[0].marks, "CS", 1);
+  const caught = rules.applyHomeRunnerOut(home, "third", "CS", runner.id);
+  assert.equal(caught.game.ownScore, 0);
+  assert.equal(caught.game.outs, 1);
+  assert.equal(rules.recountScoresFromLog(caught.scoreLog).own, 0);
+  assert.deepEqual(caught.scoreLog[0].marks, preview);
+  assert(caught.scoreLog[0].marks.some((mark) => mark.kind === "fielderOut" && mark.area === "home" && mark.text === "CS"));
+  assert(!caught.scoreLog[0].marks.some((mark) => mark.kind === "score" || (mark.area === "home" && mark.kind === "advance")));
+  assert(caught.scoreLog[0].marks.some((mark) => mark.kind === "advance" && mark.area === "third"));
+  assert.equal(rules.recountScoresFromLog(home.scoreLog).own, 1, "Safe / undo snapshot remains unmodified");
+}
+
 console.log("scoreRules covered tests passed");

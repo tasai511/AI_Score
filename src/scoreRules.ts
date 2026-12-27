@@ -65,6 +65,19 @@ export function formatFlyOutResultLabel(position?: string | number, isFoul = fal
   return `${isFoul ? "F" : ""}${normalizedPosition}`;
 }
 
+/** CS is only used when the input explicitly identified an attempted steal.
+ * A throw chain is optional: do not manufacture a catcher or covering fielder. */
+export function formatCaughtStealingResultLabel(positions: (string | number)[] = []) {
+  const chain = positions.map(normalizeNumber);
+  return chain.length >= 2 && chain.every((position) => /^[1-9]$/.test(position))
+    ? `CS ${chain.join("-")}`
+    : "CS";
+}
+
+function isCaughtStealingResult(result?: string) {
+  return /^CS(?: [1-9](?:-[1-9])+)?$/.test(normalizeNumber(result));
+}
+
 export const advanceReasonLabels: Record<AdvanceReason, string> = {
   error: "失策",
   walk: "四球",
@@ -377,6 +390,9 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
   const resultLabel = getScoreResultLabel(result);
   const runnerDroppedThirdStrike = isDroppedThirdStrikeResult(result) || hasDroppedThirdStrikeAdvance(scoreAdvances);
   const blockedAdvanceDestination = pendingOut ? pendingOut.destination : undefined;
+  const caughtStealingDestination = isCaughtStealingResult(pendingOut?.resultLabel)
+    ? blockedAdvanceDestination
+    : undefined;
 
   if (isBatterFieldOutResult(result)) {
     marks.push({
@@ -426,7 +442,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
       }
 
       const label = getScoreAdvanceLabel(advance);
-      if (label && label !== result && label !== resultLabel && !isRedundantErrorAdvanceNote(advance.reason, label, result)) {
+      if (advance.destination !== caughtStealingDestination && label && label !== result && label !== resultLabel && !isRedundantErrorAdvanceNote(advance.reason, label, result)) {
         marks.push({
           kind: "note",
           text: label,
@@ -444,7 +460,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
       }
     });
 
-    appendLaterAdvanceOriginNotes(marks, scoreAdvances);
+    appendLaterAdvanceOriginNotes(marks, scoreAdvances.filter((advance) => advance.destination !== caughtStealingDestination));
   }
 
   if (pendingOut && !pendingOut.leftOnBase) {
@@ -703,6 +719,7 @@ function updateRunnerScoreLogEntryInPlace(
     ...state.scoreLog.slice(0, index),
     {
       ...entry,
+      runnerId: runner.id,
       marks: [...buildRunnerScoreCellMarks(runner, pendingOut, currentBase), ...extraMarks],
       hitType: runner.scoreCard.hitType
     },
@@ -1087,7 +1104,20 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
   return next;
 }
 
-export function applyHomeRunnerOut(state: AppState, source: RunnerSource, resultLabel?: string): AppState {
+/** Remove a provisional home run-of-the-bases from the previously logged runner's cell.
+ * Preserve completed advances and the original plate appearance. */
+export function buildHomeRunnerOutMarks(marks: ScoreCellMark[], resultLabel: string | undefined, outNumber: number): ScoreCellMark[] {
+  const result = marks.filter((mark) =>
+    mark.kind !== "score" && mark.kind !== "out" &&
+    !(mark.area === "home" && (mark.kind === "advance" || mark.kind === "note" || mark.kind === "fielderOut"))
+  );
+  const outLabel = getPendingOutLabel(resultLabel);
+  if (outLabel) result.push({ kind: "fielderOut", text: outLabel, area: "home" });
+  if (outNumber > 0) result.push({ kind: "out", text: outSymbols[outNumber] ?? "?", area: "center" });
+  return result;
+}
+
+export function applyHomeRunnerOut(state: AppState, source: RunnerSource, resultLabel?: string, runnerId?: string): AppState {
   const next: AppState = structuredClone(state);
   next.game.firstPitchEntered = true;
   next.game.gameStarted = true;
@@ -1097,6 +1127,25 @@ export function applyHomeRunnerOut(state: AppState, source: RunnerSource, result
     next.game.ownScore = Math.max(0, next.game.ownScore - 1);
   } else {
     next.game.opponentScore = Math.max(0, next.game.opponentScore - 1);
+  }
+
+  // A runner moved home before the verdict already wrote a run into their log.
+  // Identify that exact runner and active play; never alter an old score just
+  // because the batting order or jersey number is reused later in the game.
+  if (source !== "batter" && runnerId) {
+    const group = getCurrentAdvancePlayGroup(next);
+    const scored = getLatestScoreLogEntries(next.scoreLog).find(({ entry }) =>
+      entry.runnerId === runnerId &&
+      entry.teamKey === battingTeamKey && entry.inning === next.game.inning &&
+      entry.marks.some((mark) => mark.kind === "score") &&
+      entry.marks.some((mark) => mark.kind === "advance" && mark.area === "home" && mark.playGroup === group)
+    );
+    if (scored) {
+      next.scoreLog[scored.index] = {
+        ...scored.entry,
+        marks: buildHomeRunnerOutMarks(scored.entry.marks, resultLabel, Math.min(3, next.game.outs + 1))
+      };
+    }
   }
 
   if (source === "batter") {

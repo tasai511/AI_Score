@@ -31,12 +31,14 @@ import {
   applyThrowError,
   applyPitch,
   buildCurrentScoreCellMarks,
+  buildHomeRunnerOutMarks,
   buildRunnerScoreCellMarks,
   buildScoreLogEntry,
   canUseDroppedThirdStrike,
   confirmPlateAppearance,
   fieldOutResultLabels,
   formatBatterGroundOutResultLabel,
+  formatCaughtStealingResultLabel,
   formatFlyOutResultLabel,
   formatJerseyNumber,
   formatPlayerLabel,
@@ -60,7 +62,8 @@ import {
   normalizeNumber,
   recountScoresFromLog,
   refreshScoreLogWithRunners,
-  shouldShowScorebookInningEndSlash
+  shouldShowScorebookInningEndSlash,
+  type ScoreCellPendingOut
 } from "./scoreRules";
 
 type DialogMode = "batter" | "pitcher" | null;
@@ -729,7 +732,7 @@ export function App() {
       : false;
 
     if (fieldOut.destination === "home" && fieldOut.runnerId && !runnerStillOnBase) {
-      return applyHomeRunnerOut(current, fieldOut.source, fieldOut.resultLabel);
+      return applyHomeRunnerOut(current, fieldOut.source, fieldOut.resultLabel, fieldOut.runnerId);
     }
 
     return applyFieldOut(current, resolvePendingFieldOutSource(current, fieldOut), fieldOut.resultLabel, fieldOut.destination);
@@ -1450,6 +1453,22 @@ function renderScoreFielderOutMark(mark: ScoreCellMark, coordinate: { x: number;
     );
   }
 
+  if (/^CS(?: [1-9](?:-[1-9])+)?$/.test(mark.text)) {
+    const chain = mark.text.startsWith("CS ") ? mark.text.slice(3) : "";
+    return (
+      <g transform={`translate(${coordinate.x} ${coordinate.y})`} key={key}>
+        <text x="0" y={chain ? -48 : 0} fill="#111" stroke="#fff" strokeWidth="10" paintOrder="stroke" style={{ fontSize: "150px" }}>
+          CS
+        </text>
+        {chain && (
+          <text x="0" y="78" fill="#111" stroke="#fff" strokeWidth="9" paintOrder="stroke" style={{ fontSize: `${chain.length > 5 ? 90 : 108}px` }}>
+            {chain}
+          </text>
+        )}
+      </g>
+    );
+  }
+
   if (/^[1-9]-[1-9] T\.O$/.test(mark.text)) {
     const throwText = mark.text.replace(" T.O", "");
     return (
@@ -2021,7 +2040,7 @@ function RunnerScoreStrip({
     };
   }
 
-  function getPendingRunnerMark(runner: RunnerState, base: BaseKey) {
+  function getPendingRunnerMark(runner: RunnerState, base: BaseKey): ScoreCellPendingOut | null {
     const pendingOut = getPendingRunnerOut(runner, base);
     if (pendingOut) return pendingOut;
     return inningEndsWithPendingOut ? { source: base, leftOnBase: true } : null;
@@ -2029,32 +2048,38 @@ function RunnerScoreStrip({
 
   return (
     <section className="runner-score-strip" aria-label="runner score cells">
-      {runnerCells.map((cell) => (
-        <article className={`runner-score-card${cell.runner ? " occupied" : ""}`} key={cell.key}>
-          <div className="runner-score-title">
-            <span>{cell.label}</span>
-            {cell.runner && <b>{formatPlayerLabel(cell.runner)}</b>}
-          </div>
-          {cell.loggedEntry ? (
-            <ScoreMatrixGraphic
-              marks={cell.loggedEntry.marks}
-              hitType={cell.loggedEntry.hitType}
-              showInningEndSlash={cell.loggedEntry.showInningEndSlash}
-              className="runner-score-matrix"
-            />
-          ) : (
-            <ScoreMatrixGraphic
-              marks={buildRunnerScoreCellMarks(
-                cell.runner,
-                cell.runner ? getPendingRunnerMark(cell.runner, cell.key) : null,
-                cell.currentBase
-              )}
-              hitType={cell.runner?.scoreCard.hitType ?? ""}
-              className="runner-score-matrix"
-            />
-          )}
-        </article>
-      ))}
+      {runnerCells.map((cell) => {
+        const pendingOut = cell.runner ? getPendingRunnerMark(cell.runner, cell.key) : null;
+        const loggedMarks = cell.loggedEntry && pendingOut?.destination === "home" && pendingOut.outNumber
+          ? buildHomeRunnerOutMarks(cell.loggedEntry.marks, pendingOut.resultLabel, pendingOut.outNumber)
+          : cell.loggedEntry?.marks;
+        return (
+          <article className={`runner-score-card${cell.runner ? " occupied" : ""}`} key={cell.key}>
+            <div className="runner-score-title">
+              <span>{cell.label}</span>
+              {cell.runner && <b>{formatPlayerLabel(cell.runner)}</b>}
+            </div>
+            {cell.loggedEntry ? (
+              <ScoreMatrixGraphic
+                marks={loggedMarks ?? cell.loggedEntry.marks}
+                hitType={cell.loggedEntry.hitType}
+                showInningEndSlash={cell.loggedEntry.showInningEndSlash}
+                className="runner-score-matrix"
+              />
+            ) : (
+              <ScoreMatrixGraphic
+                marks={buildRunnerScoreCellMarks(
+                  cell.runner,
+                  pendingOut,
+                  cell.currentBase
+                )}
+                hitType={cell.runner?.scoreCard.hitType ?? ""}
+                className="runner-score-matrix"
+              />
+            )}
+          </article>
+        );
+      })}
     </section>
   );
 }
@@ -4412,7 +4437,25 @@ function FieldStage({
     return getRelayFieldingPosition(getPreviousForceOutLabel(node)) || initialFieldingPosition;
   }
 
+  function getCaughtStealingLabel(node: FieldPlayNode) {
+    const positions: string[] = [];
+    const visited = new Set([node.id]);
+    let cursor = node;
+    while (true) {
+      const incoming = fieldPlay.segments.find((segment) => segment.kind === "throw" && segment.toNodeId === cursor.id);
+      const from = fieldPlay.nodes.find((current) => current.id === incoming?.fromNodeId);
+      if (!from || from.kind !== "position" || visited.has(from.id)) break;
+      positions.unshift(from.label);
+      visited.add(from.id);
+      cursor = from;
+    }
+    return formatCaughtStealingResultLabel(positions);
+  }
+
   function getFieldOutResultLabel(node: FieldPlayNode) {
+    if (node.kind === "base" && node.runnerSource !== "batter" && node.advanceReason === "steal") {
+      return getCaughtStealingLabel(node);
+    }
     if (node.runnerSource !== "batter") return getRunnerForceOutResultLabel(node) || getRunnerTagOutResultLabel(node) || getRunnerThrowOutResultLabel(node) || "走死";
 
     const resultPositionNode = node.kind === "position" ? node : getInitialFieldingPositionNode();
@@ -4783,7 +4826,7 @@ function FieldStage({
       onFieldOutDecision(
         decidedNode.id,
         resolvedRunnerSource,
-        getFieldOutResultLabel(decidedNode),
+        getFieldOutResultLabel({ ...decidedNode, runnerSource: resolvedRunnerSource }),
         resolvedRunnerId,
         decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : undefined
       );
