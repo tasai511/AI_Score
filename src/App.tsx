@@ -44,10 +44,16 @@ import {
   getCurrentBattingIndex,
   getCurrentOpponentBatter,
   getCurrentOwnBatter,
+  getCurrentScoreLogKey,
+  getLatestScoreLogEntries,
+  getRunnerScoreLogIndex,
+  getScorebookColumns,
+  getScoreLogKey,
   getDuplicateValues,
   getForceOutCoveringPosition,
   getRelayFieldingPosition,
   isCurrentBatterPlateAppearanceComplete,
+  isCurrentBatterRunner as isScorebookCurrentBatterRunner,
   isOwnBattingNow,
   moveRunnerToDestination,
   normalizeNumber,
@@ -251,6 +257,7 @@ export function App() {
   function handleStartNewGame() {
     const id = createNewGameId();
     const freshState = structuredClone(initialState);
+    freshState.game.inningPlateIndex = 0;
     setState(freshState);
     setPreAtBatSnapshots([]);
     preAtBatSnapshotRef.current = stripScoreLog(freshState);
@@ -357,7 +364,7 @@ export function App() {
     const log = correctionRef.current.preSessionLog;
     for (let index = log.length - 1; index >= 0; index -= 1) {
       const entry = log[index];
-      if (entry.teamKey === battingTeamKey && entry.battingOrder === state.game.battingOrder && entry.inning === state.game.inning) {
+      if (getScoreLogKey(entry) === getCurrentScoreLogKey(state)) {
         return entry;
       }
     }
@@ -1857,15 +1864,15 @@ function ScoreOutputView({
   onRequestConfirm: (message: string, onConfirm: () => void) => void;
 }) {
   const order = teamKey === "own" ? state.ownOrder : state.opponentOrder;
-  const entries = state.scoreLog.map((entry, index) => ({ entry, index })).filter(({ entry }) => entry.teamKey === teamKey);
+  const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
   const maxLoggedInning = entries.reduce((max, { entry }) => Math.max(max, entry.inning), 0);
   const inningCount = Math.max(9, state.game.inning, maxLoggedInning);
-  const innings = Array.from({ length: inningCount }, (_, index) => index + 1);
+  const columns = getScorebookColumns(entries.map(({ entry }) => entry), inningCount);
+  const entryByKey = new Map(entries.map((record) => [getScoreLogKey(record.entry), record]));
   const battingOrderSlots = Array.from({ length: 9 }, (_, index) => index + 1);
 
-  function getEntry(battingOrder: number, inning: number) {
-    const matches = entries.filter(({ entry }) => entry.battingOrder === battingOrder && entry.inning === inning);
-    return matches[matches.length - 1];
+  function getEntry(battingOrder: number, inning: number, column: number) {
+    return entryByKey.get(getScoreLogKey({ teamKey, inning, battingOrder, inningPlateIndex: column * 9 }));
   }
 
   const SLOT_PLAYER_COUNT = 3;
@@ -1945,9 +1952,9 @@ function ScoreOutputView({
               </th>
               <th className="output-col-box">左右</th>
               <th className="output-col-number">#</th>
-              {innings.map((inning) => (
-                <th key={inning} className="output-col-inning">
-                  {inning}
+              {columns.map(({ inning, column }) => (
+                <th key={`${inning}-${column}`} className="output-col-inning" aria-label={`${inning}回 ${column + 1}巡目`}>
+                  {column === 0 ? inning : `${inning} (${column + 1})`}
                 </th>
               ))}
               <th className="output-col-supplement">補足</th>
@@ -1972,15 +1979,15 @@ function ScoreOutputView({
                   <td className="output-col-box">{player ? (player.batterBox === "left" ? "左" : "右") : ""}</td>
                   <td className="output-col-number">{player ? player.jerseyNumber : ""}</td>
                   {playerIndex === 0 &&
-                    innings.map((inning) => {
-                      const found = getEntry(battingOrder, inning);
+                    columns.map(({ inning, column }) => {
+                      const found = getEntry(battingOrder, inning, column);
                       return (
-                        <td key={inning} className="output-cell" rowSpan={SLOT_PLAYER_COUNT}>
+                        <td key={`${inning}-${column}`} className="output-cell" rowSpan={SLOT_PLAYER_COUNT}>
                           {found && (
                             <button
                               type="button"
                               className="output-cell-button"
-                              aria-label={`${battingOrder}番 ${inning}回の打席をやり直す`}
+                              aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席をやり直す`}
                               onClick={() => handleCellClick(found.index)}
                             >
                               <ScoreMatrixGraphic
@@ -2041,10 +2048,8 @@ function RunnerScoreStrip({
   baseState: AppState;
   pendingOuts?: PendingFieldOut[];
 }) {
-  const battingTeamKey = getBattingTeamKey(state);
-
   function getRunnerForScoreStrip(runner: RunnerState | null) {
-    if (runner?.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder) return null;
+    if (isScorebookCurrentBatterRunner(state, runner)) return null;
     return runner;
   }
 
@@ -2061,11 +2066,8 @@ function RunnerScoreStrip({
   }
 
   function getLoggedEntryForRunner(runner: RunnerState): ScoreLogEntry | null {
-    for (let index = state.scoreLog.length - 1; index >= 0; index -= 1) {
-      const entry = state.scoreLog[index];
-      if (entry.teamKey === runner.teamKey && entry.battingOrder === runner.battingOrder) return entry;
-    }
-    return null;
+    const index = getRunnerScoreLogIndex(state, runner);
+    return state.scoreLog[index] ?? null;
   }
 
   const runnerCells: { key: BaseKey; label: string; runner: RunnerState | null; currentBase: BaseKey | null; loggedEntry?: ScoreLogEntry | null }[] = [
@@ -2079,7 +2081,7 @@ function RunnerScoreStrip({
   function getPendingRunnerOut(runner: RunnerState, base: BaseKey) {
     const index = pendingOuts.findIndex((fieldOut) => {
       if (fieldOut.runnerId) return fieldOut.runnerId === runner.id;
-      if (fieldOut.source === "batter") return runner.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder;
+      if (fieldOut.source === "batter") return isScorebookCurrentBatterRunner(state, runner);
       return fieldOut.source === base;
     });
 
@@ -2288,7 +2290,7 @@ function FieldStage({
   const battingTeamKey = getBattingTeamKey(state);
   const homeRunPlayLocked = state.plate.result === "本" || state.game.hitType === "home-run";
   const currentBatterIsOnBase = Object.values(state.game.runners).some(
-    (runner) => runner?.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder
+    (runner) => isScorebookCurrentBatterRunner(state, runner)
   );
   const [fieldPlay, setFieldPlay] = useState<{
     activeNodeId: string | null;
@@ -2844,7 +2846,7 @@ function FieldStage({
   function getRunnerSourceForDestination(destination: RunnerDestination): RunnerSource | null {
     const sourceForBase = (base: BaseKey): RunnerSource => {
       const runner = state.game.runners[base];
-      return runner?.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder ? "batter" : base;
+      return isScorebookCurrentBatterRunner(state, runner) ? "batter" : base;
     };
 
     if (destination === "first") return state.game.runners.first ? sourceForBase("first") : "batter";
@@ -2868,8 +2870,8 @@ function FieldStage({
         : "batter";
   }
 
-  function isCurrentBatterRunner(runner: { teamKey: TeamKey; battingOrder: number } | null | undefined) {
-    return Boolean(runner && runner.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder);
+  function isCurrentBatterRunner(runner: RunnerState | null | undefined) {
+    return isScorebookCurrentBatterRunner(state, runner);
   }
 
   function getRunnerBaseById(runnerId?: string) {
@@ -2985,7 +2987,7 @@ function FieldStage({
     const runner = state.game.runners[destination];
     if (!runner) return null;
 
-    return runner.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder ? "batter" : destination;
+    return isScorebookCurrentBatterRunner(state, runner) ? "batter" : destination;
   }
 
   function getRunnerIdForSource(source: RunnerSource | null) {
@@ -2994,7 +2996,7 @@ function FieldStage({
     if (source !== "batter") return state.game.runners[source]?.id;
 
     const existingBatterRunner = Object.values(state.game.runners).find(
-      (runner) => runner?.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder
+      (runner) => isScorebookCurrentBatterRunner(state, runner)
     );
     if (existingBatterRunner) return existingBatterRunner.id;
 
@@ -3832,7 +3834,7 @@ function FieldStage({
   function getCurrentBatterBase() {
     return (["first", "second", "third"] as BaseKey[]).find((base) => {
       const runner = state.game.runners[base];
-      return runner?.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder;
+      return isScorebookCurrentBatterRunner(state, runner);
     });
   }
 
@@ -3947,7 +3949,7 @@ function FieldStage({
 
   function addScoredRunner(source: RunnerSource, committed = true, arrived = committed, forceRunnerVisual = false) {
     const batterRunner = Object.values(state.game.runners).find(
-      (runner) => runner?.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder
+      (runner) => isScorebookCurrentBatterRunner(state, runner)
     );
     const scoredRunner = source === "batter" ? batterRunner : state.game.runners[source];
     const visualId = scoredRunner?.id ?? `${source}-${battingTeamKey}-${state.game.battingOrder}`;
@@ -4331,7 +4333,7 @@ function FieldStage({
     const destination = target.key.replace("base-", "") as RunnerDestination;
     const sourceForBase = (base: BaseKey): RunnerSource => {
       const runner = state.game.runners[base];
-      return runner?.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder ? "batter" : base;
+      return isScorebookCurrentBatterRunner(state, runner) ? "batter" : base;
     };
 
     if (destination === "first") return state.game.runners.first ? sourceForBase("first") : "batter";
@@ -4393,7 +4395,7 @@ function FieldStage({
   function hasPreexistingRunner(base: BaseKey) {
     const runner = state.game.runners[base];
     if (!runner) return false;
-    return !(runner.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder);
+    return !isScorebookCurrentBatterRunner(state, runner);
   }
 
   function isRunnerForcedToDestination(source: BaseKey, destination: RunnerDestination) {
@@ -5294,7 +5296,7 @@ function FieldStage({
       {(["third", "second", "first"] as BaseKey[]).map((baseKey) => {
         const runner = state.game.runners[baseKey];
         if (!runner) return null;
-        const runnerSource = runner.teamKey === battingTeamKey && runner.battingOrder === state.game.battingOrder ? "batter" : baseKey;
+        const runnerSource = isScorebookCurrentBatterRunner(state, runner) ? "batter" : baseKey;
 
         return (
           <button

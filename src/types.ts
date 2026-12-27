@@ -40,6 +40,8 @@ export interface Team {
 
 export interface RunnerState {
   id: string;
+  /** Identifies the exact scorebook cell, even after batting around. */
+  scoreLogKey?: string;
   teamKey: TeamKey;
   battingOrder: number;
   jerseyNumber: string;
@@ -73,6 +75,8 @@ export type BaseRunners = Record<BaseKey, RunnerState | null>;
 
 export interface GameState {
   inning: number;
+  /** Zero-based plate appearance within this half-inning. Optional for old saved games. */
+  inningPlateIndex?: number;
   half: "表" | "裏";
   balls: number;
   strikes: number;
@@ -104,6 +108,8 @@ export interface ScoreLogEntry {
   teamKey: TeamKey;
   battingOrder: number;
   inning: number;
+  /** Zero-based plate appearance within this half-inning. */
+  inningPlateIndex?: number;
   marks: ScoreCellMark[];
   hitType: HitType;
   showInningEndSlash: boolean;

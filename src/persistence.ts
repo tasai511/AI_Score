@@ -1,4 +1,5 @@
 import type { AppState } from "./types";
+import { upgradeLegacyScoreLogRecord } from "./scoreRules";
 
 export type StateSnapshot = Omit<AppState, "scoreLog">;
 
@@ -87,11 +88,11 @@ export function loadGame(id: string): GameRecord | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || !parsed.state) return null;
-    return {
+    return upgradeLegacyScoreLogRecord({
       state: parsed.state as AppState,
       preAtBatSnapshots: Array.isArray(parsed.preAtBatSnapshots) ? parsed.preAtBatSnapshots : [],
       currentAtBatStartSnapshot: parsed.currentAtBatStartSnapshot ?? stripScoreLog(parsed.state as AppState)
-    };
+    });
   } catch {
     return null;
   }

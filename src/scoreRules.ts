@@ -475,6 +475,7 @@ export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendin
     teamKey: getBattingTeamKey(state),
     battingOrder: state.game.battingOrder,
     inning: state.game.inning,
+    inningPlateIndex: state.game.inningPlateIndex ?? 0,
     marks: buildCurrentScoreCellMarks(state, pendingOuts),
     hitType: state.game.hitType,
     showInningEndSlash: shouldShowScorebookInningEndSlash(state, pendingOuts),
@@ -520,8 +521,158 @@ function appendLaterAdvanceOriginNotes(marks: ScoreCellMark[], scoreAdvances: Ru
 
 const rbiAdvanceReasons = new Set<AdvanceReason>(["hit", "walk", "dead-ball", "catcher-interference", "fielder-choice"]);
 
-function isCurrentBatterRunner(state: AppState, runner: RunnerState) {
+/** Each nine appearances in one half-inning occupy one scorebook column. */
+export function getScorebookColumn(appearanceIndex = 0) {
+  return Math.floor(appearanceIndex / 9);
+}
+
+export function getScoreLogKey(entry: Pick<ScoreLogEntry, "teamKey" | "inning" | "battingOrder" | "inningPlateIndex">) {
+  return `${entry.teamKey}-${entry.inning}-${getScorebookColumn(entry.inningPlateIndex)}-${entry.battingOrder}`;
+}
+
+export function getCurrentScoreLogKey(state: Pick<AppState, "ownTeam" | "game">) {
+  return getScoreLogKey({
+    teamKey: getBattingTeamKey(state),
+    inning: state.game.inning,
+    inningPlateIndex: state.game.inningPlateIndex,
+    battingOrder: state.game.battingOrder
+  });
+}
+
+export function isCurrentBatterRunner(state: AppState, runner: RunnerState | null | undefined) {
+  if (!runner) return false;
+  if (runner.scoreLogKey) return runner.scoreLogKey === getCurrentScoreLogKey(state);
   return runner.teamKey === getBattingTeamKey(state) && runner.battingOrder === state.game.battingOrder;
+}
+
+/** A redo replaces its original cell, but a new turn of the lineup is a different cell. */
+export function getLatestScoreLogEntries(scoreLog: ScoreLogEntry[]) {
+  const latest = new Map<string, { entry: ScoreLogEntry; index: number }>();
+  scoreLog.forEach((entry, index) => latest.set(getScoreLogKey(entry), { entry, index }));
+  return [...latest.values()];
+}
+
+export function getScorebookColumns(scoreLog: ScoreLogEntry[], inningCount: number) {
+  const countByInning = new Map<number, number>();
+  for (const entry of scoreLog) {
+    const count = getScorebookColumn(entry.inningPlateIndex) + 1;
+    countByInning.set(entry.inning, Math.max(countByInning.get(entry.inning) ?? 1, count));
+  }
+  return Array.from({ length: inningCount }, (_, index) => {
+    const inning = index + 1;
+    return Array.from({ length: countByInning.get(inning) ?? 1 }, (_, column) => ({ inning, column }));
+  }).flat();
+}
+
+type ScoreLogSnapshot = Omit<AppState, "scoreLog">;
+type SavedScoreLogRecord = {
+  state: AppState;
+  preAtBatSnapshots: ScoreLogSnapshot[];
+  currentAtBatStartSnapshot: ScoreLogSnapshot;
+};
+
+/**
+ * Old saves lacked a turn-of-the-lineup identifier. Preserve the original log and
+ * recover consecutive appearances from its chronological order. When the exact
+ * same pre-at-bat snapshot appears again, treat it as a redo of that cell; a
+ * discontinuous repeat falls back to the most recent matching original cell.
+ * Old ambiguous corrections cannot always be distinguished from a genuine at-bat.
+ */
+export function upgradeLegacyScoreLogRecord(record: SavedScoreLogRecord): SavedScoreLogRecord {
+  if (record.state.game.inningPlateIndex !== undefined &&
+    record.currentAtBatStartSnapshot.game.inningPlateIndex !== undefined &&
+    record.state.scoreLog.every((entry) => entry.inningPlateIndex !== undefined) &&
+    record.preAtBatSnapshots.every((snapshot) => snapshot.game.inningPlateIndex !== undefined)) {
+    return record;
+  }
+
+  type HalfInning = { orders: number[]; snapshots: Map<string, number> };
+  const halves = new Map<string, HalfInning>();
+  const halfKey = (teamKey: TeamKey, inning: number) => `${teamKey}-${inning}`;
+  const getHalf = (key: string) => {
+    let half = halves.get(key);
+    if (!half) {
+      half = { orders: [], snapshots: new Map() };
+      halves.set(key, half);
+    }
+    return half;
+  };
+  const signature = (snapshot: ScoreLogSnapshot) => JSON.stringify(snapshot);
+  const nextOrder = (order: number) => order % 9 + 1;
+  let previous: { key: string; index: number; order: number } | undefined;
+
+  const scoreLog = record.state.scoreLog.map((entry, logIndex) => {
+    const key = halfKey(entry.teamKey, entry.inning);
+    const half = getHalf(key);
+    const snapshot = record.preAtBatSnapshots[logIndex];
+    const snapshotSignature = snapshot ? signature(snapshot) : undefined;
+    const matchingSnapshot = snapshotSignature !== undefined ? half.snapshots.get(snapshotSignature) : undefined;
+    let index = entry.inningPlateIndex ?? snapshot?.game.inningPlateIndex ?? matchingSnapshot;
+    if (index === undefined) {
+      const continuation = previous?.key === key && nextOrder(previous.order) === entry.battingOrder
+        ? previous.index + 1 : undefined;
+      if (continuation !== undefined &&
+        (continuation === half.orders.length || half.orders[continuation] === entry.battingOrder)) {
+        index = continuation;
+      } else if (!half.orders.length || nextOrder(half.orders[half.orders.length - 1]) === entry.battingOrder) {
+        index = half.orders.length;
+      } else {
+        const existing = half.orders.lastIndexOf(entry.battingOrder);
+        index = existing >= 0 ? existing : half.orders.length;
+      }
+    }
+    half.orders[index] = entry.battingOrder;
+    if (snapshotSignature !== undefined) half.snapshots.set(snapshotSignature, index);
+    previous = { key, index, order: entry.battingOrder };
+    return { ...entry, inningPlateIndex: index };
+  });
+
+  function inferSnapshotIndex(snapshot: ScoreLogSnapshot) {
+    const half = halves.get(halfKey(getBattingTeamKey(snapshot), snapshot.game.inning));
+    return snapshot.game.inningPlateIndex ?? half?.snapshots.get(signature(snapshot)) ?? half?.orders.length ?? 0;
+  }
+
+  function upgradeSnapshot<T extends ScoreLogSnapshot>(snapshot: T, index: number): T {
+    const runners = { ...snapshot.game.runners };
+    for (const base of ["first", "second", "third"] as BaseKey[]) {
+      const runner = runners[base];
+      if (!runner || runner.scoreLogKey) continue;
+      const distance = (snapshot.game.battingOrder - runner.battingOrder + 9) % 9;
+      runners[base] = {
+        ...runner,
+        scoreLogKey: getScoreLogKey({
+          teamKey: runner.teamKey,
+          inning: snapshot.game.inning,
+          battingOrder: runner.battingOrder,
+          inningPlateIndex: Math.max(0, index - distance)
+        })
+      };
+    }
+    return { ...snapshot, game: { ...snapshot.game, inningPlateIndex: index, runners } };
+  }
+
+  const preAtBatSnapshots = record.preAtBatSnapshots.map((snapshot, index) =>
+    upgradeSnapshot(snapshot, snapshot.game.inningPlateIndex ?? scoreLog[index]?.inningPlateIndex ?? inferSnapshotIndex(snapshot))
+  );
+  const currentIndex = inferSnapshotIndex(record.currentAtBatStartSnapshot);
+  const currentAtBatStartSnapshot = upgradeSnapshot(record.currentAtBatStartSnapshot, currentIndex);
+  const stateIndex = record.state.game.inningPlateIndex ??
+    (getBattingTeamKey(record.state) === getBattingTeamKey(currentAtBatStartSnapshot) &&
+      record.state.game.inning === currentAtBatStartSnapshot.game.inning
+      ? currentIndex : inferSnapshotIndex(record.state));
+  const state = upgradeSnapshot({ ...record.state, scoreLog }, stateIndex);
+  return { state, preAtBatSnapshots, currentAtBatStartSnapshot };
+}
+
+export function getRunnerScoreLogIndex(state: AppState, runner: RunnerState) {
+  for (let index = state.scoreLog.length - 1; index >= 0; index -= 1) {
+    const entry = state.scoreLog[index];
+    if (runner.scoreLogKey ? getScoreLogKey(entry) === runner.scoreLogKey :
+      entry.teamKey === runner.teamKey && entry.inning === state.game.inning && entry.battingOrder === runner.battingOrder) {
+      return index;
+    }
+  }
+  return -1;
 }
 
 function getScoringBatterNumberText(battingOrder: number, rbi: boolean) {
@@ -539,20 +690,18 @@ function updateRunnerScoreLogEntryInPlace(
   // The current batter's own plate appearance is logged at confirm time, not here.
   if (isCurrentBatterRunner(state, runner)) return;
 
-  for (let index = state.scoreLog.length - 1; index >= 0; index -= 1) {
-    const entry = state.scoreLog[index];
-    if (entry.teamKey !== runner.teamKey || entry.battingOrder !== runner.battingOrder) continue;
-    state.scoreLog = [
-      ...state.scoreLog.slice(0, index),
-      {
-        ...entry,
-        marks: [...buildRunnerScoreCellMarks(runner, pendingOut, currentBase), ...extraMarks],
-        hitType: runner.scoreCard.hitType
-      },
-      ...state.scoreLog.slice(index + 1)
-    ];
-    return;
-  }
+  const index = getRunnerScoreLogIndex(state, runner);
+  if (index < 0) return;
+  const entry = state.scoreLog[index];
+  state.scoreLog = [
+    ...state.scoreLog.slice(0, index),
+    {
+      ...entry,
+      marks: [...buildRunnerScoreCellMarks(runner, pendingOut, currentBase), ...extraMarks],
+      hitType: runner.scoreCard.hitType
+    },
+    ...state.scoreLog.slice(index + 1)
+  ];
 }
 
 function refreshOnBaseRunnersScoreLogInPlace(state: AppState) {
@@ -598,14 +747,14 @@ export function formatJerseyNumber(value: unknown) {
   return jerseyNumber ? `#${jerseyNumber}` : "";
 }
 
-export function isOwnBattingNow(state: AppState) {
+export function isOwnBattingNow(state: Pick<AppState, "ownTeam" | "game">) {
   return (
     (state.game.half === "表" && state.ownTeam.battingSide === "top") ||
     (state.game.half === "裏" && state.ownTeam.battingSide === "bottom")
   );
 }
 
-export function getBattingTeamKey(state: AppState): TeamKey {
+export function getBattingTeamKey(state: Pick<AppState, "ownTeam" | "game">): TeamKey {
   return isOwnBattingNow(state) ? "own" : "opponent";
 }
 
@@ -685,6 +834,7 @@ export function getCurrentBatterRunner(state: AppState, reachReason?: AdvanceRea
   const batter = getCurrentBatter(state);
   return {
     id: getRunnerId(state, batter ?? {}),
+    scoreLogKey: getCurrentScoreLogKey(state),
     teamKey: getBattingTeamKey(state),
     battingOrder: state.game.battingOrder,
     jerseyNumber: normalizeNumber(batter?.jerseyNumber),
@@ -696,11 +846,9 @@ export function getCurrentBatterRunner(state: AppState, reachReason?: AdvanceRea
 }
 
 function getCurrentBatterBase(state: AppState) {
-  const teamKey = getBattingTeamKey(state);
-  return (["first", "second", "third"] as BaseKey[]).find((base) => {
-    const runner = state.game.runners[base];
-    return runner?.teamKey === teamKey && runner.battingOrder === state.game.battingOrder;
-  });
+  return (["first", "second", "third"] as BaseKey[]).find((base) =>
+    isCurrentBatterRunner(state, state.game.runners[base])
+  );
 }
 
 function getRunnerCurrentRank(state: AppState, source: RunnerSource) {
@@ -781,14 +929,10 @@ function scoreRunner(state: AppState, runner: RunnerState) {
 }
 
 export function recountScoresFromLog(scoreLog: ScoreLogEntry[]) {
-  // A paper-scorebook recount: one run per cell showing a run mark, latest entry per
-  // (team, batting order, inning) wins — mirrors how the output grid resolves cells.
-  const latest = new Map<string, ScoreLogEntry>();
-  scoreLog.forEach((entry) => latest.set(`${entry.teamKey}-${entry.battingOrder}-${entry.inning}`, entry));
-
+  // Count each distinct cell once, including multiple turns of the lineup in one inning.
   let own = 0;
   let opponent = 0;
-  latest.forEach((entry) => {
+  getLatestScoreLogEntries(scoreLog).forEach(({ entry }) => {
     if (!entry.marks.some((mark) => mark.kind === "score")) return;
     if (entry.teamKey === "own") own += 1;
     else opponent += 1;
@@ -853,10 +997,9 @@ export function advanceRunner(state: AppState, source: RunnerSource, reason: Adv
 }
 
 function removeCurrentBatterFromBases(state: AppState) {
-  const teamKey = getBattingTeamKey(state);
   for (const base of ["first", "second", "third"] as BaseKey[]) {
     const runner = state.game.runners[base];
-    if (runner?.teamKey === teamKey && runner.battingOrder === state.game.battingOrder) {
+    if (runner && isCurrentBatterRunner(state, runner)) {
       state.game.runners[base] = null;
       return runner;
     }
@@ -1043,7 +1186,7 @@ export function applyHomeRun(state: AppState): AppState {
     .map((base) => next.game.runners[base])
     .filter((runner): runner is RunnerState => Boolean(runner))
     .map((runner) =>
-      runner.teamKey === getBattingTeamKey(next) && runner.battingOrder === next.game.battingOrder
+      isCurrentBatterRunner(next, runner)
         ? {
             ...runner,
             scoreCard: getCurrentBatterScoreCard(next, "hit", runner.scoreCard.hitLocation)
@@ -1146,7 +1289,10 @@ export function confirmPlateAppearance(state: AppState): AppState {
     setTeamBattingOrder(next, battingTeamKey, nextBattingOrder);
   }
 
+  if (plateCompleted) next.game.inningPlateIndex = (next.game.inningPlateIndex ?? 0) + 1;
+
   if (inningEnded) {
+    next.game.inningPlateIndex = 0;
     next.game.outs = 0;
     next.game.runners = { first: null, second: null, third: null };
     next.game.half = next.game.half === "表" ? "裏" : "表";

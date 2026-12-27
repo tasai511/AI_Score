@@ -525,4 +525,114 @@ for (const outResult of ["K", "\u30a2\u30a6\u30c8", "1", "F9", "4-3"]) {
   assert.deepEqual(next.game.runners, { first: null, second: null, third: null });
 }
 
+
+// Scorebook regressions: a full turn of the lineup is not keyed by inning/order alone.
+function snapshotState(state) {
+  const { scoreLog, ...snapshot } = clone(state);
+  return snapshot;
+}
+
+function confirmLoggedPlate(state) {
+  const withRunners = rules.refreshScoreLogWithRunners(state);
+  const entry = rules.buildScoreLogEntry(state);
+  return { ...rules.confirmPlateAppearance(withRunners), scoreLog: [...withRunners.scoreLog, entry] };
+}
+
+function makeWalkGame(count, startOrder = 1) {
+  let state = clone(data.initialState);
+  state.game.inningPlateIndex = 0;
+  state.game.ownBattingOrder = startOrder;
+  state.game.battingOrder = startOrder;
+  const preAtBatSnapshots = [];
+  for (let i = 0; i < count; i += 1) {
+    preAtBatSnapshots.push(snapshotState(state));
+    state = confirmLoggedPlate(applyPitches(state, ["ball", "ball", "ball", "ball"]));
+  }
+  return { state, preAtBatSnapshots, currentAtBatStartSnapshot: snapshotState(state) };
+}
+
+{
+  const { state, preAtBatSnapshots } = makeWalkGame(12);
+  assert.equal(state.game.ownScore, 9);
+  assert.equal(state.game.inningPlateIndex, 12);
+  assert.equal(state.scoreLog.length, 12);
+  assert.equal(new Set(state.scoreLog.map(rules.getScoreLogKey)).size, 12);
+  assert.equal(rules.getLatestScoreLogEntries(state.scoreLog).length, 12);
+  assert.equal(rules.recountScoresFromLog(state.scoreLog).own, 9);
+  assert.deepEqual(rules.getScorebookColumns(state.scoreLog, 9).slice(0, 3), [
+    { inning: 1, column: 0 }, { inning: 1, column: 1 }, { inning: 2, column: 0 }
+  ]);
+  assert.deepEqual(state.scoreLog.slice(9).map((entry) => entry.inningPlateIndex), [9, 10, 11]);
+
+  const originalFirst = state.scoreLog[0];
+
+  // A correction appended for the first appearance must not receive a later runner's run.
+  const olderCorrection = { ...clone(state), scoreLog: [...state.scoreLog, clone(originalFirst)] };
+  assert.equal(olderCorrection.game.runners.third.battingOrder, 1);
+  const withRun = rules.moveRunnerToDestination(olderCorrection, "third", "home", "steal");
+  assert.equal(withRun.game.ownScore, 10);
+  assert.equal(rules.recountScoresFromLog(withRun.scoreLog).own, 10);
+  assert.deepEqual(withRun.scoreLog[12], originalFirst);
+  assert.equal(withRun.scoreLog[9].marks.some((mark) => mark.kind === "score"), true);
+}
+
+{
+  // Redo the first batter's second appearance, as correction mode does.
+  // Home runs isolate cell replacement from the existing runner-replay limitation.
+  let state = clone(data.initialState);
+  state.game.inningPlateIndex = 0;
+  const preAtBatSnapshots = [];
+  for (let i = 0; i < 10; i += 1) {
+    preAtBatSnapshots.push(snapshotState(state));
+    state = confirmLoggedPlate(rules.applyHomeRun(state));
+  }
+  const originalFirst = state.scoreLog[0];
+  const originalSecond = state.scoreLog[9];
+  const correctionState = { ...clone(preAtBatSnapshots[9]), scoreLog: clone(state.scoreLog) };
+  assert.equal(rules.getCurrentScoreLogKey(correctionState), rules.getScoreLogKey(originalSecond));
+  const revised = confirmLoggedPlate(applyPitches(correctionState, ["strike", "strike", "strike"]));
+  const latest = rules.getLatestScoreLogEntries(revised.scoreLog);
+  assert.equal(latest.length, 10);
+  assert.equal(latest.find(({ entry }) => rules.getScoreLogKey(entry) === rules.getScoreLogKey(originalFirst)).index, 0);
+  assert.equal(latest.find(({ entry }) => rules.getScoreLogKey(entry) === rules.getScoreLogKey(originalSecond)).index, 10);
+  assert.equal(rules.recountScoresFromLog(revised.scoreLog).own, 9);
+}
+
+{
+  // If this inning starts with the 7th batter, wrapping 9 -> 1 is still the first column.
+  const { state } = makeWalkGame(10, 7);
+  assert.deepEqual(state.scoreLog.slice(0, 9).map((entry) => entry.battingOrder), [7, 8, 9, 1, 2, 3, 4, 5, 6]);
+  assert.equal(rules.getScorebookColumn(state.scoreLog[3].inningPlateIndex), 0);
+  assert.equal(rules.getScorebookColumn(state.scoreLog[9].inningPlateIndex), 1);
+  let next = state;
+  for (let i = 0; i < 3; i += 1) next = confirmLoggedPlate(applyPitches(next, ["strike", "strike", "strike"]));
+  assert.equal(next.game.half, "裏");
+  assert.equal(next.game.inningPlateIndex, 0);
+  assert.equal(rules.recountScoresFromLog(next.scoreLog).own, 7);
+  // An ordinary pitch/confirm does not consume an appearance.
+  next = rules.confirmPlateAppearance(rules.applyPitch(next, "ball"));
+  assert.equal(next.game.inningPlateIndex, 0);
+}
+
+{
+  // Migrate an old (pre-index) save without losing either of the same-inning turns.
+  const record = makeWalkGame(12);
+  record.state.scoreLog.push(clone(record.state.scoreLog[0]));
+  record.preAtBatSnapshots.push(clone(record.preAtBatSnapshots[0]));
+  const legacy = JSON.parse(JSON.stringify(record, (key, value) =>
+    key === "inningPlateIndex" || key === "scoreLogKey" ? undefined : value
+  ));
+  const upgraded = rules.upgradeLegacyScoreLogRecord(legacy);
+  assert.equal(upgraded.state.scoreLog.length, 13);
+  assert.equal(rules.getLatestScoreLogEntries(upgraded.state.scoreLog).length, 12);
+  assert.equal(upgraded.state.scoreLog[12].inningPlateIndex, 0);
+  assert.equal(upgraded.state.game.inningPlateIndex, 12);
+  assert.equal(upgraded.currentAtBatStartSnapshot.game.inningPlateIndex, 12);
+  assert.equal(upgraded.preAtBatSnapshots[9].game.inningPlateIndex, 9);
+  assert.equal(rules.recountScoresFromLog(upgraded.state.scoreLog).own, 9);
+  assert.equal(upgraded.state.game.runners.third.scoreLogKey, rules.getScoreLogKey(upgraded.state.scoreLog[9]));
+  assert.equal(rules.upgradeLegacyScoreLogRecord(upgraded), upgraded);
+  assert.equal(legacy.state.game.inningPlateIndex, undefined);
+}
+
 console.log("scoreRules covered tests passed");
