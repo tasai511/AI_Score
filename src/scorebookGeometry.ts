@@ -1,4 +1,4 @@
-import type { RunnerDestination, ScoreCellMark, ScorePlayGroup } from "./types";
+import type { HitType, RunnerDestination, ScoreCellMark, ScorePlayGroup } from "./types";
 
 // These are the outer perimeter tracks of the score cell (viewBox 1382 x 1025).
 // Each destination corresponds to an entire quarter of the perimeter, not a
@@ -95,4 +95,31 @@ export function getFlyOutArcPath(mark: ScoreCellMark): string | undefined {
   if (mark.kind !== "fielderOut" || mark.flyOut === false || !/^F?[1-9]$/.test(mark.text)) return undefined;
   const halfWidth = mark.text.startsWith("F") ? 118 : 76;
   return `M ${-halfWidth} -96 Q 0 -218 ${halfWidth} -96`;
+}
+
+/** RBI numbers are stored as Unicode circled digits for compatibility. Draw the
+ * numeral and its outline separately so the ring is not tied to the font weight. */
+export function getRbiNumber(mark: ScoreCellMark): number | undefined {
+  if (mark.kind !== "note" || mark.area !== "home" || !/^[①-⑳]$/.test(mark.text)) return undefined;
+  return mark.text.charCodeAt(0) - 0x2460 + 1;
+}
+
+/** Existing outfield target = ordinary hit; over target = beyond that fielder.
+ * There is no input for a foul-line or between-fielders landing point.
+ * An explicitly confirmed home run uses the federation's red arc instead. */
+export function getHitLocationDecoration(mark: ScoreCellMark, hitType: HitType = "") {
+  if (mark.kind !== "hitLocation" || !/^[1-9]$/.test(mark.text)) return undefined;
+  if (/^[1-6]$/.test(mark.text)) return "infield";
+  if (hitType === "home-run") return "home-run";
+  return mark.over === true ? "over" : mark.over === false ? "front" : undefined;
+}
+
+/** New records distinguish the actual advance reason from hit paths. For
+ * legacy first-base marks, only an explicit non-hit result is sufficient. */
+export function isNonHitAdvance(mark: ScoreCellMark, marks: ScoreCellMark[]) {
+  if (mark.kind !== "advance" || mark.arrow) return false;
+  if (mark.nonHit !== undefined) return mark.nonHit;
+  return mark.area === "first" && marks.some((entry) =>
+    entry.kind === "result" && /^(B|HP|IB|CI|IF|OB|E|[1-9]E|[1-9]E-[1-9]|Fc)$/i.test(entry.text)
+  );
 }

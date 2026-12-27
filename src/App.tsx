@@ -18,7 +18,7 @@ import type {
   TeamKey
 } from "./types";
 import { initialState } from "./data";
-import { buildLaterAdvancePathD, getFlyOutArcPath } from "./scorebookGeometry";
+import { buildLaterAdvancePathD, getFlyOutArcPath, getRbiNumber, getHitLocationDecoration, isNonHitAdvance } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { buildGameSummary, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
@@ -720,9 +720,9 @@ export function App() {
     setNeedsPlateConfirm(true);
   }
 
-  function handleHomeRun() {
+  function handleHomeRun(hitLocation?: string) {
     captureInputSnapshot(state);
-    setState((current) => applyHomeRun(current));
+    setState((current) => applyHomeRun(current, hitLocation));
     setNeedsPlateConfirm(true);
   }
 
@@ -1523,12 +1523,12 @@ function getScoreTextArea(area: ScoreCellMark["area"]): ScoreMatrixTextArea {
   return "result";
 }
 
-function getScorePlayCoordinate(area: ScoreMatrixTextArea, index: number, total: number) {
+function getScorePlayCoordinate(area: ScoreMatrixTextArea, index: number, total: number, gap: number = SCORE_MATRIX_MARK_COORDINATES.playGap) {
   const coordinate = SCORE_MATRIX_MARK_COORDINATES.areas[area];
-  const upwardOffset = total === 1 ? 0 : (total - 1 - index) * SCORE_MATRIX_MARK_COORDINATES.playGap;
+  const upwardOffset = total === 1 ? 0 : (total - 1 - index) * gap;
   return {
     x: coordinate.x,
-    y: coordinate.stack === "up" ? coordinate.y - upwardOffset : coordinate.y + index * SCORE_MATRIX_MARK_COORDINATES.playGap
+    y: coordinate.stack === "up" ? coordinate.y - upwardOffset : coordinate.y + index * gap
   };
 }
 
@@ -1536,8 +1536,6 @@ function getScorePlayTextStyle(mark: ScoreCellMark) {
   if (mark.text === "l") return { fill: "#111", fontFamily: "Georgia, 'Times New Roman', serif", fontSize: "190px", fontStyle: "italic" };
   if (mark.text === "B" || mark.text === "HP") return { fill: "#006fc9" };
   if (/^[1-9]-$/.test(mark.text)) return { fill: "#111" };
-  // Scoring batter number at the home corner (circled = RBI): draw large enough to read.
-  if (/^[①-⑳]$/.test(mark.text)) return { fill: "#111", fontSize: "280px" };
   if (/^\(\d{1,2}\)$/.test(mark.text)) return { fill: "#111", fontSize: "150px" };
   if (mark.area === "home" && /^\d{1,2}$/.test(mark.text)) return { fill: "#111", fontSize: "220px" };
   return undefined;
@@ -1598,11 +1596,11 @@ function ScoreMatrixMarksLayer({
   const hitLocationMarks = marks.filter((mark) => mark.kind === "hitLocation");
   const scoreMarks = marks.filter((mark) => mark.kind === "score");
   const effectivePitchTotal = pitchTotal ?? pitchOffset + pitchMarks.length;
-  const advanceLineAreas =
+  const advanceLineEntries =
     advanceMarks.length > 0
-      ? advanceMarks.filter((mark) => !mark.arrow).map((mark) => mark.area as RunnerDestination)
+      ? advanceMarks.filter((mark) => !mark.arrow).map((mark) => ({ area: mark.area as RunnerDestination, nonHit: isNonHitAdvance(mark, marks) }))
       : hitType
-        ? SCORE_MATRIX_HIT_PATHS[hitType]
+        ? SCORE_MATRIX_HIT_PATHS[hitType].map((area) => ({ area, nonHit: false }))
         : [];
   const arrowEntries = advanceMarks
     .filter((mark) => mark.arrow)
@@ -1617,6 +1615,7 @@ function ScoreMatrixMarksLayer({
       area,
       areaIndex,
       areaTotal: areaMarks.length,
+      gap: area === "home" && areaMarks.some((current) => getRbiNumber(current) !== undefined) ? 170 : SCORE_MATRIX_MARK_COORDINATES.playGap,
       mark
     };
   });
@@ -1624,10 +1623,10 @@ function ScoreMatrixMarksLayer({
   return (
     <>
         <g className="matrix-advance-lines">
-          {advanceLineAreas.map((area, index) => {
+          {advanceLineEntries.map(({ area, nonHit }, index) => {
             const path = SCORE_MATRIX_BASE_PATHS[area];
             if (!path) return null;
-            return <line x1={path.x1} y1={path.y1} x2={path.x2} y2={path.y2} key={`${area}-${index}`} />;
+            return <line className={nonHit ? "matrix-non-hit-line" : undefined} x1={path.x1} y1={path.y1} x2={path.x2} y2={path.y2} key={`${area}-${index}`} />;
           })}
         </g>
         {arrowEntries.length > 0 && (
@@ -1666,22 +1665,28 @@ function ScoreMatrixMarksLayer({
           return renderScoreFielderOutMark(mark, coordinate, `${mark.text}-${mark.area}-${index}`);
         })}
         {hitLocationMarks.map((mark, index) => {
-          const isInfieldHit = /^[1-6]$/.test(mark.text);
+          const decoration = getHitLocationDecoration(mark, hitType);
+          const isInfieldHit = decoration === "infield";
           return (
-            <g transform={`translate(${SCORE_MATRIX_HIT_LOCATION_COORDINATE.x} ${SCORE_MATRIX_HIT_LOCATION_COORDINATE.y})`} key={`${mark.text}-${index}`}>
+            <g transform={`translate(${SCORE_MATRIX_HIT_LOCATION_COORDINATE.x + (decoration === "home-run" ? 45 : 0)} ${SCORE_MATRIX_HIT_LOCATION_COORDINATE.y + (decoration === "home-run" ? 12 : 0)})`} key={`${mark.text}-${index}`}>
               {isInfieldHit && (
                 <>
                   <path d={SCORE_MATRIX_INFIELD_HIT_ARC_PATH} fill="none" stroke="#fff" strokeWidth="30" strokeLinecap="round" />
                   <path d={SCORE_MATRIX_INFIELD_HIT_ARC_PATH} fill="none" stroke="#e83b2e" strokeWidth="13" strokeLinecap="round" />
                 </>
               )}
-              {mark.over && (
+              {(decoration === "over" || decoration === "front") && (
                 <circle
-                  className="matrix-hit-over-dot"
-                  cx={isInfieldHit ? SCORE_MATRIX_INFIELD_HIT_TEXT_OFFSET.x : 0}
-                  cy={(isInfieldHit ? SCORE_MATRIX_INFIELD_HIT_TEXT_OFFSET.y : 0) - 118}
+                  className="matrix-hit-dot"
+                  data-location={decoration}
+                  cx="0"
+                  cy={decoration === "over" ? -118 : 118}
                   r="18"
                 />
+              )}
+              {decoration === "home-run" && (
+                <path className="matrix-hit-home-run-arc" d="M -72 -96 Q 0 -208 72 -96"
+                  fill="none" stroke="#e83b2e" strokeWidth="16" strokeLinecap="round" />
               )}
               <text
                 className="matrix-hit-location"
@@ -1697,13 +1702,24 @@ function ScoreMatrixMarksLayer({
             </g>
           );
         })}
-        {playMarkEntries.map(({ area, areaIndex, areaTotal, mark }, index) => {
-          const coordinate = getScorePlayCoordinate(area, areaIndex, areaTotal);
+        {playMarkEntries.map(({ area, areaIndex, areaTotal, gap, mark }, index) => {
+          const coordinate = getScorePlayCoordinate(area, areaIndex, areaTotal, gap);
           // A continuation line reaching home now rounds the lower-left corner.
           // Move its annotations slightly inward so the score/RBI number stays clear of it.
           const insideHomeRunLine = area === "home" && arrowEntries.some((entry) => entry.area === "home");
+          const x = coordinate.x + (insideHomeRunLine ? 25 : 0);
+          const y = coordinate.y - (insideHomeRunLine ? 55 : 0);
+          const rbiNumber = getRbiNumber(mark);
+          if (rbiNumber !== undefined) {
+            return (
+              <g className="matrix-rbi" aria-label={mark.text} transform={`translate(${x} ${y})`} key={`${mark.text}-${index}`}>
+                <circle cx="0" cy="0" r="94" fill="none" stroke="#111" strokeWidth="11" />
+                <text x="0" y="0" fill="#111" style={{ fontSize: rbiNumber > 9 ? "105px" : "144px", fontWeight: 600 }}>{rbiNumber}</text>
+              </g>
+            );
+          }
           return (
-            <text className={mark.kind === "result" ? "matrix-play" : "matrix-note"} x={coordinate.x + (insideHomeRunLine ? 25 : 0)} y={coordinate.y - (insideHomeRunLine ? 55 : 0)} style={getScorePlayTextStyle(mark)} key={`${mark.text}-${index}`}>
+            <text className={mark.kind === "result" ? "matrix-play" : "matrix-note"} x={x} y={y} style={getScorePlayTextStyle(mark)} key={`${mark.text}-${index}`}>
               {mark.text}
             </text>
           );
@@ -2163,7 +2179,7 @@ function FieldStage({
   onFieldFoulStart: () => boolean;
   onPitchAdvanceAnimationComplete: (type: PitchAdvanceType) => void;
   onFieldPlayStarted: () => void;
-  onHomeRun: () => void;
+  onHomeRun: (hitLocation?: string) => void;
   onPlateActionLockChange: (locked: boolean) => void;
   setFieldSelection: Dispatch<SetStateAction<string | null>>;
 }) {
@@ -4257,7 +4273,7 @@ function FieldStage({
   function handleHomeRunLikePlay() {
     setAdvanceTarget(null);
     setManualAdvancePlay(null);
-    onHomeRun();
+    onHomeRun(getInitialHitLocation());
     startHomeRunAnimation();
   }
 

@@ -73,6 +73,8 @@ export type ScoreCellMark = {
   text: string;
   area?: "pitch" | "center" | "result" | "first" | "second" | "third" | "home";
   over?: boolean;
+  /** Own advance that did not result from a hit (legacy marks lack this detail). */
+  nonHit?: boolean;
   /** Whether a fielder-out label represents an explicitly caught fly. */
   flyOut?: boolean;
   arrow?: boolean;
@@ -112,6 +114,8 @@ export interface PlateAppearance {
   result: string;
   outNumber: number;
   batterScored?: boolean;
+  /** Explicitly selected outfield direction for the home-run decision. */
+  homeRunLocation?: string;
   flyOut?: boolean;
 }
 

@@ -1096,6 +1096,10 @@ i.red {
   stroke-linecap: round;
 }
 
+.matrix-advance-lines line.matrix-non-hit-line {
+  stroke: #111;
+}
+
 .matrix-overlay text {
   font-family:
     Meiryo,
@@ -1145,7 +1149,7 @@ i.red {
   fill: #e83b2e;
 }
 
-.matrix-hit-over-dot {
+.matrix-hit-dot {
   fill: #e83b2e;
   stroke: #fff;
   stroke-width: 6;

@@ -326,6 +326,10 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
       text: "E",
       area: "center"
     });
+    const homeRunLocation = normalizeNumber(state.plate.homeRunLocation).match(/^([789])\+?$/);
+    if (homeRunLocation) {
+      marks.push({ kind: "hitLocation", text: homeRunLocation[1], over: true });
+    }
     marks.push({
       kind: "note",
       text: getScoringBatterNumberText(state.game.battingOrder, true),
@@ -358,7 +362,7 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
           kind: "advance",
           text: "",
           area: advance.destination,
-          ...(advance.laterPlay ? { arrow: true, playGroup: getAdvancePlayGroup(advance) } : {})
+          ...(advance.laterPlay ? { arrow: true, playGroup: getAdvancePlayGroup(advance) } : { nonHit: advance.reason !== "hit" })
         });
       }
 
@@ -444,7 +448,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
           kind: "advance",
           text: "",
           area: advance.destination,
-          ...(advance.laterPlay ? { arrow: true, playGroup: getAdvancePlayGroup(advance) } : {})
+          ...(advance.laterPlay ? { arrow: true, playGroup: getAdvancePlayGroup(advance) } : { nonHit: advance.reason !== "hit" })
         });
       }
 
@@ -1300,7 +1304,7 @@ export function applyThrowError(state: AppState, resultLabel: string): AppState 
   return next;
 }
 
-export function applyHomeRun(state: AppState): AppState {
+export function applyHomeRun(state: AppState, hitLocation?: string): AppState {
   const next: AppState = structuredClone(state);
   next.game.firstPitchEntered = true;
   next.game.gameStarted = true;
@@ -1309,6 +1313,8 @@ export function applyHomeRun(state: AppState): AppState {
   next.game.balls = 0;
   next.game.strikes = 0;
   const currentBatterBase = getCurrentBatterBase(next);
+  const location = normalizeNumber(hitLocation ?? (currentBatterBase ? next.game.runners[currentBatterBase]?.scoreCard.hitLocation : undefined));
+  if (/^[789]\+?$/.test(location)) next.plate.homeRunLocation = location;
 
   const runnersToScore = (["third", "second", "first"] as BaseKey[])
     .map((base) => next.game.runners[base])

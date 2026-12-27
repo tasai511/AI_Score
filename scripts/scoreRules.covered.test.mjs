@@ -942,4 +942,53 @@ function countPathCommand(path, command) {
   assert.equal(geometry.getFlyOutArcPath(runnerMarks.find((mark) => mark.kind === "fielderOut")), undefined);
 }
 
+// Hit location and RBI drawing data: existing field taps are enough for the
+// ordinary/over/infield patterns; never invent a home-run direction.
+{
+  for (const [location, decoration] of [["4", "infield"], ["7", "front"], ["8+", "over"]]) {
+    let state = rules.advanceRunner(clone(data.initialState), "batter", "hit", location);
+    state = rules.moveRunnerToDestination(state, "first", "third", "hit");
+    const marks = rules.buildCurrentScoreCellMarks(state);
+    const hit = marks.find((mark) => mark.kind === "hitLocation");
+    assert.equal(geometry.getHitLocationDecoration(hit), decoration);
+    assert.deepEqual(visibleAdvanceMarks(marks).map((mark) => mark.area), ["first", "second", "third"]);
+    assert(visibleAdvanceMarks(marks).every((mark) => !geometry.isNonHitAdvance(mark, marks)));
+    assert.equal(geometry.getHitLocationDecoration(rules.buildRunnerScoreCellMarks(state.game.runners.third).find((mark) => mark.kind === "hitLocation")), decoration);
+    const logged = confirmLoggedPlate(state);
+    assert.equal(geometry.getHitLocationDecoration(logged.scoreLog[0].marks.find((mark) => mark.kind === "hitLocation")), decoration);
+  }
+  for (const location of ["7+", "8+", "9+"]) {
+    const fromTap = rules.advanceRunner(clone(data.initialState), "batter", "hit", location);
+    const homers = [rules.applyHomeRun(fromTap), rules.applyHomeRun(clone(data.initialState), location)];
+    for (const homer of homers) {
+      assert.equal(homer.game.ownScore, 1);
+      const marks = rules.buildScoreLogEntry(homer).marks;
+      const hit = marks.find((mark) => mark.kind === "hitLocation");
+      assert.equal(hit.text, location[0]);
+      assert.equal(geometry.getHitLocationDecoration(hit, homer.game.hitType), "home-run");
+      assert.equal(geometry.getRbiNumber(marks.find((mark) => mark.kind === "note" && mark.area === "home")), 1);
+    }
+  }
+  assert.equal(geometry.getHitLocationDecoration({ kind: "hitLocation", text: "8" }), undefined, "no old landing-point detail");
+  const unknown = rules.applyHomeRun(clone(data.initialState));
+  assert.equal(rules.buildCurrentScoreCellMarks(unknown).some((mark) => mark.kind === "hitLocation"), false);
+  assert.equal(geometry.getRbiNumber({ kind: "note", text: "③", area: "home" }), 3);
+  assert.equal(geometry.getRbiNumber({ kind: "note", text: "⑳", area: "home" }), 20);
+  assert.equal(geometry.getRbiNumber({ kind: "note", text: "3", area: "home" }), undefined);
+  assert.equal(geometry.getRbiNumber({ kind: "note", text: "③", area: "third" }), undefined);
+  assert.equal(geometry.getRbiNumber({ kind: "result", text: "③", area: "home" }), undefined);
+
+  const walk = applyPitches(clone(data.initialState), ["ball", "ball", "ball", "ball"]);
+  const deadBall = rules.applyPitch(clone(data.initialState), "dead");
+  const error = rules.moveRunnerToDestination(clone(data.initialState), "batter", "first", "error", undefined, "6E");
+  for (const reached of [walk, deadBall, error]) {
+    const marks = rules.buildCurrentScoreCellMarks(reached);
+    const advance = visibleAdvanceMarks(marks)[0];
+    assert(advance, "non-hit reach has an advance path");
+    assert.equal(geometry.isNonHitAdvance(advance, marks), true);
+    assert.equal(geometry.isNonHitAdvance({ kind: "advance", text: "", area: "first" }, marks), true, "unambiguous legacy result");
+    assert.equal(reached.game.runners.first?.scoreAdvances[0].reason === "hit", false);
+  }
+  assert.equal(geometry.isNonHitAdvance({ kind: "advance", text: "", area: "first" }, []), false, "unknown legacy advance");
+}
 console.log("scoreRules covered tests passed");

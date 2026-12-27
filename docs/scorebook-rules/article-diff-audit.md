@@ -25,10 +25,11 @@ This audit only covers score-cell notation. It does not claim that the app is a 
 | Caught stealing is `CS` | An explicit steal followed by an out before confirming that play displays `CS`, with a throw chain only when known from the entered play. The failed advance and any provisional run are removed; earlier successful advances are retained. |
 | Score cell should not show Japanese labels | Display conversion suppresses Japanese result text in score cells |
 | Ball/strike/foul pitch symbols are black | Pitch symbols render black (#111) |
-| Walk `B` and hit-by-pitch `HP` are blue | `B`/`HP` render blue (#006fc9); `IB` still has no UI input |
-| Hits and advance segments are red lines | The batter's own reach draws red segments; advances on a later batter's play draw black arrows (arrowhead on the furthest base) per article section 11 |
+| Walk `B` and hit-by-pitch `HP` are blue | Kept blue (#006fc9) per article sections 7 and 8.2; the federation p. 1 examples use black, so blue is an article convention rather than a universal rule. `IB` still has no UI input. |
+| Hit paths are red | Own hit paths remain red. Own non-hit reaches use black paths to keep the app’s existing base-reach visualization without indicating an extra hit. Later-play rounded paths remain black. Black own non-hit paths are an app display choice, not a claim that paper scorebooks require them. Legacy first-base paths change only for explicit non-hit results; ambiguous saved paths retain their original color. |
+| Hit placement | Per article 8.5 and federation p. 1, infield hits retain a half-circle, normal outfield hits show a dot below, explicit over-fielders show a dot above; explicit home runs show a red arc above the chosen outfielder. A normal outfield tap is treated as a front hit by app convention; no dot is added to old marks with unknown placement. |
 | Earned vs unearned run marks | Earned runs (no error/passed-ball in the runner's chain, simplified rule) draw a filled red circle; unearned runs draw an outline-only red circle; home runs count as earned |
-| RBI circles the batting order number | When a runner scores, the driving batter's order number is written at the scoring runner's home corner, circled (①-style) when the advance reason carries an RBI (hit/walk/HP/CI/FC), plain otherwise; run itself marked with the red center circle |
+| RBI circles the batting order number | When a runner scores, the driving batter's order number is written at the scoring runner's home corner, circled (①-style, with a thin independent SVG ring) when the advance reason carries an RBI (hit/walk/HP/CI/FC), plain otherwise; run itself marked with the red center circle |
 | Three-out slash and left-on-base mark | Inning-end slash recorded on the final entry; runners stranded at the third out get `ℓ` written into their completed scorebook cells |
 | Completed cells keep updating with later baserunning | Runner advances, steals, outs on base, and runs recorded during later at-bats are now written back into that runner's scorebook cell (output mirrors input) |
 
@@ -43,8 +44,8 @@ These still differ from the article. They should not be treated as fully impleme
 | Three-bunt failure has `K` with wavy underline | No bunt input | Requires UI/input support and new drawing |
 | Liner out has a line over the fielder number | No liner input | Requires UI/input support and drawing |
 | Bunt foul fly has `F`, fly arc, and bunt mark | No bunt-fly distinction | Requires UI/input support and drawing |
-| Hit landing point uses fielder number plus dot position | Current hit location stores the fielder number, but not over/line/landing-dot position | Requires additional input/data/drawing |
-| Doubles/triples distinguish over/line by dot position | Current long-hit display cannot encode dot placement | Requires additional input/data/drawing |
+| Hit landing point uses fielder number plus dot position | Ordinary / over targets covered; side, line and other exact landing points are not recorded | There is no corresponding input; do not infer |
+| Doubles/triples distinguish over/line by dot position | Red segments reach the selected base and the existing over target yields the above-dot mark; line placements not supported | No separate line/between-fielders input or official hit-type selection |
 | Home run has central run/scoring mark | Current home-run handling does not fully draw the article's center mark | Requires score-cell drawing support |
 | Force out records the forced runner's play such as `4-6` and batter safe on throw | Current runner-out flow does not reliably distinguish force out vs tag out vs throw interval | Requires more play-detail state |
 | Tag out records fielder plus `T.O` | Current fallback is only `T.O` for runner out | Requires tag fielder tracking |
