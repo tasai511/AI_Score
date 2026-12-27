@@ -1,6 +1,6 @@
 ﻿import type { AdvanceReason, AppState, BaseKey, PitchType, RunnerDestination, RunnerSource, RunnerState, TeamKey } from "./types";
 
-import type { ScoreCellMark, ScoreLogEntry } from "./types";
+import type { ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
 
 export const hitMarkAssets = {
   single: "assets/single.svg",
@@ -339,7 +339,7 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
           kind: "advance",
           text: "",
           area: advance.destination,
-          ...(advance.laterPlay ? { arrow: true, playGroup: advance.byBattingOrder } : {})
+          ...(advance.laterPlay ? { arrow: true, playGroup: getAdvancePlayGroup(advance) } : {})
         });
       }
 
@@ -421,7 +421,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
           kind: "advance",
           text: "",
           area: advance.destination,
-          ...(advance.laterPlay ? { arrow: true, playGroup: advance.byBattingOrder } : {})
+          ...(advance.laterPlay ? { arrow: true, playGroup: getAdvancePlayGroup(advance) } : {})
         });
       }
 
@@ -504,16 +504,22 @@ function getRunnerScoreAdvances(runner: RunnerState) {
   );
 }
 
+function getAdvancePlayGroup(advance: RunnerState["scoreAdvances"][number]): ScorePlayGroup | undefined {
+  // Saved advances predating event groups only know the batting order.
+  return advance.playGroup ?? advance.byBattingOrder;
+}
+
 function appendLaterAdvanceOriginNotes(marks: ScoreCellMark[], scoreAdvances: RunnerState["scoreAdvances"]) {
-  const furthestByOrder = new Map<number, RunnerDestination>();
+  const furthestByPlay = new Map<ScorePlayGroup, { battingOrder: number; destination: RunnerDestination }>();
   scoreAdvances.forEach((advance) => {
     if (!advance.laterPlay || advance.byBattingOrder === undefined) return;
-    const current = furthestByOrder.get(advance.byBattingOrder);
-    if (!current || runnerProgressRank[advance.destination] > runnerProgressRank[current]) {
-      furthestByOrder.set(advance.byBattingOrder, advance.destination);
+    const group = getAdvancePlayGroup(advance) ?? advance.byBattingOrder;
+    const current = furthestByPlay.get(group);
+    if (!current || runnerProgressRank[advance.destination] > runnerProgressRank[current.destination]) {
+      furthestByPlay.set(group, { battingOrder: advance.byBattingOrder, destination: advance.destination });
     }
   });
-  furthestByOrder.forEach((destination, battingOrder) => {
+  furthestByPlay.forEach(({ destination, battingOrder }) => {
     if (destination === "home") return;
     marks.push({ kind: "note", text: `(${battingOrder})`, area: destination });
   });
@@ -885,6 +891,11 @@ export function shouldResetPlateAfterConfirm(state: AppState) {
   return isCurrentBatterPlateAppearanceComplete(state) || state.game.outs >= 3;
 }
 
+/** All changes made before the next 確定 belong to one play, not to the whole at-bat. */
+function getCurrentAdvancePlayGroup(state: AppState): ScorePlayGroup {
+  return `play:${getCurrentScoreLogKey(state)}:${state.plate.confirmedPlayCount ?? 0}`;
+}
+
 function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceReason, destination: RunnerDestination): RunnerState {
   const label = advanceReasonLabels[reason];
   const laterPlay = !isCurrentBatterRunner(state, runner);
@@ -895,7 +906,11 @@ function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceRe
     .map((nextDestination) => ({
       destination: nextDestination,
       reason,
-      ...(laterPlay ? { laterPlay: true, byBattingOrder: state.game.battingOrder } : {})
+      ...(laterPlay ? {
+        laterPlay: true,
+        byBattingOrder: state.game.battingOrder,
+        playGroup: getCurrentAdvancePlayGroup(state)
+      } : {})
     }));
   return {
     ...runner,
@@ -1309,6 +1324,9 @@ export function confirmPlateAppearance(state: AppState): AppState {
       result: "",
       outNumber: 0
     };
+  } else {
+    // The next input is a separate play, even if the same batter stays at the plate.
+    next.plate.confirmedPlayCount = (next.plate.confirmedPlayCount ?? 0) + 1;
   }
 
   syncActiveBattingOrder(next);

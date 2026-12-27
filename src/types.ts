@@ -38,6 +38,9 @@ export interface Team {
   battingSide?: BattingSide;
 }
 
+/** Older saves grouped advances by the batting order (number). New plays use a namespaced string. */
+export type ScorePlayGroup = number | string;
+
 export interface RunnerState {
   id: string;
   /** Identifies the exact scorebook cell, even after batting around. */
@@ -58,6 +61,7 @@ export interface RunnerState {
     reason: AdvanceReason;
     laterPlay?: boolean;
     byBattingOrder?: number;
+    playGroup?: ScorePlayGroup;
   }[];
   scoreNotes: string[];
 }
@@ -68,7 +72,7 @@ export type ScoreCellMark = {
   area?: "pitch" | "center" | "result" | "first" | "second" | "third" | "home";
   over?: boolean;
   arrow?: boolean;
-  playGroup?: number;
+  playGroup?: ScorePlayGroup;
 };
 
 export type BaseRunners = Record<BaseKey, RunnerState | null>;
@@ -98,6 +102,8 @@ export interface GameState {
 }
 
 export interface PlateAppearance {
+  /** Number of confirmed inputs in this still-in-progress plate appearance. */
+  confirmedPlayCount?: number;
   pitches: string[];
   result: string;
   outNumber: number;

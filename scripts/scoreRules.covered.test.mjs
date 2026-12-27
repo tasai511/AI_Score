@@ -18,6 +18,7 @@ async function importTypeScript(path) {
 
 const data = await importTypeScript("src/data.ts");
 const rules = await importTypeScript("src/scoreRules.ts");
+const geometry = await importTypeScript("src/scorebookGeometry.ts");
 
 function clone(value) {
   return structuredClone(value);
@@ -120,7 +121,7 @@ function hasJapaneseScoreText(marks) {
   assert.equal(forcedRunner?.scoreCard.result, "B");
   assert.deepEqual(forcedRunner?.scoreAdvances, [
     { destination: "first", reason: "walk" },
-    { destination: "second", reason: "dead-ball", laterPlay: true, byBattingOrder: 2 }
+    { destination: "second", reason: "dead-ball", laterPlay: true, byBattingOrder: 2, playGroup: "play:own-1-0-2:0" }
   ]);
 
   const runnerMarks = rules.buildRunnerScoreCellMarks(forcedRunner, null, "second");
@@ -633,6 +634,131 @@ function makeWalkGame(count, startOrder = 1) {
   assert.equal(upgraded.state.game.runners.third.scoreLogKey, rules.getScoreLogKey(upgraded.state.scoreLog[9]));
   assert.equal(rules.upgradeLegacyScoreLogRecord(upgraded), upgraded);
   assert.equal(legacy.state.game.inningPlateIndex, undefined);
+}
+
+
+// Later-play progress geometry: the batting order is a display annotation, not a play ID.
+function laterAdvanceMarks(marks) {
+  return marks.filter((mark) => mark.kind === "advance" && mark.arrow);
+}
+
+function laterAdvancePath(marks) {
+  return geometry.buildLaterAdvancePathD(laterAdvanceMarks(marks).map((mark) => ({
+    area: mark.area, group: mark.playGroup
+  })));
+}
+
+function countPathCommand(path, command) {
+  return path.split(" ").filter((token) => token === command).length;
+}
+
+{
+  let { state } = makeWalkGame(1);
+  const firstSteal = rules.moveRunnerToDestination(state, "first", "second", "steal");
+  const firstAdvance = firstSteal.game.runners.second.scoreAdvances.at(-1);
+  assert.equal(firstAdvance.byBattingOrder, 2);
+
+  // The first steal is confirmed, and another play happens with the same batter.
+  state = rules.confirmPlateAppearance(rules.refreshScoreLogWithRunners(firstSteal));
+  assert.equal(state.game.battingOrder, 2);
+  assert.equal(state.plate.confirmedPlayCount, 1);
+  const secondSteal = rules.moveRunnerToDestination(state, "second", "third", "steal");
+  const runner = secondSteal.game.runners.third;
+  const secondAdvance = runner.scoreAdvances.at(-1);
+  assert.equal(secondAdvance.byBattingOrder, 2);
+  assert.notEqual(secondAdvance.playGroup, firstAdvance.playGroup);
+
+  const liveMarks = rules.buildRunnerScoreCellMarks(runner, null, "third");
+  const logMarks = secondSteal.scoreLog[0].marks;
+  assert.deepEqual(laterAdvanceMarks(logMarks), laterAdvanceMarks(liveMarks));
+  assert.deepEqual(liveMarks.filter((mark) => mark.kind === "note" && mark.text === "(2)").map((mark) => mark.area), ["second", "third"]);
+  const path = laterAdvancePath(liveMarks);
+  assert.equal(countPathCommand(path, "M"), 2);
+  assert.equal(countPathCommand(path, "Q"), 0);
+  assert.equal(laterAdvancePath(logMarks), path);
+
+  // Saved/resumed state must keep the same play identity: a third confirmed advance
+  // to home remains a third separate stroke even under the same batter.
+  const resumed = JSON.parse(JSON.stringify(rules.confirmPlateAppearance(secondSteal)));
+  assert.equal(resumed.plate.confirmedPlayCount, 2);
+  const scored = rules.moveRunnerToDestination(resumed, "third", "home", "steal");
+  const scoredMarks = scored.scoreLog[0].marks;
+  assert.equal(scored.game.ownScore, 1);
+  assert.equal(new Set(laterAdvanceMarks(scoredMarks).map((mark) => mark.playGroup)).size, 3);
+  assert.equal(countPathCommand(laterAdvancePath(scoredMarks), "M"), 3);
+  assert.equal(countPathCommand(laterAdvancePath(scoredMarks), "Q"), 0);
+  assert.equal(scoredMarks.filter((mark) => mark.kind === "note" && mark.text === "(2)" && mark.area === "home").length, 0);
+}
+
+{
+  const { state } = makeWalkGame(1);
+  // One play moving two bases: one continuous bent line, with one origin annotation.
+  const jumped = rules.moveRunnerToDestination(state, "first", "third", "hit");
+  const firstMove = rules.moveRunnerToDestination(state, "first", "second", "hit");
+  const twoMovesBeforeConfirm = rules.moveRunnerToDestination(firstMove, "second", "third", "hit");
+  for (const next of [jumped, twoMovesBeforeConfirm]) {
+    const marks = rules.buildRunnerScoreCellMarks(next.game.runners.third, null, "third");
+    assert.equal(new Set(laterAdvanceMarks(marks).map((mark) => mark.playGroup)).size, 1);
+    assert.equal(countPathCommand(laterAdvancePath(marks), "M"), 1);
+    assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 1);
+    assert.deepEqual(marks.filter((mark) => mark.kind === "note" && mark.text === "(2)").map((mark) => mark.area), ["third"]);
+  }
+  // A two-base play followed by a confirmed, separate move home has two strokes.
+  const scored = rules.moveRunnerToDestination(rules.confirmPlateAppearance(jumped), "third", "home", "steal");
+  assert.equal(countPathCommand(laterAdvancePath(scored.scoreLog[0].marks), "M"), 2);
+  assert.equal(countPathCommand(laterAdvancePath(scored.scoreLog[0].marks), "Q"), 1);
+}
+
+{
+  const { state } = makeWalkGame(1);
+  const firstSteal = rules.moveRunnerToDestination(state, "first", "second", "steal");
+  // Same at-bat after a confirmed pitch: a new play, same printed batting order.
+  const pitchConfirmed = rules.confirmPlateAppearance(rules.applyPitch(rules.confirmPlateAppearance(firstSteal), "ball"));
+  const next = rules.moveRunnerToDestination(pitchConfirmed, "second", "third", "steal");
+  assert.equal(pitchConfirmed.plate.confirmedPlayCount, 2);
+  assert.equal(new Set(laterAdvanceMarks(next.scoreLog[0].marks).map((mark) => mark.playGroup)).size, 2);
+
+  // A rewind restores the pre-input group as well as the runner; it does not create
+  // a phantom third group if the user repeats the canceled play.
+  const rewound = clone(pitchConfirmed);
+  const replay = rules.moveRunnerToDestination(rewound, "second", "third", "steal");
+  assert.deepEqual(laterAdvanceMarks(replay.scoreLog[0].marks), laterAdvanceMarks(next.scoreLog[0].marks));
+}
+
+{
+  // When the next batter comes up, the per-at-bat counter resets; the identity still
+  // changes, so adjacent previous-batter and next-batter moves are not joined.
+  let { state } = makeWalkGame(1);
+  state = rules.confirmPlateAppearance(rules.moveRunnerToDestination(state, "first", "second", "steal"));
+  const firstGroup = state.game.runners.second.scoreAdvances.at(-1).playGroup;
+  state = confirmLoggedPlate(applyPitches(state, ["strike", "strike", "strike"]));
+  assert.equal(state.game.battingOrder, 3);
+  assert.equal(state.plate.confirmedPlayCount ?? 0, 0);
+  const next = rules.moveRunnerToDestination(state, "second", "third", "steal");
+  assert.notEqual(next.game.runners.third.scoreAdvances.at(-1).playGroup, firstGroup);
+  assert.equal(countPathCommand(laterAdvancePath(next.scoreLog[0].marks), "M"), 2);
+}
+
+{
+  // Legacy saves only include the batter order. Keep their prior geometry and labels,
+  // rather than inventing event boundaries that cannot be recovered.
+  const runner = makeRunner("legacy", 1, [
+    { destination: "first", reason: "walk" },
+    { destination: "second", reason: "steal", laterPlay: true, byBattingOrder: 2 },
+    { destination: "third", reason: "steal", laterPlay: true, byBattingOrder: 2 }
+  ]);
+  const marks = rules.buildRunnerScoreCellMarks(runner, null, "third");
+  assert.deepEqual(laterAdvanceMarks(marks).map((mark) => mark.playGroup), [2, 2]);
+  assert.equal(countPathCommand(laterAdvancePath(marks), "M"), 1);
+  assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 1);
+  assert.deepEqual(marks.filter((mark) => mark.kind === "note" && mark.text === "(2)").map((mark) => mark.area), ["third"]);
+
+  // New play IDs never accidentally join old numeric groups under the same batter.
+  const mixed = clone(runner);
+  mixed.scoreAdvances[2].playGroup = "play:own-1-0-2:1";
+  const mixedMarks = rules.buildRunnerScoreCellMarks(mixed, null, "third");
+  assert.equal(countPathCommand(laterAdvancePath(mixedMarks), "M"), 2);
+  assert.equal(countPathCommand(laterAdvancePath(mixedMarks), "Q"), 0);
 }
 
 console.log("scoreRules covered tests passed");
