@@ -462,7 +462,7 @@ export function App() {
     body.style.overflow = "hidden";
     body.style.position = "fixed";
     body.style.inset = "0";
-    body.style.top = `-${scrollPosition.y}px`;
+    body.style.top = "0";
     body.style.left = "0";
     body.style.width = "100%";
     body.style.height = "100%";
@@ -926,7 +926,7 @@ export function App() {
         ))}
       </nav>
 
-      <main className="phone-shell" aria-label="AIスコア 試合入力画面">
+      <main className={`phone-shell${activeTab === "score" ? " score-shell" : ""}`} aria-label="AIスコア 試合入力画面">
         {activeTab === "order" && (
           <OrderView
             state={state}
@@ -1041,24 +1041,26 @@ export function App() {
               </button>
             </section>
 
-            {(needsPlateConfirm || historyDepth > 0) && !plateActionsLocked && (
-              <section className="plate-actions" aria-label="plate actions">
-                {needsPlateConfirm ? (
-                  <button className="plate-cancel-button" type="button" onClick={handleRestoreHistoryStep}>
-                    キャンセル
-                  </button>
-                ) : (
-                  <button className="plate-rewind-button" type="button" onClick={handleRestoreHistoryStep}>
-                    巻き戻し
-                  </button>
-                )}
-                {needsPlateConfirm && (
-                  <button className="plate-confirm-button" type="button" onClick={handleConfirmPlate}>
-                    {"確定"}
-                  </button>
-                )}
-              </section>
-            )}
+            <section className="plate-actions" aria-label="plate actions">
+              {(needsPlateConfirm || historyDepth > 0) && !plateActionsLocked && (
+                <>
+                  {needsPlateConfirm ? (
+                    <button className="plate-cancel-button" type="button" onClick={handleRestoreHistoryStep}>
+                      キャンセル
+                    </button>
+                  ) : (
+                    <button className="plate-rewind-button" type="button" onClick={handleRestoreHistoryStep}>
+                      巻き戻し
+                    </button>
+                  )}
+                  {needsPlateConfirm && (
+                    <button className="plate-confirm-button" type="button" onClick={handleConfirmPlate}>
+                      {"確定"}
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
 
           </section>
         )}

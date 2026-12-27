@@ -2940,3 +2940,92 @@ i.red {
     bottom: 12px;
   }
 }
+
+
+/* Score input must fit the usable viewport, not a fixed-height field.
+   Only the artwork/anchor box shrinks; the touch targets stay the same size.
+   Keep the action row reserved even while the plate controls are locked. */
+.score-shell {
+  height: calc(100vh - var(--app-top-offset));
+  height: calc(100dvh - var(--app-top-offset));
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  align-content: stretch;
+}
+
+.score-shell .score-view {
+  min-height: 0;
+  grid-template-rows: auto minmax(360px, 1fr) auto auto;
+  align-content: stretch;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.score-shell .field-stage {
+  min-height: 0;
+  max-height: 542px;
+}
+
+.score-shell .field-art {
+  width: auto;
+  height: auto;
+  max-width: 126%;
+  max-height: 100%;
+}
+
+.score-shell .plate-actions {
+  /* Padding plus the button's 44px touch target. */
+  min-height: 63px;
+}
+
+.score-shell .plate-actions button {
+  min-height: 44px;
+}
+
+@media (max-width: 430px) {
+  .score-shell .field-stage {
+    max-height: min(126vw, 542px);
+  }
+
+  .score-shell .plate-actions {
+    min-height: 60px;
+  }
+}
+
+@media (max-width: 380px) {
+  .score-shell .field-stage {
+    max-height: 124vw;
+  }
+
+  .score-shell .field-art {
+    max-width: 124%;
+  }
+}
+
+/* The scoreboard is informational; it must not intercept a field gesture. */
+.score-shell .broadcast-board {
+  pointer-events: none;
+}
+
+@media (max-height: 760px) {
+  .score-shell .broadcast-board {
+    bottom: 3px;
+    gap: 2px;
+    padding: 4px 6px;
+  }
+
+  .score-shell .broadcast-inning {
+    line-height: 1.15;
+  }
+
+  .score-shell .broadcast-score strong {
+    font-size: 1.15rem;
+  }
+
+  .score-shell .broadcast-counts {
+    gap: 1px;
+    padding-top: 3px;
+  }
+}
