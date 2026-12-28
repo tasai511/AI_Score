@@ -15,8 +15,8 @@ const steps = {
   roster: [".own-order .order-header", "ドリームの選手は登録済みです", "名前や背番号を入れ直す必要はありません。そのまま始めても、いつでも打順は変更できます。"],
   swap: [`.own-order [data-order-row="${initialState.ownOrder[1].rowId}"] .order-drag-handle`, "2番の選手を1番にしよう", "6つの点か打順の数字を押さえて、上下に動かしてみましょう。最後に1番の行で指を離すと、次に進みます。"],
   reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
-  opponent: [".opponent-order .order-jersey", "相手の1番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。打席が来たときに入力しても大丈夫です。練習では「7」と入れて「次へ」をタップしましょう。"],
-  order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は空欄のままで大丈夫です。背番号がわかったときに設定すればいいです。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
+  opponent: [".opponent-order [data-order-row=opponent-4] .order-jersey", "相手の4番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。1〜3番は登録済みです。4番の背番号に「7」と入れて「次へ」をタップしましょう。"],
+  order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は打席が来たときに入力できます。背番号がわかったときに設定すればいいです。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
   strike: [".pitch-buttons .strike", "最初の1球", "1番バッターへの初球はストライク。下の「ストライク」をタップ。"],
   saveStrike: [confirm, "1球ずつ確定", "初球で1ストライクです。「確定」をタップしましょう。間違えたときは「キャンセル」で戻せます。"],
   foul: [".foul-zone-left", "三塁側へファウル", "2球目を打つと、打球が三塁線の外に落ちました。グラウンド左側の「△」をタップしましょう。"],
@@ -55,7 +55,6 @@ const steps = {
   over: [".over-center", "相手の2番がセンターオーバー", "打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
   double: [".runner-button.runner-first", "二塁まで走りました", "バッターは一塁を回って二塁まで走りました。一塁のランナーを二塁ベースまで動かして離しましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
-  registerThird: [".opponent-batter-form", "相手の3番が打席に入りました", "背番号が未登録の選手に打順が回ると、この画面が自動で開きます。「3」と入力して「登録」をタップしましょう。"],
   pinch: [".batter-select", "相手の3番に代打です", "背番号3の選手に代わって、背番号11の選手が打席に入ります。画面上の「3番」をタップしましょう。"],
   pickPinch: [".opponent-batter-form", "代打の背番号を登録しよう", "背番号に「11」と入れて「登録」をタップしましょう。ドリームの代打は、控えの選手から選べます。"],
   left: [".pos-left", "代打の選手がレフトフライ", "背番号11の選手が打ったフライをレフトが捕りました。帽子の「7」をタップ。"],
@@ -113,7 +112,6 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (!pending) return "over";
       return runners.second ? "saveDouble" : "double";
     case 5:
-      if (!state.opponentOrder[2].jerseyNumber) return "registerThird";
       if (state.opponentOrder[2].jerseyNumber !== "11") return dialog === "batter" ? "pickPinch" : "pinch";
       return out ? "saveFly" : pending ? "flyOut" : "left";
     default: return "output";
@@ -133,7 +131,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     ? [confirm, steps.center[1], "打球が一度地面に落ちたので「ノーキャッチ」です。今回は一塁でセーフ！このまま「確定」をタップすると、バッターが一塁に進んだことが記録されます。"]
     : steps[step];
   const order = Object.keys(steps);
-  const editing = step === "opponent" || step === "registerThird" || step === "pickPinch";
+  const editing = step === "opponent" || step === "pickPinch";
   const origin = useRef<HTMLDivElement>(null);
   const path = useRef<SVGSVGElement>(null);
   const ring = useRef<HTMLDivElement>(null);
@@ -319,7 +317,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
-      {editing && <span className="lesson-prompt">{step === "registerThird" ? "背番号に「3」を入れて登録" : step === "pickPinch" ? "背番号に「11」を入れて登録" : "背番号に「7」を入力"}</span>}
+      {editing && <span className="lesson-prompt">{step === "pickPinch" ? "背番号に「11」を入れて登録" : "背番号に「7」を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>{introTab === "output" ? "練習を始める" : "次へ"}</button>}
     </aside>

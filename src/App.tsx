@@ -309,7 +309,9 @@ export function App() {
     if (lesson) {
       setOrderLesson("roster");
       freshState.opponentOrder = structuredClone(initialState.opponentOrder);
-      freshState.game.currentOpponentBatterJerseyNumber = "";
+      for (let i = 0; i < 3; i++) freshState.opponentOrder[i].jerseyNumber = String(i + 1);
+      freshState.game.currentOpponentBatterJerseyNumber = "1";
+      freshState.game.currentOpponentPitcherJerseyNumber = "1";
     }
     freshState.game.inningPlateIndex = 0;
     const now = new Date();
@@ -575,8 +577,7 @@ export function App() {
 
   useEffect(() => {
     if (!currentGameId || activeTab !== "score" || correctionActive) return;
-    // Use the real registration prompt before the opponent's pinch-hit drill.
-    if (practicing && (battingTeamKey !== "opponent" || state.scoreLog.length !== 5)) return;
+    if (practicing) return;
     if (normalizeNumber(currentBatter?.jerseyNumber)) return;
 
     const key = getCurrentBatterPromptKey(state);
@@ -874,11 +875,6 @@ export function App() {
       promptedBatterKeys: endsAtBat ? [] : withFieldOuts.promptedBatterKeys
     };
 
-    if (practicing && endsAtBat && nextScoreLog.length === 4) {
-      // Continue the same half-inning without interrupting the field drills.
-      nextState.opponentOrder[1].jerseyNumber = "2";
-      nextState.game.currentOpponentBatterJerseyNumber = "2";
-    }
     if (endsAtBat) {
       const startSnapshot = preAtBatSnapshotRef.current;
       if (finish) {
@@ -1246,7 +1242,7 @@ export function App() {
           <PlayerDialog
             state={state}
             mode={dialogMode}
-            practiceJersey={lesson === "registerThird" ? "3" : lesson === "pickPinch" ? "11" : undefined}
+            practiceJersey={lesson === "pickPinch" ? "11" : undefined}
             forceRegistration={forceRegistration}
             ownBatting={ownBatting}
             closeDialog={closeDialog}
@@ -1259,7 +1255,7 @@ export function App() {
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
       {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryNoCatch={retryNoCatch} onExit={leaveGame}
-        nextReady={lesson !== "opponent" || state.opponentOrder[0].jerseyNumber === "7"}
+        nextReady={lesson !== "opponent" || state.opponentOrder[3].jerseyNumber === "7"}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("swap")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
@@ -1953,7 +1949,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v133</small>
+      <small className="app-version">v134</small>
     </main>
   );
 }
