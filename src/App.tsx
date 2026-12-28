@@ -2096,7 +2096,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
       const left = Math.max(10, Math.min(center - dialog.offsetWidth / 2, window.innerWidth - dialog.offsetWidth - 10));
       const above = cell.top > window.innerHeight - cell.bottom;
       const space = above ? cell.top : window.innerHeight - cell.bottom;
-      const floating = space >= 230;
+      const floating = !lesson && space >= 230;
       dialog.style.maxHeight = (floating ? space - 26 : window.innerHeight - 40) + "px";
       dialog.style.left = left + "px";
       dialog.style.top = (floating ? above ? cell.top - dialog.offsetHeight - 12 : cell.bottom + 12 :
@@ -2108,7 +2108,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
     place();
     window.addEventListener("resize", place);
     return () => { window.removeEventListener("resize", place); dialog.close(); };
-  }, [anchor]);
+  }, [anchor, lesson]);
   return <dialog ref={ref} className="play-popup" aria-label="打席の解説"
     onCancel={onClose} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="play-content">
@@ -2120,7 +2120,11 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
         {moves.length > 0 && <p>{moves.join("")}</p>}
         {finish && <p className="play-finish">{finish}</p>}
         {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
-        {lesson && <p className="lesson-finish">練習完了！ 練習の記録は保存されません。次は「新規試合」から始められます。</p>}
+        {lesson && <div className="lesson-finish">
+          <strong>練習完了！</strong>
+          <p>ボールの動き、選手の動きを見たまま直感でタップしてみましょう。よくわからない事が起きた時はスルーして後で修正、補足できます。</p>
+          <p>練習の記録は保存されません。次は「新規試合」から始められます。</p>
+        </div>}
         {!lesson && !onEdit && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
       <footer>

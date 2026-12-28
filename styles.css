@@ -3634,7 +3634,7 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-next:disabled { opacity: .45; }
 .lesson-coach strong { font-size:17px; }
 .lesson-coach p { margin:4px 0 0; }
-.lesson-finish { color: #1b604f; background: #e6f3dc; padding: 9px; border-radius: 9px; }
+.lesson-finish { margin-top: 8px; color: #1b604f; background: #e6f3dc; padding: 9px; border-radius: 9px; }
 .save-warning { top: var(--app-top-offset); color:white; background:#a32520; }
 .lesson-path {
   position: fixed;
