@@ -695,59 +695,6 @@ input {
   padding: 14px 12px 40px;
 }
 
-/* Keep both team names attached to the sheet while innings scroll. */
-.output-team-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 1px solid var(--scorebook-green);
-  border-left: 1px solid var(--scorebook-green);
-}
-
-.output-team-switch button {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  align-items: center;
-  min-height: 44px;
-  padding: 0;
-  border-right: 1px solid var(--scorebook-green);
-  border-radius: 0;
-  background: white;
-  color: #000;
-  font-size: .86rem;
-}
-
-.output-side {
-  display: grid;
-  place-items: center;
-  align-self: stretch;
-  position: relative;
-  border-right: 1px solid var(--scorebook-green);
-  color: var(--scorebook-green);
-  font-size: .72rem;
-  font-weight: 700;
-}
-
-.output-team-switch .active .output-side::after {
-  content: "";
-  position: absolute;
-  width: 31px;
-  height: 22px;
-  border: 2px solid #d53e30;
-  border-radius: 50%;
-  transform: rotate(-9deg);
-}
-
-.output-team-name {
-  font: 400 1rem/1.35 var(--score-pen);
-  padding: 5px 4px;
-  overflow-wrap: anywhere;
-}
-
-.output-team-switch button:focus-visible {
-  outline: 2px solid var(--scorebook-green);
-  outline-offset: -3px;
-}
-
 .output-grid-scroll {
   overflow-x: auto;
   padding-bottom: 6px;
@@ -3381,3 +3328,75 @@ i.red {
   .game-tables .inning-stats td { font-size: 12px; }
   .game-tables .inning-stats th { font-size: 10px; }
 }
+
+/* The toolbar belongs to the app. Only the ruled sheets go into the PDF. */
+.sheet-toolbar, .sheet-tabs, .sheet-export, .sheet-name {
+  display: flex;
+  align-items: center;
+}
+.sheet-toolbar { gap: 12px; margin-bottom: 10px; border-bottom: 2px solid var(--scorebook-green); }
+.sheet-tabs { flex: 1; gap: 4px; align-self: end; }
+.sheet-toolbar button {
+  font: 700 14px/1.3 system-ui, sans-serif;
+  min-height: 40px;
+  color: #146e42;
+  background: #eef7ef;
+  border-radius: 8px 8px 0 0;
+}
+.sheet-tabs button { flex: 1; }
+.sheet-tabs button[aria-pressed=true] { color: white; background: #157948; }
+.sheet-toolbar .sheet-export {
+  gap: 6px; padding: 0 12px; margin-bottom: 5px; background: var(--paper-ink); color: white; border-radius: 8px;
+}
+.sheet-export:disabled { opacity: .7; }
+.score-paper { min-width: 0; background: white; }
+.score-paper[aria-hidden=true] {
+  position: fixed; top: 0; left: -200vw; width: 100%; visibility: hidden; pointer-events: none;
+}
+.game-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border-left: 1px solid var(--scorebook-green);
+  border-top: 1px solid var(--scorebook-green);
+}
+.game-details label {
+  color: var(--scorebook-green);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 5px;
+  border-right: 1px solid var(--scorebook-green);
+  border-bottom: 1px solid var(--scorebook-green);
+  white-space: nowrap;
+}
+.game-details label:first-child { grid-column: 1 / -1; }
+.game-details input {
+  min-width: 0; width: 0; flex: 1; background: white; color: black;
+  border-radius: 0; border: 0; height: 35px; font: 400 16px var(--score-pen); padding: 2px;
+}
+.game-details input:focus { background: #fffbea; outline: 1px solid var(--scorebook-green); }
+.game-details + .game-tables { margin-top: -1px; }
+.sheet-name {
+  border: 1px solid var(--scorebook-green); border-bottom: none;
+  margin: 10px 0 0; padding: 0 9px; min-height: 39px;
+  color: var(--scorebook-green); font-size: 13px; gap: 10px;
+}
+.sheet-name span {
+  padding: 6px 10px; border-inline: 1px solid var(--scorebook-green); flex: 1;
+  align-self: stretch; font: 400 17px/1.45 var(--score-pen); color: black; overflow-wrap: anywhere;
+}
+.sheet-name small { font: 600 12px system-ui; }
+.output-grid .bat-stat { min-width: 38px; text-align: center; }
+.output-grid tbody td.bat-stat, .output-grid tfoot td {
+  text-align: center; font: 400 13px/15px var(--score-pen); color: black; padding: 0;
+}
+.output-grid tfoot th { height: 26px; color: var(--scorebook-green); }
+.output-grid tfoot th:first-child { position: sticky; left: 0; background: white; }
+.game-tables.pitching { gap: 2px; }
+.phone-shell:has(.output-view) { overflow: clip; }
+.sheet-toolbar {
+  position: sticky; top: var(--app-top-offset); z-index: 10; background: white; padding-top: 5px;
+}
+.output-view { padding-top: 7px; }

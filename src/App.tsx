@@ -17,6 +17,7 @@ import type {
   TabKey,
   TeamKey
 } from "./types";
+import { downloadSheets } from "./scorePdf";
 import { initialState } from "./data";
 import { buildLaterAdvancePathD, getFlyOutArcPath, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
 import type { ScoreMarkPlacement } from "./scorebookGeometry";
@@ -246,7 +247,7 @@ export function App() {
   const preAtBatSnapshotRef = useRef<StateSnapshot>(stripScoreLog(initialState));
   const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void } | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("score");
-  const [outputTeamKey, setOutputTeamKey] = useState<TeamKey>("own");
+  const [outputTeamKey, setOutputTeamKey] = useState<TeamKey | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
   const [forceRegistration, setForceRegistration] = useState(false);
   const [dragging, setDragging] = useState<{ teamKey: TeamKey; rowId: string } | null>(null);
@@ -282,7 +283,9 @@ export function App() {
     const id = createNewGameId();
     const freshState = structuredClone(initialState);
     freshState.game.inningPlateIndex = 0;
-    setNotes({});
+    const now = new Date();
+    setNotes({ date: new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10) });
+    setOutputTeamKey(null);
     setState(freshState);
     setPreAtBatSnapshots([]);
     preAtBatSnapshotRef.current = stripScoreLog(freshState);
@@ -294,6 +297,7 @@ export function App() {
   function handleResumeGame(id: string) {
     const record = loadGame(id);
     if (!record) return;
+    setOutputTeamKey(null);
     setNotes(record.notes ?? {});
     setState(record.state);
     setPreAtBatSnapshots(record.preAtBatSnapshots);
@@ -994,7 +998,7 @@ export function App() {
             type="button"
             className={activeTab === key ? "active" : ""}
             aria-current={activeTab === key ? "page" : undefined}
-            onClick={() => setActiveTab(key as TabKey)}
+            onClick={() => { if (key === "output" && activeTab !== "output") setOutputTeamKey(null); setActiveTab(key as TabKey); }}
           >
             {label}
           </button>
@@ -1145,7 +1149,7 @@ export function App() {
         {activeTab === "output" && (
           <ScoreOutputView
             state={state}
-            teamKey={outputTeamKey}
+            teamKey={outputTeamKey ?? (state.ownTeam.battingSide === "top" ? "own" : "opponent")}
             setTeamKey={setOutputTeamKey}
             notes={notes}
             onNote={(key, value) => setNotes(current => ({ ...current, [key]: value }))}
@@ -1771,19 +1775,14 @@ const battingColumns = [
   ["walks", "四球"], ["hbp", "死球"], ["strikeouts", "三振"]
 ] as const;
 
-function GameTables({ state, teamKey, inningCount }: { state: AppState; teamKey: TeamKey; inningCount: number }) {
+function Scoreboard({ state, inningCount }: { state: AppState; inningCount: number }) {
   const teams: TeamKey[] = state.ownTeam.battingSide === "top" ? ["own", "opponent"] : ["opponent", "own"];
   const name = (key: TeamKey) => key === "own" ? state.ownTeam.shortName || state.ownTeam.name || "自チーム" : getOpponentName(state);
   const innings = Array.from({ length: inningCount }, (_, i) => i + 1);
   const entries = getLatestScoreLogEntries(state.scoreLog).map(item => item.entry);
-  const selected = entries.filter(e => e.teamKey === teamKey);
   const inningHeaders = innings.map(i => <th key={i}>{i}</th>);
   const played = (team: TeamKey, i: number) => i < state.game.inning ||
     (i === state.game.inning && (team === teams[0] || state.game.half === "裏"));
-  const statsCells = (group: ScoreLogEntry[]) => {
-    const stats = battingTotals(group);
-    return battingColumns.map(([key]) => <td key={key}>{stats[key]}</td>);
-  };
   return (
     <section className="game-tables" aria-label="試合集計">
       <div className="stat-scroll">
@@ -1798,72 +1797,104 @@ function GameTables({ state, teamKey, inningCount }: { state: AppState; teamKey:
           })}</tbody>
         </table>
       </div>
-      {teams.map((defense, index) => {
-        const batting = teams[1 - index];
-        const { rows, estimated } = pitchingTotals(state, batting);
-        const order = defense === "own" ? state.ownOrder : state.opponentOrder;
-        const pitchers = [...rows.entries()];
-        return <section key={defense}>
-          <h3>投球数　<span>{name(defense)}</span></h3>
-          <div className="stat-scroll">
-            <table className="inning-stats" aria-label={name(defense) + "の投球数"}>
-              <thead><tr><th>投手</th><th>計</th>{inningHeaders}</tr></thead>
-              <tbody>{pitchers.map(([number, row]) => (
-                <tr key={number}><td>{number ? formatPlayerLabel(order.find(p => p.jerseyNumber === number), number) : "投手不明"}</td>
-                  <td>{row.total}</td>{innings.map(i => <td key={i}>{row.innings[i]}</td>)}</tr>
-              ))}</tbody>
-              <tfoot><tr><th>合計</th><td>{pitchers.reduce((sum, [, r]) => sum + r.total, 0)}</td>
-                {innings.map(i => <td key={i}>{pitchers.reduce((sum, [, r]) => sum + (r.innings[i] ?? 0), 0) || (played(batting, i) ? 0 : "")}</td>)}</tr></tfoot>
-            </table>
-          </div>
-          {estimated && <p>旧記録の球数は概算です。投手不明に含めています。</p>}
-        </section>;
-      })}
-      <section>
-        <h3>打撃成績　<span>{name(teamKey)}</span></h3>
-        <div className="stat-scroll">
-          <table aria-label="打撃成績">
-            <thead><tr><th>打順・選手</th>{battingColumns.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
-            <tbody>{Array.from({ length: 9 }, (_, index) => {
-              const groups: ScoreLogEntry[][] = [];
-              for (const entry of selected.filter(e => e.battingOrder === index + 1)) {
-                const group = groups.find(g => sameBatter(g[0], entry));
-                if (group) group.push(entry);
-                else groups.push([entry]);
-              }
-              return groups.map((group, j) => <tr key={index + "-" + j}>
-                <td>{index + 1}　{group[0].playerName || formatJerseyNumber(group[0].jerseyNumber) || "？"}</td>{statsCells(group)}
-              </tr>);
-            })}</tbody>
-            <tfoot><tr><th>合計</th>{statsCells(selected)}</tr></tfoot>
-          </table>
-        </div>
-      </section>
     </section>
   );
 }
 
-function ScoreOutputView({
-  state,
-  teamKey,
-  setTeamKey,
-  notes, onNote,
-  onRedoAtBat,
-  onRequestConfirm
-}: {
+function PitchTable({ state, defense, inningCount }: {state: AppState; defense: TeamKey; inningCount: number}) {
+  const batting = defense === "own" ? "opponent" : "own";
+  const innings = Array.from({ length: inningCount }, (_, i) => i + 1);
+  const inningHeaders = innings.map(i => <th key={i}>{i}</th>);
+  const played = (i: number) => i < state.game.inning || (i === state.game.inning &&
+    (state.game.half === "裏" || getBattingTeamKey(state) === batting));
+  const name = defense === "own" ? state.ownTeam.shortName || state.ownTeam.name || "自チーム" : getOpponentName(state);
+  const { rows, estimated } = pitchingTotals(state, batting);
+  const order = defense === "own" ? state.ownOrder : state.opponentOrder;
+  const pitchers = [...rows.entries()];
+  return <section className="game-tables pitching">
+    <h3>投球数　<span>{name}</span></h3>
+    <div className="stat-scroll">
+      <table className="inning-stats" aria-label={name + "の投球数"}>
+        <thead><tr><th>投手</th><th>計</th>{inningHeaders}</tr></thead>
+        <tbody>{pitchers.map(([number, row]) => (
+          <tr key={number}><td>{number ? formatPlayerLabel(order.find(p => p.jerseyNumber === number), number) : "投手不明"}</td>
+            <td>{row.total}</td>{innings.map(i => <td key={i}>{row.innings[i]}</td>)}</tr>
+        ))}</tbody>
+        <tfoot><tr><th>合計</th><td>{pitchers.reduce((sum, [, r]) => sum + r.total, 0)}</td>
+          {innings.map(i => <td key={i}>{pitchers.reduce((sum, [, r]) => sum + (r.innings[i] ?? 0), 0) || (played(i) ? 0 : "")}</td>)}</tr></tfoot>
+      </table>
+    </div>
+    {estimated && <p>旧記録の球数は概算です。投手不明に含めています。</p>}
+  </section>;
+}
+
+interface SheetProps {
   state: AppState;
   teamKey: TeamKey;
-  setTeamKey: (teamKey: TeamKey) => void;
   notes: Record<string, string>;
   onNote: (key: string, value: string) => void;
   onRedoAtBat: (index: number) => void;
   onRequestConfirm: (message: string, onConfirm: () => void) => void;
-}) {
+}
+
+function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) => void }) {
+  const { state, teamKey, setTeamKey, notes } = props;
+  const teams: TeamKey[] = state.ownTeam.battingSide === "top" ? ["own", "opponent"] : ["opponent", "own"];
+  const root = useRef<HTMLElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const inningCount = Math.max(9, state.game.inning, ...state.scoreLog.map(e => e.inning));
+  async function exportPdf() {
+    if (!root.current || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await downloadSheets([...root.current.querySelectorAll<HTMLElement>(".score-paper")], notes);
+    } catch (err) {
+      console.error(err);
+      setError("PDFを作成できませんでした。もう一度お試しください。");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section ref={root} className="view output-view" data-view="output">
+    <div className="sheet-toolbar">
+      <div className="sheet-tabs" role="group" aria-label="スコア用紙">
+        {teams.map((key, i) => <button type="button" key={key} aria-pressed={key === teamKey}
+          onClick={() => { setTeamKey(key); window.scrollTo(0, 0); }}>{i ? "後攻" : "先攻"}</button>)}
+      </div>
+      <button className="sheet-export" type="button" onClick={exportPdf} disabled={busy}>
+        <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4" />
+        </svg>{busy ? "作成中" : "PDF出力"}
+      </button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {teams.map((key, i) => {
+      const name = key === "own" ? state.ownTeam.name || state.ownTeam.shortName || "自チーム" : getOpponentName(state);
+      return <article className="score-paper" key={key} data-name={name} aria-hidden={key !== teamKey}
+        inert={key !== teamKey || busy}>
+        {i === 0 && <>
+          <div className="game-details">
+            {([["date","試合日"], ["event","大会名"], ["place","場所"]] as const).map(([field, label]) =>
+              <label key={field}>{label}<input type={field === "date" ? "date" : "text"} value={notes[field] ?? ""}
+                onChange={e => props.onNote(field, e.currentTarget.value)} /></label>)}
+          </div>
+          <Scoreboard state={state} inningCount={inningCount} />
+        </>}
+        <h2 className="sheet-name">{i ? "後攻" : "先攻"}<span>{name}</span><small>{i+1} / 2</small></h2>
+        <ScoreGrid {...props} teamKey={key} inningCount={inningCount} />
+        <PitchTable state={state} defense={key} inningCount={inningCount} />
+      </article>;
+    })}
+  </section>;
+}
+
+function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfirm, inningCount }: SheetProps & {inningCount: number}) {
   const order = teamKey === "own" ? state.ownOrder : state.opponentOrder;
   const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
-  const maxLoggedInning = entries.reduce((max, { entry }) => Math.max(max, entry.inning), 0);
-  const inningCount = Math.max(9, state.game.inning, maxLoggedInning);
-  const columns = getScorebookColumns(entries.map(({ entry }) => entry), inningCount);
+  const records = entries.map(({entry}) => entry);
+  const columns = getScorebookColumns(records, inningCount);
   const doublePlays = getDoublePlayParts(state.scoreLog);
   const entryByKey = new Map(entries.map((record) => [getScoreLogKey(record.entry), record]));
   const battingOrderSlots = Array.from({ length: 9 }, (_, index) => index + 1);
@@ -1877,6 +1908,9 @@ function ScoreOutputView({
 
   function getSlotPlayers(battingOrder: number) {
     const { players, changes } = getBatterHistory(state.scoreLog, teamKey, battingOrder);
+    const unknown = entries.find(({entry}) => entry.battingOrder === battingOrder &&
+      !players.some(player => sameBatter(player, entry)))?.entry;
+    if (unknown) players.push({ ...unknown, positions: unknown.positionNumber ? [unknown.positionNumber] : [] });
     if (players.length === 0) {
       const fallback = order[battingOrder - 1];
       if (fallback) {
@@ -1890,7 +1924,7 @@ function ScoreOutputView({
       }
     }
 
-    const rows = Array.from({ length: SLOT_PLAYER_COUNT }, (_, playerIndex) => {
+    const rows = Array.from({ length: Math.max(SLOT_PLAYER_COUNT, players.length) }, (_, playerIndex) => {
       const player = players[playerIndex] ?? null;
       const positions = Array.from({ length: SLOT_POSITION_COUNT }, (_, positionIndex) => player?.positions[positionIndex] ?? null);
       return { player, positions };
@@ -1898,30 +1932,16 @@ function ScoreOutputView({
     return { rows, changes };
   }
 
+  function statCells(group: ScoreLogEntry[], total = false) {
+    const stats = battingTotals(group);
+    return battingColumns.map(([key]) => <td key={key} className="bat-stat">{group.length || total ? stats[key] : ""}</td>);
+  }
+
   function handleCellClick(index: number) {
     onRequestConfirm("この打席から修正します。続けて直すときは「次へ」、最後の打席は画面上の「確定」でまとめて保存します。「取消」で修正前に戻ります。", () => onRedoAtBat(index));
   }
 
   return (
-    <section className="view output-view" data-view="output">
-      <div className="output-team-switch" role="group" aria-label="表示するチーム">
-        {(["own", "opponent"] as const).map((key) => {
-          const first = (state.ownTeam.battingSide === "top") === (key === "own");
-          const name = key === "own" ? state.ownTeam.name || state.ownTeam.shortName || "自チーム" : getOpponentName(state);
-          return (
-            <button
-              key={key}
-              type="button"
-              className={teamKey === key ? "active" : ""}
-              aria-pressed={teamKey === key}
-              onClick={() => setTeamKey(key)}
-            >
-              <span className="output-side">{first ? "先攻" : "後攻"}</span>
-              <span className="output-team-name">{name}</span>
-            </button>
-          );
-        })}
-      </div>
       <div className="output-grid-scroll">
         <table className="output-grid">
           <thead>
@@ -1938,6 +1958,7 @@ function ScoreOutputView({
                   {column === 0 ? inning : `${inning} (${column + 1})`}
                 </th>
               ))}
+              {battingColumns.map(([key, label]) => <th className="bat-stat" key={key}>{label}</th>)}
               <th className="output-col-supplement">補足</th>
             </tr>
           </thead>
@@ -1947,7 +1968,7 @@ function ScoreOutputView({
               return slotPlayers.map(({ player, positions }, playerIndex) => (
                 <tr key={`${battingOrder}-${playerIndex}`}>
                   {playerIndex === 0 && (
-                    <td className="output-col-order" rowSpan={SLOT_PLAYER_COUNT}>
+                    <td className="output-col-order" rowSpan={slotPlayers.length}>
                       {battingOrder}
                     </td>
                   )}
@@ -1965,7 +1986,7 @@ function ScoreOutputView({
                       const dp = doublePlays.get(getScoreLogKey({ teamKey, inning, battingOrder, inningPlateIndex: column * 9 }));
                       const changed = found && changes.has(getScoreLogKey(found.entry));
                       return (
-                        <td key={`${inning}-${column}`} className="output-cell" rowSpan={SLOT_PLAYER_COUNT}>
+                        <td key={`${inning}-${column}`} className="output-cell" rowSpan={slotPlayers.length}>
                           {found ? (
                             <button
                               type="button"
@@ -1998,7 +2019,8 @@ function ScoreOutputView({
                         </td>
                       );
                     })}
-                  {playerIndex === 0 && <td className="output-cell output-cell-supplement" rowSpan={SLOT_PLAYER_COUNT}>
+                  {statCells(player ? records.filter(e => e.battingOrder === battingOrder && sameBatter(player, e)) : [])}
+                  {playerIndex === 0 && <td className="output-cell output-cell-supplement" rowSpan={slotPlayers.length}>
                     <textarea aria-label={battingOrder + "番の補足"} key={teamKey}
                       value={notes[teamKey + "-" + battingOrder] ?? ""}
                       onChange={event => onNote(teamKey + "-" + battingOrder, event.currentTarget.value)} />
@@ -2007,10 +2029,17 @@ function ScoreOutputView({
               ));
             })}
           </tbody>
+          <tfoot><tr><th colSpan={7}>得点</th>
+            {columns.map(({ inning, column }) => {
+              const group = records.filter(e => e.inning === inning);
+              return <td key={inning + "-" + column}>{column === 0 && group.length ? battingTotals(group).runs : ""}</td>;
+            })}
+            {statCells(records, true)}
+            <th>合計</th>
+          </tr></tfoot>
         </table>
       </div>
-      <GameTables state={state} teamKey={teamKey} inningCount={inningCount} />
-    </section>
+
   );
 }
 
