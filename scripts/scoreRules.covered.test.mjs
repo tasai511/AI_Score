@@ -1110,6 +1110,36 @@ function countPathCommand(path, command) {
   assert.deepEqual(rules.selectBenchBatter(pinch, original[0].rowId).ownOrder, original);
 }
 
+// An opponent pinch hitter replaces the current player, not their number.
+for (const slot of [0, 2]) {
+  const s = clone(data.initialState);
+  s.ownTeam.battingSide = "bottom";
+  s.game.battingOrder = s.game.opponentBattingOrder = slot + 1;
+  s.opponentOrder[0].jerseyNumber = "1";
+  s.opponentOrder[2].jerseyNumber = "3";
+  s.opponentOrder[9].jerseyNumber = "11";
+  const starter = s.opponentOrder[slot];
+  for (const i of [9,10]) {
+    const sub = rules.selectBenchBatter(s, s.opponentOrder[i].rowId, "17");
+    const jersey = i === 9 ? "11" : "17";
+    assert.equal(sub.opponentOrder[slot].jerseyNumber, jersey);
+    assert.equal(sub.game.currentOpponentBatterJerseyNumber, jersey);
+    assert.equal(sub.opponentOrder[i].rowId, starter.rowId);
+    assert.equal(sub.opponentOrder[i].jerseyNumber, starter.jerseyNumber);
+    assert.equal(sub.opponentOrder[slot].positionNumber, starter.positionNumber);
+    if (slot) assert.deepEqual(sub.opponentOrder[0].jerseyNumber, "1");
+    assert.deepEqual(sub.ownOrder,s.ownOrder);
+    const entry = rules.buildScoreLogEntry(sub);
+    assert.equal(entry.pinchHitFor.jerseyNumber, starter.jerseyNumber);
+    const history = rules.getBatterHistory([entry],"opponent",slot+1);
+    assert.deepEqual(history.players.map(row => row.jerseyNumber),[starter.jerseyNumber,jersey]);
+    assert.deepEqual(history.players[1].positions,["H"]);
+    const restored = rules.selectBenchBatter(sub, starter.rowId);
+    assert.equal(restored.plate.pinchHit,undefined);
+    assert.equal(restored.opponentOrder[slot].jerseyNumber,starter.jerseyNumber);
+  }
+}
+
 // Bench substitutions and historical changes are separate signals.
 {
   const state = clone(data.initialState);

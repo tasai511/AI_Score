@@ -309,7 +309,8 @@ export function App() {
     if (lesson) {
       setOrderLesson("roster");
       freshState.opponentOrder = structuredClone(initialState.opponentOrder);
-      for (let i = 0; i < 3; i++) freshState.opponentOrder[i].jerseyNumber = String(i + 1);
+      freshState.opponentOrder[0].jerseyNumber = "1";
+      freshState.opponentOrder[9].jerseyNumber = "11";
       freshState.game.currentOpponentBatterJerseyNumber = "1";
       freshState.game.currentOpponentPitcherJerseyNumber = "1";
     }
@@ -584,7 +585,7 @@ export function App() {
 
   useEffect(() => {
     if (!currentGameId || activeTab !== "score" || correctionActive) return;
-    if (practicing) return;
+    if (practicing && (battingTeamKey !== "opponent" || state.scoreLog.length !== 5)) return;
     if (normalizeNumber(currentBatter?.jerseyNumber)) return;
 
     const key = getCurrentBatterPromptKey(state);
@@ -926,16 +927,19 @@ export function App() {
     setForceRegistration(false);
   }
 
-  function setOpponentBatter(jerseyNumber: string) {
-    const battingIndex = getCurrentBattingIndex(state);
+  function registerBatter(jerseyNumber: string) {
     const normalized = normalizeNumber(jerseyNumber);
-    updateTeamOrder("opponent", rows => rows.map((player, index) =>
-      index === battingIndex ? { ...player, jerseyNumber: normalized } : player));
+    const target = currentBatter?.rowId;
+    if (normalized && target) {
+      updateTeamOrder(battingTeamKey, rows => rows.map(player =>
+        player.rowId === target && !normalizeNumber(player.jerseyNumber)
+          ? { ...player, jerseyNumber: normalized } : player));
+    }
     closeDialog();
   }
 
-  function substituteOwnBatter(rowId: string) {
-    setState(current => selectBenchBatter(current, rowId));
+  function substituteBatter(rowId: string, jerseyNumber?: string) {
+    setState(current => selectBenchBatter(current, rowId, jerseyNumber));
     closeDialog();
   }
 
@@ -1249,12 +1253,12 @@ export function App() {
           <PlayerDialog
             state={state}
             mode={dialogMode}
-            practiceJersey={lesson === "pickPinch" ? "11" : undefined}
+            practiceJersey={lesson === "registerThird" ? "3" : undefined}
             forceRegistration={forceRegistration}
             ownBatting={ownBatting}
             closeDialog={closeDialog}
-            setOpponentBatter={setOpponentBatter}
-            substituteOwnBatter={substituteOwnBatter}
+            registerBatter={registerBatter}
+            substituteBatter={substituteBatter}
             setOwnPitcher={setOwnPitcher}
             setOpponentPitcher={setOpponentPitcher}
           />
@@ -1262,7 +1266,7 @@ export function App() {
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
       {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryNoCatch={retryNoCatch} onExit={leaveGame}
-        nextReady={lesson !== "opponent" || state.opponentOrder[3].jerseyNumber === "7"}
+        nextReady={lesson !== "opponent" || state.opponentOrder[1].jerseyNumber === "7"}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("swap")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
@@ -1928,7 +1932,7 @@ function VersionInfo() {
       <button type="button" aria-label="バージョンと縦向き固定の確認" onClick={() => {
         dialog.current?.showModal();
         void check();
-      }} className="app-version">v136</button>
+      }} className="app-version">v137</button>
       <dialog ref={dialog} className="rotation-check" aria-label="縦向き固定の確認">
         <strong>縦向き固定の確認</strong>
         <p>{standalone ? "ホーム画面から起動" : "ブラウザから起動"}</p>
@@ -6077,8 +6081,8 @@ function PlayerDialog({
   forceRegistration,
   ownBatting,
   closeDialog,
-  setOpponentBatter,
-  substituteOwnBatter,
+  registerBatter,
+  substituteBatter,
   setOwnPitcher,
   setOpponentPitcher
 }: {
@@ -6088,14 +6092,16 @@ function PlayerDialog({
   forceRegistration: boolean;
   ownBatting: boolean;
   closeDialog: () => void;
-  setOpponentBatter: (jerseyNumber: string) => void;
-  substituteOwnBatter: (rowId: string) => void;
+  registerBatter: (jerseyNumber: string) => void;
+  substituteBatter: (rowId: string, jerseyNumber?: string) => void;
   setOwnPitcher: (player: Player) => void;
   setOpponentPitcher: (jerseyNumber: string) => void;
 }) {
   const [jerseyNumber, setJerseyNumber] = useState("");
-  const jerseyReady = !practiceJersey || jerseyNumber === practiceJersey;
-  const ownBench = state.ownOrder.slice(9);
+  const bench = (ownBatting ? state.ownOrder : state.opponentOrder).slice(9);
+  const [pendingBench, setPendingBench] = useState<Player | null>(null);
+  const [registerCurrent, setRegisterCurrent] = useState(false);
+  const jerseyReady = practiceJersey ? jerseyNumber === practiceJersey : !pendingBench || !!jerseyNumber;
   // Match setOpponentPitcher, which selects the first row for a jersey.
   const opponentPlayers = new Map<string, Player>();
   for (const player of state.opponentOrder) {
@@ -6103,8 +6109,8 @@ function PlayerDialog({
     if (jersey && !opponentPlayers.has(jersey)) opponentPlayers.set(jersey, player);
   }
 
-  const showOpponentBatterForm = mode === "batter" && (!ownBatting || forceRegistration);
-  const showOwnBench = mode === "batter" && ownBatting && !forceRegistration;
+  const showRegistration = mode === "batter" && (forceRegistration || registerCurrent || !!pendingBench);
+  const showBench = mode === "batter" && !showRegistration;
   const showOwnPitchers = mode === "pitcher" && !ownBatting;
   const showOpponentPitchers = mode === "pitcher" && ownBatting;
 
@@ -6113,30 +6119,37 @@ function PlayerDialog({
       <div className="batter-dialog-backdrop" onClick={closeDialog} />
       <section className="batter-dialog-panel" aria-label="選手変更">
         <header>
-          <strong>{mode === "pitcher" ? "ピッチャー交代" : forceRegistration ? "背番号登録" : "バッター変更"}</strong>
+          <strong>{mode === "pitcher" ? "ピッチャー交代" : pendingBench ? "代打の背番号登録" : showRegistration ? "背番号登録" : "バッター変更"}</strong>
           <button type="button" onClick={closeDialog} aria-label="close dialog">
             {"\u00d7"}
           </button>
         </header>
 
-        {showOwnBench && (
+        {showBench && (
           <div className="bench-player-list">
-            {ownBench.map((player) => (
-              <button className="bench-player-button" data-player={player.rowId} type="button" key={player.rowId} onClick={() => substituteOwnBatter(player.rowId)}>
-                <span>{formatJerseyNumber(player.jerseyNumber)}</span>
-                <strong>{player.name}</strong>
-                <small>控え</small>
+            {!normalizeNumber(getCurrentBatter(state)?.jerseyNumber) &&
+              <button type="button" className="bench-player-button register-current" onClick={() => setRegisterCurrent(true)}>
+                今のバッターの背番号を登録
+              </button>}
+            {bench.map((player, index) => (
+              <button className="bench-player-button" data-player={player.rowId} type="button" key={player.rowId}
+                onClick={() => normalizeNumber(player.jerseyNumber) ? substituteBatter(player.rowId) : setPendingBench(player)}>
+                <span>{formatJerseyNumber(player.jerseyNumber) || "―"}</span>
+                <strong>{player.name || (player.jerseyNumber ? "控え選手" : "未登録")}</strong>
+                <small>控え {index + 1}</small>
               </button>
             ))}
           </div>
         )}
 
-        {showOpponentBatterForm && (
+        {showRegistration && (
           <form
             className="opponent-batter-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (jerseyReady) setOpponentBatter(jerseyNumber);
+              if (!jerseyReady) return;
+              if (pendingBench) substituteBatter(pendingBench.rowId, jerseyNumber);
+              else registerBatter(jerseyNumber);
             }}
           >
             <label>

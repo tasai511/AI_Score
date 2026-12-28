@@ -3704,3 +3704,4 @@ button.app-version { background: transparent; padding-top: 12px; min-width: 60px
   background: #153f3c;
   color: white;
 }
+.bench-player-button.register-current { display: block; text-align: center; font-weight: 700; }

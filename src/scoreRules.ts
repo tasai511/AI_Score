@@ -574,7 +574,7 @@ export function updateLineup(state: AppState, team: TeamKey, rows: Player[], rec
   if (pitcher || before.some(p => p.positionNumber === "1")) {
     next.game[own ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"] = pitcher?.jerseyNumber ?? "";
   }
-  if (own && state.plate.pinchHit && state.plate.pinchHit.incomingId !== batter?.rowId) {
+  if (team === getBattingTeamKey(state) && state.plate.pinchHit && state.plate.pinchHit.incomingId !== batter?.rowId) {
     next.plate = { ...state.plate, pinchHit: undefined };
   }
   // Retain changes even when neither player gets another plate appearance.
@@ -591,12 +591,19 @@ export function updateLineup(state: AppState, team: TeamKey, rows: Player[], rec
 
 // Re-selecting the original batter before confirmation cancels the change.
 // Keep the initial player through repeated selections, including in the first inning.
-export function selectBenchBatter(state: AppState, incomingId: string): AppState {
+export function selectBenchBatter(state: AppState, incomingId: string, jerseyNumber?: string): AppState {
+  const team = getBattingTeamKey(state);
+  const rows = team === "own" ? state.ownOrder : state.opponentOrder;
   const slot = getCurrentBattingIndex(state);
-  const bench = state.ownOrder.findIndex(player => player.rowId === incomingId);
-  if (!isOwnBattingNow(state) || bench < 9 || !state.ownOrder[slot]) return state;
-  const original = state.plate.pinchHit?.original ?? state.ownOrder[slot];
-  const next = updateLineup(state, "own", exchangePlayers(state.ownOrder, slot, bench), false);
+  const bench = rows.findIndex(player => player.rowId === incomingId);
+  if (bench < 9 || !rows[slot]) return state;
+  const original = state.plate.pinchHit?.original ?? rows[slot];
+  const incoming = rows[bench];
+  // Register the chosen bench row and swap it into the lineup atomically.
+  const registered = !normalizeNumber(incoming.jerseyNumber) && normalizeNumber(jerseyNumber)
+    ? rows.map((p, i) => i === bench ? { ...p, jerseyNumber: normalizeNumber(jerseyNumber) } : p)
+    : rows;
+  const next = updateLineup(state, team, exchangePlayers(registered, slot, bench), false);
   const pinchHit = original.rowId === incomingId ? undefined : { original, incomingId };
   return { ...next, plate: { ...next.plate, pinchHit } };
 }
@@ -670,7 +677,7 @@ export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendin
     hitType: getScoreHitType(marks, state.game.hitType),
     showInningEndSlash: endsInning,
     ...batterRecord(batter),
-    ...(state.plate.pinchHit && state.plate.pinchHit.incomingId === batter?.rowId && isOwnBattingNow(state)
+    ...(state.plate.pinchHit && state.plate.pinchHit.incomingId === batter?.rowId
       ? { positionNumber: "", pinchHitFor: batterRecord(state.plate.pinchHit.original) } : {})
   };
 }

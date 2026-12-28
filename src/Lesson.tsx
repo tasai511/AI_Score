@@ -15,7 +15,7 @@ const steps = {
   roster: [".own-order .order-header", "ドリームの選手は登録済みです", "名前や背番号を入れ直す必要はありません。そのまま始めても、いつでも打順は変更できます。"],
   swap: [`.own-order [data-order-row="${initialState.ownOrder[1].rowId}"] .order-drag-handle`, "2番の選手を1番にしよう", "6つの点か打順の数字を押さえて、上下に動かしてみましょう。最後に1番の行で指を離すと、次に進みます。"],
   reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
-  opponent: [".opponent-order [data-order-row=opponent-4] .order-jersey", "相手の4番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。1〜3番は登録済みです。4番の背番号に「7」と入れて「次へ」をタップしましょう。"],
+  opponent: [".opponent-order [data-order-row=opponent-2] .order-jersey", "相手の2番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。1番は登録済みです。2番の背番号に「7」と入れて「次へ」をタップしましょう。"],
   order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は打席が来たときに入力できます。背番号がわかったときに設定すればいいです。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
   strike: [".pitch-buttons .strike", "最初の1球", "1番バッターへの初球はストライク。下の「ストライク」をタップ。"],
   saveStrike: [confirm, "1球ずつ確定", "初球で1ストライクです。「確定」をタップしましょう。間違えたときは「キャンセル」で戻せます。"],
@@ -55,8 +55,9 @@ const steps = {
   over: [".over-center", "相手の2番がセンターオーバー", "打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
   double: [".runner-button.runner-first", "二塁まで走りました", "バッターは一塁を回って二塁まで走りました。一塁のランナーを二塁ベースまで動かして離しましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
+  registerThird: [".opponent-batter-form", "相手の3番が打席に入りました", "背番号がわからなかった選手は、打席が来たときに登録できます。背番号に「3」と入れて「登録」をタップしましょう。"],
   pinch: [".batter-select", "相手の3番に代打です", "背番号3の選手に代わって、背番号11の選手が打席に入ります。画面上の「3番」をタップしましょう。"],
-  pickPinch: [".opponent-batter-form", "代打の背番号を登録しよう", "背番号に「11」と入れて「登録」をタップしましょう。ドリームの代打は、控えの選手から選べます。"],
+  pickPinch: ['.bench-player-button[data-player="opponent-10"]', "控えから代打を選ぼう", "背番号「11」をタップしましょう。背番号が登録されていない選手は、選んでから入力できます。"],
   left: [".pos-left", "代打の選手がレフトフライ", "背番号11の選手が打ったフライをレフトが捕りました。帽子の「7」をタップ。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので「キャッチ」をタップします。これでバッターはアウトです。"],
   saveFly: [confirm, "レフトフライで2アウト", "代打の選手はアウト。ランナーは二塁に残りました。「確定」をタップしましょう。"],
@@ -112,7 +113,8 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (!pending) return "over";
       return runners.second ? "saveDouble" : "double";
     case 5:
-      if (state.opponentOrder[2].jerseyNumber !== "11") return dialog === "batter" ? "pickPinch" : "pinch";
+      if (!state.opponentOrder[2].jerseyNumber) return "registerThird";
+      if (state.opponentOrder[2].rowId !== "opponent-10") return dialog === "batter" ? "pickPinch" : "pinch";
       return out ? "saveFly" : pending ? "flyOut" : "left";
     default: return "output";
   }
@@ -131,7 +133,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     ? [confirm, steps.center[1], "打球が一度地面に落ちたので「ノーキャッチ」です。今回は一塁でセーフ！このまま「確定」をタップすると、バッターが一塁に進んだことが記録されます。"]
     : steps[step];
   const order = Object.keys(steps);
-  const editing = step === "opponent" || step === "pickPinch";
+  const editing = step === "opponent" || step === "registerThird";
   const origin = useRef<HTMLDivElement>(null);
   const path = useRef<SVGSVGElement>(null);
   const ring = useRef<HTMLDivElement>(null);
@@ -317,7 +319,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
-      {editing && <span className="lesson-prompt">{step === "pickPinch" ? "背番号に「11」を入れて登録" : "背番号に「7」を入力"}</span>}
+      {editing && <span className="lesson-prompt">{step === "registerThird" ? "背番号に「3」を入れて登録" : "背番号に「7」を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>{introTab === "output" ? "練習を始める" : "次へ"}</button>}
     </aside>
