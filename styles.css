@@ -1308,11 +1308,11 @@ i.red {
   place-items: center;
   width: 32px;
   height: 32px;
-  padding: 0 0 8px;
+  padding: 0 0 6px;
   overflow: visible;
   background: transparent;
   color: #fffdf3;
-  font: 700 17px/1 Arial, sans-serif;
+  font: 700 15px/1 Arial, sans-serif;
   transform: translate(-50%, -50%);
   transition: opacity 160ms ease, transform 180ms ease;
   touch-action: manipulation;
@@ -1324,7 +1324,7 @@ i.red {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -3px -5px;
+  inset: 0 -2px;
   pointer-events: none;
   background: var(--fielder-art) center / contain no-repeat;
 }
@@ -1613,8 +1613,8 @@ i.red {
   position: absolute;
   z-index: 5;
   display: grid;
-  width: 46px;
-  height: 55px;
+  width: 38px;
+  height: 44px;
   place-items: center;
   border: 0;
   border-radius: 13px;
@@ -1661,8 +1661,8 @@ i.red {
 .runner-slot {
   position: absolute;
   z-index: 0;
-  width: 46px;
-  height: 55px;
+  width: 38px;
+  height: 44px;
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, -50%);
@@ -1719,8 +1719,8 @@ i.red {
 .field-decision-runner {
   position: absolute;
   z-index: 7;
-  width: 46px;
-  height: 55px;
+  width: 38px;
+  height: 44px;
   object-fit: contain;
   pointer-events: none;
   transform: translate(-50%, -50%);
@@ -1737,8 +1737,8 @@ i.red {
 .runner-auto-advance {
   position: absolute;
   z-index: 14;
-  width: 46px;
-  height: 55px;
+  width: 38px;
+  height: 44px;
   object-fit: contain;
   pointer-events: none;
   transform: translate(-50%, -50%);
@@ -1830,8 +1830,8 @@ i.red {
 .runner-drag-preview {
   position: fixed;
   z-index: 2000;
-  width: 46px;
-  height: 55px;
+  width: 38px;
+  height: 44px;
   object-fit: contain;
   pointer-events: none;
   transform: translate(-50%, -50%) scale(1.08);
@@ -2897,9 +2897,9 @@ i.red {
   top: -4px;
 }
 .score-shell .runner-icon {
-  width: 50px;
-  height: 56px;
-  left: -2px;
+  width: 40px;
+  height: 44px;
+  left: -1px;
 }
 
 /* Keep the score legible against both the mint field and the dirt. */

@@ -416,15 +416,14 @@ for (const outResult of ["K", "\u30a2\u30a6\u30c8", "1", "F9", "4-3"]) {
   for (const marks of [currentMarks, runnerMarks]) {
     assert.equal(visibleAdvanceMarks(marks).length, 1);
     assert(visibleAdvanceMarks(marks)[0].nonHit);
-    assert(marks.some(m => m.kind === "result" && m.text === "K"));
+    assert(marks.some(m => m.kind === "result" && m.text === "振逃"));
     assert(!marks.some(m => m.kind === "out" || m.text === "K 2-3"));
   }
   const thrown = rules.buildCurrentScoreCellMarks(next, [{source:"batter", destination:"first", resultLabel:"2-3"}]);
   assert(thrown.some(m => m.text === "K 2-3"));
   assert.equal(visibleAdvanceMarks(thrown).length, 0);
-  assert.equal(currentMarks.some((mark) => mark.text === "\u632f\u308a\u9003\u3052" || mark.text === "K\u9003"), false);
-  assert.equal(hasJapaneseScoreText(currentMarks), false);
-  assert.equal(hasJapaneseScoreText(runnerMarks), false);
+  assert(!currentMarks.some(m => m.text === "K"));
+  assert(!runnerMarks.some(m => m.text === "K"));
 }
 
 {
@@ -1326,6 +1325,11 @@ function countPathCommand(path, command) {
   const dropped = rules.moveRunnerToDestination(pitches, "batter", "first", "dropped-third-strike");
   assert.equal(dropped.plate.pitches.length, 3);
   assert.equal(dropped.game.outs, 0);
+  assert.equal(dropped.plate.pitchOwners.length, 3);
+  const logged = confirmLoggedPlate(dropped);
+  assert.equal(rules.battingTotals(logged.scoreLog).strikeouts, 1);
+  assert.equal(rules.pitchingTotals(logged,"own").sum.strikeouts, 1);
+  assert.equal(rules.battingTotals(logged.scoreLog).hits, 0);
   const stolen = rules.advanceRunner(confirmLoggedPlate(dropped), "first", "steal");
   const marks = stolen.scoreLog[0].marks;
   assert.equal(marks.filter(m => m.kind === "pitch").length, 3);
@@ -1336,6 +1340,11 @@ function countPathCommand(path, command) {
   first.game.outs = 1;
   assert.equal(rules.canUseDroppedThirdStrike(applyPitches(first, ["strike","strike","strike"])), false);
   first.game.outs = 2;
+  const rescued = rules.moveRunnerToDestination(applyPitches(first, ["strike","strike","strike"]), "batter","first","dropped-third-strike");
+  assert.equal(rescued.game.outs,2);
+  assert.equal(rescued.game.runners.second.id,first.game.runners.first.id);
+  assert(!rescued.scoreLog[0].marks.some(m=>m.text==="振逃"));
+  assert(!rules.shouldShowScorebookInningEndSlash(rescued));
   assert.equal(rules.canUseDroppedThirdStrike(applyPitches(first, ["strike","strike","strike"])), true);
 }
 

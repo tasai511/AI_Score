@@ -182,7 +182,7 @@ function isRedundantErrorAdvanceNote(reason: AdvanceReason, label: string, resul
 }
 
 function isDroppedThirdStrikeResult(result: string) {
-  return result === advanceReasonLabels["dropped-third-strike"] || result === "K逃" || result === "K 2-3";
+  return result === "振逃" || result === advanceReasonLabels["dropped-third-strike"] || result === "K逃" || result === "K 2-3";
 }
 
 function isBatterTextOutResult(result: string) {
@@ -214,7 +214,7 @@ function normalizeBatterOutResult(result: string) {
 }
 
 function hasDroppedThirdStrikeAdvance(scoreAdvances: RunnerState["scoreAdvances"] = []) {
-  return scoreAdvances.some((advance) => advance.reason === "dropped-third-strike");
+  return scoreAdvances.some((advance) => advance.reason === "dropped-third-strike" && advance.destination === "first" && !advance.laterPlay);
 }
 
 function hasJapaneseScoreText(text: string) {
@@ -331,7 +331,7 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
     });
   } else if (currentBatterDroppedThirdStrike) {
     const throwOut = pendingBatterOutEntry?.fieldOut.resultLabel === "2-3" || result === "K 2-3";
-    marks.push({ kind: throwOut ? "fielderOut" : "result", text: throwOut ? "K 2-3" : "K", area: "first" });
+    marks.push({ kind: throwOut ? "fielderOut" : "result", text: throwOut ? "K 2-3" : "振逃", area: "first" });
   } else if (isBatterTextOutResult(result)) {
     if (resultLabel) {
       marks.push({
@@ -443,7 +443,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
       area: "first"
     });
   } else if (runnerDroppedThirdStrike) {
-    marks.push({ kind: "result", text: "K", area: "first" });
+    marks.push({ kind: "result", text: "振逃", area: "first" });
   } else if (isBatterTextOutResult(result)) {
     if (resultLabel) {
       marks.push({
@@ -1955,7 +1955,7 @@ export function addDelivery(state: AppState) {
 function legacyDeliveries(entry: ScoreLogEntry) {
   const pitches = entry.marks.filter(m => m.kind === "pitch");
   const contact = entry.marks.some(m => m.kind === "hitLocation" || ((m.area === "first" || m.area === "result") &&
-    (m.kind === "result" || m.kind === "fielderOut") && !/^(B|K|K 2-3)$/.test(m.text)));
+    (m.kind === "result" || m.kind === "fielderOut") && !/^(B|K|振逃|K 2-3)$/.test(m.text)));
   const foulCatch = entry.marks.some(m => m.flyOut && m.text.startsWith("F")) && pitches[pitches.length - 1]?.text === "△";
   return Array<string>(pitches.length + Number((contact || !!entry.hitType) && !foulCatch)).fill("");
 }
@@ -2082,7 +2082,7 @@ export function battingTotals(entries: ScoreLogEntry[], credits = runsBattedIn(e
     if (entry.marks.some(m => m.kind === "hitLocation" || (m.kind === "advance" && m.area === "first" && m.nonHit === false)) || entry.hitType === "home-run") totals.hits++;
     if (has("B")) totals.walks++;
     if (has("HP")) totals.hbp++;
-    if (has("K") || has("K 2-3")) totals.strikeouts++;
+    if (has("K") || has("振逃") || has("K 2-3")) totals.strikeouts++;
   }
   return totals;
 }
@@ -2128,7 +2128,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
   const code = result?.text ?? "";
   let play = "";
   if (code === "K 2-3") play = "振り逃げを試みましたが、キャッチャーが一塁に送球し、アウトになりました。";
-  else if (code === "K") play = first ? "振り逃げで一塁に出ました。" : "三振しました。";
+  else if (code === "振逃" || code === "K") play = first ? "振り逃げで一塁に出ました。" : "三振しました。";
   else if (reasons[code]) play = reasons[code] + "で一塁に出ました。";
   else if (isErrorResult(code)) play = error(code) + "で一塁に出ました。";
   else if (isFielderChoiceResult(code)) play = "守備側がほかのランナーをアウトにしようとしたため、バッターは一塁に出ました。";
@@ -2170,6 +2170,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     }
     if (forced === "IF") return order + "番が打撃妨害で出塁し、押し出しで";
     if (!batter || batter === entry) return fallback;
+    if (code === "振逃") return order + "番が振り逃げで出塁し、";
     if (isErrorResult(code)) return order + "番の打球を処理する際にエラーがあり、その間に";
     if (!credited) return fallback;
     const type = getScoreHitType(batter.marks, batter.hitType);
@@ -2209,6 +2210,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
         const batter = records.find(e => e.battingOrder === order && getScoreLogKey(e) === key);
         const ground = batter?.marks.find(m => m.kind === "fielderOut" && m.area === "first" && !m.flyOut);
         if (ground) cause = groundCause(order, ground.text) || cause;
+        if (batter?.marks.some(m => m.kind === "result" && m.text === "振逃")) cause = order + "番の振り逃げで";
       }
       moves.push(cause + bases[area] + "に進みました。");
     }

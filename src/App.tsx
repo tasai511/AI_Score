@@ -126,9 +126,9 @@ const FIELD_IMAGE_POINTS = {
   "position-7-over": { x: 258.64, y: 169.81 },
   "position-8-over": { x: 627, y: 87.08 },
   "position-9-over": { x: 995.36, y: 169.81 },
-  "runner-slot-first": { x: 1004, y: 708 },
-  "runner-slot-second": { x: 676, y: 314 },
-  "runner-slot-third": { x: 250, y: 708 },
+  "runner-slot-first": { x: 1030, y: 688 },
+  "runner-slot-second": { x: 753, y: 273 },
+  "runner-slot-third": { x: 224, y: 688 },
   "batter-box-left": { x: 682.85, y: 920 },
   "batter-box-right": { x: 571.47, y: 920 }
 } as const;
@@ -1136,6 +1136,7 @@ export function App() {
               fieldSelection={fieldSelection}
               resetToken={fieldResetToken}
               needsPlateConfirm={needsPlateConfirm}
+              canRunOnThirdStrike={needsPlateConfirm && state.plate.result === "K" && canUseDroppedThirdStrike(scoreDisplayState)}
               pitchAdvanceRequest={pitchAdvanceRequest}
               pendingPitchContext={pendingPitchContext}
               onLiveScorePreview={() => setLiveScorePreviewActive(true)}
@@ -2551,6 +2552,7 @@ function FieldStage({
   fieldSelection,
   resetToken,
   needsPlateConfirm,
+  canRunOnThirdStrike,
   pitchAdvanceRequest,
   pendingPitchContext,
   onLiveScorePreview,
@@ -2579,6 +2581,7 @@ function FieldStage({
   fieldSelection: string | null;
   resetToken: number;
   needsPlateConfirm: boolean;
+  canRunOnThirdStrike: boolean;
   pitchAdvanceRequest: PitchAdvanceRequest | null;
   pendingPitchContext: PendingPitchContext;
   onLiveScorePreview: () => void;
@@ -2731,7 +2734,7 @@ function FieldStage({
   const [positionMovePoints, setPositionMovePoints] = useState<Record<string, FieldPoint>>({});
   const [scoredRunners, setScoredRunners] = useState<ScoredRunnerVisual[]>([]);
   const currentBatterScored = scoredRunners.some((runner) => runner.source === "batter");
-  const showBatterRunner = !currentBatterIsOnBase && !currentBatterScored && !state.plate.result;
+  const showBatterRunner = !currentBatterIsOnBase && !currentBatterScored && (!state.plate.result || canRunOnThirdStrike);
   const [fieldArtBox, setFieldArtBox] = useState<FieldArtBox | null>(null);
   const isPendingAdvanceDisplayNode = (node: FieldPlayNode) => {
     if (node.kind !== "base" || !node.runnerSource || node.decision || node.decisionEnabled) return false;
@@ -2990,6 +2993,12 @@ function FieldStage({
       if (!drop) return;
       if (practiceDestination && (drop.kind !== "base" || drop.destination !== practiceDestination)) return;
 
+      if (currentDrag.source === "batter" && canRunOnThirdStrike) {
+        if (drop.kind === "base" && drop.destination === "first") {
+          onRunnerMove("batter", "first", "dropped-third-strike");
+        }
+        return;
+      }
       if (drop.kind === "box" && currentDrag.source === "batter") {
         onBatterBoxChange(drop.box);
         return;
@@ -3054,7 +3063,7 @@ function FieldStage({
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", cancelDrag);
     };
-  }, [fieldPlay.segments, runnerDrag, state.game.hitType, practiceDestination]);
+  }, [fieldPlay.segments, runnerDrag, state.game.hitType, practiceDestination, canRunOnThirdStrike]);
 
   useEffect(() => {
     if (!pitchAdvanceRequest) return;
@@ -5444,7 +5453,7 @@ function FieldStage({
     if (homeRunAnimating) return;
     if (homeRunPlayLocked) return;
     if (deadBallPending) return;
-    if (liveCountPending && source === "batter") return;
+    if (liveCountPending && source === "batter" && !canRunOnThirdStrike) return;
 
     event.preventDefault();
     event.stopPropagation();

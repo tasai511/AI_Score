@@ -199,6 +199,7 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
   }
   if (!mark.text) return undefined;
 
+  if (mark.text === "振逃") return make([{ text: mark.text, y: 0, fontSize: 147, textLength: 266 }], 144);
   // Fit the ink height and a fixed SVG advance width into the diagonal wedge.
   if (/^[1-9](?:E-[1-9]|-[1-9]A?E)$/.test(mark.text)) {
     const long = mark.text.length > 4;

@@ -11,6 +11,8 @@ for file, chars in [
     ("latin-400-normal", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZl-().×"),
     ("japanese-400-normal-22", "○"),
     ("japanese-400-normal-41", "△"),
+    ("japanese-400-normal-16", "振"),
+    ("japanese-400-normal-21", "逃"),
 ]:
     font = TTFont(package / f"files/yomogi-{file}.woff2")
     assert font["head"].unitsPerEm == 1000
