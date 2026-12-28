@@ -2856,6 +2856,7 @@ i.red {
   color: var(--paper-card);
   font-size: 1.05rem;
 }
+.score-shell .plate-confirm-button:disabled { opacity: .45; }
 .score-shell :is(.pitch-buttons,.plate-actions) button:enabled:active {
   box-shadow: inset 0 0 0 1.5px var(--paper-ink), inset 0 2px var(--paper-ink);
   filter: brightness(.93);
@@ -3602,7 +3603,6 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
   z-index: 3001 !important;
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 5px #ffcf4f;
 }
-.play-decision-bubble[data-lesson-call="retry"] .play-decision-actions button:first-child,
 .play-decision-bubble[data-lesson-call="action"] .danger-text {
   box-shadow: inset 0 0 0 3px #ffcf4f;
 }

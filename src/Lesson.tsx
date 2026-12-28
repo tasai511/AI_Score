@@ -128,10 +128,8 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
   // Keep the first hit on step 10 until the learner has reviewed the result.
-  const [selector,title,message,destination]: Instruction = introTab ? intro[introTab] : retryNoCatch
-    ? ['[data-call="hit"] .play-decision-actions button:first-child', steps[step][1], "今回は打球が一度地面に落ち、野手はミスなく拾いました。「ノーキャッチ」に戻してみましょう。"]
-    : reviewHit
-    ? [confirm, steps.center[1], "打球が一度地面に落ちたので「ノーキャッチ」です。「キャッチ」や「エラー」も試せます。「ノーキャッチ」で「確定」をタップすると、バッターが一塁に進んだことが記録されます。"]
+  const [selector,title,message,destination]: Instruction = introTab ? intro[introTab] : reviewHit
+    ? [confirm, steps.center[1], "打球が一度地面に落ちたので「ノーキャッチ」です。今回は一塁でセーフ！このまま「確定」をタップすると、バッターが一塁に進んだことが記録されます。"]
     : steps[step];
   const order = Object.keys(steps);
   const editing = step === "opponent";
@@ -165,7 +163,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       if (panel !== call) {
         clearCall();
         call = panel;
-        call?.setAttribute("data-lesson-call", retryNoCatch ? "retry" : call.contains(el) ? "action" : "read");
+        call?.setAttribute("data-lesson-call", call.contains(el) ? "action" : "read");
       }
       if (call) {
         // On a short phone the pinned batter cell can cover the call.
@@ -259,7 +257,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
           (reviewHit || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
-      if (node.closest(".lesson-coach, .play-popup") || (!introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "nextInning" && step !== "note" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup") || (!retryNoCatch && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "nextInning" && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };

@@ -1214,7 +1214,7 @@ export function App() {
                     </button>
                   )}
                   {needsPlateConfirm && (
-                    <button className="plate-confirm-button" type="button" onClick={() => handleConfirmPlate(lastCorrection)}>
+                    <button className="plate-confirm-button" type="button" disabled={retryNoCatch} onClick={() => handleConfirmPlate(lastCorrection)}>
                       {correctionActive ? (lastCorrection ? "修正を確定" : endsPendingPlate ? "次へ" : "プレーを記録") : "確定"}
                     </button>
                   )}
