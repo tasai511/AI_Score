@@ -3398,9 +3398,24 @@ i.red {
   .comparison .inning-stats th { font-size: 10px; }
 }
 
-.pitching .inning-stats tr > :first-child { min-width: 92px; width: 110px; z-index: 1; }
-.pitching .inning-stats tr > :is(td,th):not(:first-child) { min-width: 39px; padding-inline: 4px; }
-.pitching .inning-stats tr > :nth-child(3) { min-width: 53px; }
+/* Both stat sheets use the same fixed grid, including extra innings. */
+:is(.comparison, .pitching) .inning-stats {
+  table-layout: fixed;
+  width: 100%;
+}
+:is(.comparison, .pitching) .inning-stats tr > :first-child {
+  width: 128px;
+  z-index: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.comparison, .pitching) .inning-stats tr > :is(td,th):not(:first-child) {
+  width: 52px;
+  min-width: 52px;
+  padding-inline: 2px;
+  height: 27px;
+}
 .pitching .inning-stats tr > :nth-child(12) { border-left: 2px solid var(--scorebook-green); }
 
 .sheet-pencil { flex: none; color: var(--scorebook-green); pointer-events: none; }
@@ -3411,7 +3426,7 @@ i.red {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.score-team { display: block; width: clamp(102px, min(43vw, 100vw - 214px), 184px); }
+.score-team { display: block; width: 100%; }
 .game-tables:not(.pitching) .inning-stats tr > :first-child { max-width: none; z-index: 1; }
 .game-tables:not(.pitching) .inning-stats th { white-space: nowrap; }
 /* Reserve the team column even when extra innings extend the table. */
@@ -3424,7 +3439,6 @@ i.red {
   width: calc(100% - 9 * var(--score-column) - 1px);
   width: calc(100cqw - 9 * var(--score-column) - 1px);
 }
-.game-details + .game-tables .score-team { width: 100%; }
 .game-details + .game-tables .inning-stats :is(th,td):not(:first-child) {
   width: var(--score-column);
   min-width: var(--score-column);
