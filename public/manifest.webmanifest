@@ -1,26 +1,26 @@
 ﻿{
-  "name": "AIスコア",
-  "short_name": "AIスコア",
+  "name": "ドリームスコア",
+  "short_name": "ドリームスコア",
   "description": "少年野球向けのスコア入力アプリ",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#ffffff",
-  "theme_color": "#ef4d39",
+  "background_color": "#fff7e4",
+  "theme_color": "#153f3c",
   "icons": [
     {
-      "src": "assets/icon-192.png",
+      "src": "assets/dream-score-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "assets/icon-512.png",
+      "src": "assets/dream-score-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

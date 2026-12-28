@@ -1007,7 +1007,7 @@ export function App() {
       </nav>
       )}
 
-      <main className={`phone-shell${activeTab === "score" ? " score-shell" : ""}`} aria-label="AIスコア 試合入力画面">
+      <main className={`phone-shell${activeTab === "score" ? " score-shell" : ""}`} aria-label="ドリームスコア 試合入力画面">
         {activeTab === "order" && (
           <OrderView
             state={state}
