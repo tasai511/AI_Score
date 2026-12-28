@@ -1376,11 +1376,16 @@ function OrderView({
   );
 }
 
+const positionNames = ["", "投手", "捕手", "一塁手", "二塁手", "三塁手", "遊撃手", "左翼手", "中堅手", "右翼手"];
+function positionName(number: string) {
+  return /^[1-9]$/.test(number) ? positionNames[Number(number)] : "";
+}
+
 function OrderError({ duplicates }: { duplicates: Set<string> }) {
   const values = [...duplicates];
   return (
     <p className="order-error" role="alert" hidden={values.length === 0}>
-      {values.length > 0 ? `守備位置 ${values.join("・")} が重複しています` : ""}
+      {values.length > 0 ? `守備位置 ${values.map(n => n + positionName(n).slice(0, 1)).join("・")} が重複しています` : ""}
     </p>
   );
 }
@@ -1430,6 +1435,7 @@ function OrderList({
       </div>
       {rows.map((player, index) => {
         const positionNumber = normalizeNumber(player.positionNumber);
+        const position = positionName(positionNumber);
         const isDragging = dragging?.teamKey === teamKey && dragging.rowId === player.rowId;
         const isCurrentBatter = teamKey === currentBattingTeam && index === currentBattingIndex;
         return (
@@ -1462,13 +1468,17 @@ function OrderList({
               }}
             />
             <span className="order-readonly order-batting">{index + 1}</span>
-            <input
-              className={`order-input order-position${duplicates.has(positionNumber) ? " is-invalid" : ""}`}
-              value={player.positionNumber}
-              inputMode="numeric"
-              aria-label="守備位置番号"
-              onChange={(event) => updateOrderValue(teamKey, player.rowId, "positionNumber", event.target.value)}
-            />
+            <label className="order-position-field">
+              <input
+                className={`order-input order-position${duplicates.has(positionNumber) ? " is-invalid" : ""}`}
+                value={player.positionNumber}
+                inputMode="numeric"
+                aria-label="守備位置番号"
+                aria-description={position || undefined}
+                onChange={(event) => updateOrderValue(teamKey, player.rowId, "positionNumber", event.target.value)}
+              />
+              {position && <span aria-hidden="true">{position[0]}</span>}
+            </label>
             {teamKey === "own" ? (
               <span className={`order-readonly order-batter-box batter-box-text ${player.batterBox}`}>
                 {player.batterBox === "right" ? "右" : "左"}

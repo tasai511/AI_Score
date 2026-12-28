@@ -3145,6 +3145,14 @@ i.red {
   color: var(--paper-ink);
   font-weight: 600;
 }
+.order-position-field { position: relative; display: grid; min-width: 0; }
+.order-position-field:has(span) .order-position { padding-inline: 0 40%; }
+.order-position-field span {
+  position: absolute; inset: 0 7% 0 auto; width: 44%;
+  display: grid; place-items: center; pointer-events: none;
+  color: var(--paper-green); font-size: .82rem; font-weight: 700;
+}
+.order-position-field .is-invalid + span { color: #b31212; }
 .order-team .team-name-input::placeholder { color: #667973; }
 .order-team .batting-side-select:disabled {
   opacity: 1;
