@@ -19,7 +19,7 @@ import type {
 import { startCorrection, mergeCorrection } from "./correction";
 import { downloadSheets } from "./scorePdf";
 import { ScoreInk } from "./ScoreInk";
-import { Lesson, lessonStep, lessonDestination } from "./Lesson";
+import { Lesson, LessonFinish, lessonStep, lessonDestination } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState } from "./data";
 import { buildLaterAdvancePathD, getFlyOutArcPath, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
@@ -273,7 +273,7 @@ export function App() {
   const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
   const [hitReviewed, setHitReviewed] = useState(false);
   const [advanceTipDone, setAdvanceTipDone] = useState(false);
-  const [lessonNoteDone, setLessonNoteDone] = useState(false);
+  const [outputLesson, setOutputLesson] = useState<"note" | "explain" | "finish">("note");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionConflict, setCorrectionConflict] = useState("");
   const [correctionActive, setCorrectionActive] = useState(false);
@@ -361,7 +361,7 @@ export function App() {
     setState(initialState);
     setHitReviewed(false);
     setAdvanceTipDone(false);
-    setLessonNoteDone(false);
+    setOutputLesson("note");
     setNotes({});
     setPreAtBatSnapshots([]);
     preAtBatSnapshotRef.current = stripScoreLog(initialState);
@@ -972,7 +972,7 @@ export function App() {
 
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection,
-    lessonNoteDone, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson) : null;
+    outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson) : null;
   const reviewHit = lesson === "saveHit" && !hitReviewed;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
@@ -1216,7 +1216,7 @@ export function App() {
             setTeamKey={setOutputTeamKey}
             notes={notes}
             onNote={(key, value) => setNotes(current => ({ ...current, [key]: value }))}
-            onLessonEnd={practicing ? leaveGame : undefined}
+            onExplanationClose={practicing ? () => setOutputLesson("finish") : undefined}
             onRedoAtBat={handleStartCorrection}
             canRedo={index => Boolean(preAtBatSnapshots[index])}
           />
@@ -1237,16 +1237,15 @@ export function App() {
         )}
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
-      {lesson && <Lesson step={lesson} reviewHit={reviewHit} onExit={leaveGame}
+      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} reviewHit={reviewHit} onExit={leaveGame}
         nextReady={reviewHit ? Boolean(state.game.runners.first) && !plateActionsLocked
-          : lesson === "opponent" ? state.opponentOrder[0].jerseyNumber === "7"
-          : lesson !== "note" || Boolean(notes["own-1"]?.trim())}
+          : lesson !== "opponent" || state.opponentOrder[0].jerseyNumber === "7"}
         onNext={reviewHit ? () => setHitReviewed(true)
           : lesson === "roster" ? () => setOrderLesson("swap")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
-          : lesson === "note" ? () => setLessonNoteDone(true) : undefined}
+          : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={["throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
@@ -1974,7 +1973,7 @@ function PitchTable({ state, defense, inningCount, totals, slots }: {
 
 
 interface SheetProps {
-  onLessonEnd?: () => void;
+  onExplanationClose?: () => void;
   state: AppState;
   teamKey: TeamKey;
   notes: Record<string, string>;
@@ -2109,7 +2108,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
       const left = Math.max(10, Math.min(center - dialog.offsetWidth / 2, window.innerWidth - dialog.offsetWidth - 10));
       const above = cell.top > window.innerHeight - cell.bottom;
       const space = above ? cell.top : window.innerHeight - cell.bottom;
-      const floating = !lesson && space >= 230;
+      const floating = space >= 230;
       dialog.style.maxHeight = (floating ? space - 26 : window.innerHeight - 40) + "px";
       dialog.style.left = left + "px";
       dialog.style.top = (floating ? above ? cell.top - dialog.offsetHeight - 12 : cell.bottom + 12 :
@@ -2121,7 +2120,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
     place();
     window.addEventListener("resize", place);
     return () => { window.removeEventListener("resize", place); dialog.close(); };
-  }, [anchor, lesson]);
+  }, [anchor]);
   return <dialog ref={ref} className="play-popup" aria-label="打席の解説"
     onCancel={onClose} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="play-content">
@@ -2133,22 +2132,17 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
         {moves.length > 0 && <p>{moves.join("")}</p>}
         {finish && <p className="play-finish">{finish}</p>}
         {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
-        {lesson && <div className="lesson-finish">
-          <strong>練習完了！</strong>
-          <p>ボールの動き、選手の動きを見たまま直感でタップしてみましょう。よくわからない事が起きた時はスルーして後で修正、補足できます。</p>
-          <p>練習の記録は保存されません。次は「新規試合」から始められます。</p>
-        </div>}
         {!lesson && !onEdit && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
       <footer>
-        <button type="button" onClick={onClose}>{lesson ? "練習を終えて一覧へ" : "閉じる"}</button>
+        <button type="button" onClick={onClose}>閉じる</button>
         {onEdit && <button type="button" onClick={onEdit}><Pencil />修正</button>}
       </footer>
     </div>
   </dialog>;
 }
 
-function ScoreGrid({ state, teamKey, onLessonEnd, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
+function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
   const order = teamKey === "own" ? state.ownOrder : state.opponentOrder;
   const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
   const records = entries.map(({entry}) => entry);
@@ -2212,8 +2206,8 @@ function ScoreGrid({ state, teamKey, onLessonEnd, notes, onNote, onRedoAtBat, ca
       {selected && current && <PlayPopup anchor={selected.anchor} entry={current} records={records}
         half={(state.ownTeam.battingSide === "top") === (teamKey === "own") ? "表" : "裏"}
         rbi={credits.get(getScoreLogKey(current)) ?? 0}
-        lesson={Boolean(onLessonEnd)} onClose={onLessonEnd ?? (() => setSelected(null))}
-        onEdit={!onLessonEnd && canRedo(selected.index) ? () => { setSelected(null); onRedoAtBat(selected.index); } : undefined} />}
+        lesson={Boolean(onExplanationClose)} onClose={() => { setSelected(null); onExplanationClose?.(); }}
+        onEdit={!onExplanationClose && canRedo(selected.index) ? () => { setSelected(null); onRedoAtBat(selected.index); } : undefined} />}
       <div className="output-grid-scroll">
         <table className={columns[0]?.paperWidth === dpWidth ? "output-grid first-has-dp" : "output-grid"}>
           <thead>
@@ -2298,7 +2292,7 @@ function ScoreGrid({ state, teamKey, onLessonEnd, notes, onNote, onRedoAtBat, ca
                   {statCells(player ? records.filter(e => e.battingOrder === battingOrder && sameBatter(player, e)) : [])}
                   {playerIndex === 0 && <td className="output-cell output-cell-supplement" rowSpan={slotPlayers.length}>
                     <Pencil />
-                    <textarea aria-label={battingOrder + "番の補足"} key={teamKey}
+                    <textarea aria-label={battingOrder + "番の補足"} key={teamKey} readOnly={Boolean(onExplanationClose)}
                       value={notes[teamKey + "-" + battingOrder] ?? ""}
                       onChange={event => onNote(teamKey + "-" + battingOrder, event.currentTarget.value)} />
                   </td>}

@@ -43,14 +43,15 @@ const steps = {
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。まずはドリームの5打席を見てみましょう。"],
-  note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "よくわからないプレーは無理に記号で書かず、見たままを補足欄に書きましょう。1番の欄に好きな言葉を入力して「次へ」をタップ。"],
-  explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップ。ヒットから盗塁、ホームに帰るまでの解説が読めます。"]
+  note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "記号で表しにくいプレーは、ここに見たままを書き残せます。たとえば「センターが日差しでボールを見失った」などです。"],
+  explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップして、ヒットから盗塁、ホームに帰るまでの解説を読みましょう。読み終えたら「閉じる」をタップ。"],
+  finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。よくわからない事が起きた時はスルーして後で修正、補足できます。"]
 } satisfies Record<string, Instruction>;
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, noteDone: boolean, tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order"): keyof typeof steps {
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, outputStep: "note" | "explain" | "finish", tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order"): keyof typeof steps {
   if (tab === "order") return orderStep;
-  if (tab === "output") return noteDone ? "explain" : "note";
+  if (tab === "output") return outputStep;
   const count = state.plate.confirmedPlayCount ?? 0;
   const runners = state.game.runners;
   switch (state.scoreLog.length) {
@@ -97,7 +98,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
     ? [".score-cell", steps.center[1], "右上の「8」はセンター、赤い線はヒットで一塁まで進んだ記録です。確認したら「次へ」をタップしましょう。"]
     : steps[step];
   const order = Object.keys(steps);
-  const editing = step === "opponent" || step === "note";
+  const editing = step === "opponent";
   const origin = useRef<HTMLDivElement>(null);
   const path = useRef<SVGSVGElement>(null);
   const ring = useRef<HTMLDivElement>(null);
@@ -220,7 +221,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
     const guard = (e: Event) => {
       const node = e.target as Element;
-      if (node.closest(".lesson-coach, .play-popup") || (!reviewHit && step !== "reviewOrder" && step !== "advanceTip" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup") || (!reviewHit && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -281,9 +282,27 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
       <header><span>練習　{order.indexOf(displayStep)+1} / {order.length}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
-      {editing && <span className="lesson-prompt">{step === "opponent" ? "背番号に「7」を入力" : "補足を入力"}</span>}
+      {editing && <span className="lesson-prompt">背番号に「7」を入力</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>次へ</button>}
     </aside>
   </>;
+}
+
+
+export function LessonFinish({ onExit }: { onExit: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const total = Object.keys(steps).length;
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className="lesson-coach lesson-finish" aria-labelledby="lesson-complete" onCancel={onExit}>
+    <header><span>練習　{total} / {total}</span></header>
+    <strong id="lesson-complete">{steps.finish[1]}</strong>
+    <p>{steps.finish[2]}</p>
+    <p>練習の記録は保存されません。次は「新規試合」から始められます。</p>
+    <button type="button" className="lesson-next" onClick={onExit}>試合一覧へ</button>
+  </dialog>;
 }

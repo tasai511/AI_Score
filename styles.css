@@ -3664,7 +3664,12 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-next:disabled { opacity: .45; }
 .lesson-coach strong { font-size:17px; }
 .lesson-coach p { margin:4px 0 0; }
-.lesson-finish { margin-top: 8px; color: #1b604f; background: #e6f3dc; padding: 9px; border-radius: 9px; }
+body:has(.play-popup[open]) :is(.lesson-coach, .lesson-ring) { visibility: hidden; }
+.lesson-coach.lesson-finish { inset: 0; border: 0; padding: 20px; pointer-events: auto; }
+.lesson-finish::backdrop { background: #062621a6; }
+.lesson-finish header { margin-bottom: 10px; }
+.lesson-finish p { margin: 8px 0 14px; }
+.lesson-finish .lesson-next { width: 100%; min-height: 44px; }
 .save-warning { top: var(--app-top-offset); color:white; background:#a32520; }
 .lesson-path {
   position: fixed;
