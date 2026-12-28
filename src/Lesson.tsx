@@ -13,8 +13,8 @@ const steps = {
   order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は空欄のままで大丈夫です。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
   strike: [".pitch-buttons .strike", "最初の1球", "1番バッターへの初球はストライク。下の「ストライク」をタップ。"],
   saveStrike: [confirm, "1球ずつ確定", "S が 1 になりました。「確定」で記録します。間違えたときは「キャンセル」で戻せます。"],
-  foul: [".foul-zone-left", "三塁側へファウル", "2球目は三塁線の外に落ちました。グラウンド左側の「△」をタップ。"],
-  saveFoul: [confirm, "これで2ストライク", "ファウルは「△」で記録されます。今回は誰も捕らなかったので、そのまま「確定」。"],
+  foul: [".foul-zone-left", "三塁側へファウル", "2球目は三塁線の外に落ちました。グラウンド左側の「△」をタップすると、右上のマスに「△」が入ります。"],
+  saveFoul: [confirm, "これで2ストライク", "右上のマスにファウルの「△」が入りました。誰も捕らなかったので、そのまま「確定」をタップ。"],
   center: [".pos-center", "センター前ヒット", "3球目はセンター前に落ちました。打球を取ったセンターの帽子「8」をタップ。"],
   saveHit: [confirm, "ヒットを記録", "打球が一度地面に落ちたので「ノーキャッチ」のままです。「確定」をタップしましょう。"],
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球はボール。一塁ランナーが走りました。まず「ボール」をタップ。"],
@@ -100,6 +100,8 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const viewport = editing ? window.visualViewport : null;
+    const scoreView = step === "foul" || step === "saveFoul"
+      ? document.querySelector<HTMLElement>(".score-view") : null;
     let target: HTMLElement | null = null;
     let frame = 0;
     let last = "";
@@ -110,6 +112,8 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
         target = el;
         if (el && el !== document.activeElement && !el.closest(".main-tabs, .is-dragging")) el.scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
       }
+      // On short phones the field scrolls to the active control. Keep the pitch mark in view.
+      if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
       const rect = el?.getBoundingClientRect();
       const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
       const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top) : rect;
@@ -187,6 +191,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
     window.addEventListener("keydown",keys,true);
     for (const name of ["click","pointerdown","focusin"]) window.addEventListener(name,guard,true);
     return () => {
+      scoreView?.style.removeProperty("--lesson-score-offset");
       cancelAnimationFrame(settle);
       observer.disconnect();
       resize.disconnect();

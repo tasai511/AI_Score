@@ -1097,7 +1097,7 @@ export function App() {
                       </button>
                     </div>
                   </div>
-                  <ScoreCell state={state} pendingOuts={pendingFieldOuts} ghostEntry={correctionGhostEntry} />
+                  <ScoreCell foulGuide={lesson === "foul" ? "preview" : lesson === "saveFoul" ? "recorded" : undefined} state={state} pendingOuts={pendingFieldOuts} ghostEntry={correctionGhostEntry} />
                 </div>
                 <RunnerScoreStrip state={state} baseState={runnerScoreBaseState} pendingOuts={pendingFieldOuts} pendingErrors={pendingFieldErrors} />
               </div>
@@ -1681,6 +1681,7 @@ function ScoreMatrixMarksLayer({
 }
 
 function ScoreMatrixGraphic({
+  foulGuide,
   marks,
   hitType = "",
   className = "",
@@ -1692,6 +1693,7 @@ function ScoreMatrixGraphic({
   paperWidth = matrixWidth,
   paper = false
 }: {
+  foulGuide?: "preview" | "recorded";
   marks: ScoreCellMark[];
   hitType?: HitType;
   className?: string;
@@ -1711,6 +1713,7 @@ function ScoreMatrixGraphic({
   const ghostOutcomeMarks = mainHasOutcome ? [] : (ghostMarks ?? []).filter((mark) => mark.kind !== "pitch");
   const ghostLayerMarks = [...ghostPitchRemainder, ...ghostOutcomeMarks];
   const pitchTotal = mainPitchCount + ghostPitchRemainder.length;
+  const guide = foulGuide && getPitchSymbolCoordinate(1, 2);
 
   return (
     <div className={`score-matrix ${className}`.trim()} data-hit-type={recordedHit || undefined} title={hitName}>
@@ -1730,6 +1733,15 @@ function ScoreMatrixGraphic({
         <img src="assets/score_matrix.png" alt="" />
       )}
       <svg className="matrix-overlay" viewBox={`0 0 ${paperWidth} 1025`} preserveAspectRatio={paper ? "none" : undefined} aria-hidden="true">
+        {guide && (
+          <g data-foul-guide={foulGuide} transform={`translate(${guide.x} ${guide.y})`}>
+            <rect x="-125" y="-77" width="250" height="154" rx="52" fill="#fff1a9"
+              stroke="#ffb91c" strokeWidth="24" strokeDasharray={foulGuide === "preview" ? "36 20" : undefined} />
+            {foulGuide === "preview" && <g opacity=".48">
+              {renderScorePitchSymbol("△", 0, 0, getPitchSymbolLayout(2).symbolScale, "preview")}
+            </g>}
+          </g>
+        )}
         {ghostLayerMarks.length > 0 && (
           <g className="matrix-ghost">
             <ScoreMatrixMarksLayer
@@ -2297,10 +2309,12 @@ function ScoreGrid({ state, teamKey, onLessonEnd, notes, onNote, onRedoAtBat, ca
 }
 
 function ScoreCell({
+  foulGuide,
   state,
   pendingOuts = [],
   ghostEntry = null
 }: {
+  foulGuide?: "preview" | "recorded";
   state: AppState;
   pendingOuts?: PendingFieldOut[];
   ghostEntry?: ScoreLogEntry | null;
@@ -2314,6 +2328,7 @@ function ScoreCell({
         marks={marks}
         hitType={hitType}
         className="score-matrix-current"
+        foulGuide={foulGuide}
         showInningEndSlash={showInningEndSlash}
         ghostMarks={ghostEntry?.marks}
         ghostHitType={ghostEntry?.hitType ?? ""}

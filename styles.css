@@ -3589,6 +3589,11 @@ button { touch-action: manipulation; }
 main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-origin { position: absolute; top: 0; left: 0; pointer-events: none; }
 .lesson-origin ~ :is(.lesson-ring, .lesson-coach) { position: absolute; }
+.score-cell:has([data-foul-guide]) {
+  transform: translateY(var(--lesson-score-offset, 0px));
+  z-index: 3001;
+  pointer-events: none;
+}
 .lesson-ring {
   border: 3px solid #ffcf4f; border-radius: 13px;
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 200vmax #062621a6;
