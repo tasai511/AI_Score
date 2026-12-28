@@ -99,7 +99,7 @@ export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, o
 }) {
   // Keep the first hit on step 10 until the learner has reviewed the result.
   const [selector,title,message,destination]: Instruction = introTab ? intro[introTab] : reviewHit
-    ? [confirm, steps.center[1], "右上の「8」はセンター、赤い線はヒットで一塁まで進んだ記録です。確認したら「確定」をタップしましょう。"]
+    ? [confirm, steps.center[1], "右上の「8」はセンター、赤い線はヒットで一塁まで進んだ記録です。ノーバンでキャッチしていないので「ノーキャッチ」のまま「確定」をタップしましょう。"]
     : steps[step];
   const order = Object.keys(steps);
   const editing = step === "opponent";
