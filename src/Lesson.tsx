@@ -142,6 +142,9 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
   const ring = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
+    box.current?.querySelector("[aria-live]")?.scrollTo(0, 0);
+  }, [title, message]);
+  useLayoutEffect(() => {
     const viewport = window.visualViewport;
     const scoreView = document.querySelector<HTMLElement>(".score-view[data-guide]");
     let target: HTMLElement | null = null;
@@ -204,16 +207,23 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
           Object.assign(ring.current.style,{ left:r.left+dx-3+"px", top:r.top+dy-3+"px", width:r.width+6+"px", height:r.height+6+"px" });
           const height = visibleBottom - visibleTop;
           // In split view the other column leaves the active controls accessible.
-          const other = landscape.matches && el?.closest(".score-view")
+          const sheetTarget = step === "note" || step === "explain";
+          const splitEntry = landscape.matches && (editing || sheetTarget);
+          const rightColumn = sheetTarget && r.left < innerWidth - r.right;
+          const space = editing ? innerWidth / 2 : Math.max(r.left, innerWidth - r.right);
+          const other = splitEntry
+            ? new DOMRect(rightColumn ? r.right : 0, visibleTop, space, height)
+            : landscape.matches && el?.closest(".score-view")
             ? document.querySelector(el.closest(".field-stage") ? ".score-view .player-row" : ".score-view .field-stage")?.getBoundingClientRect()
             : null;
           const coach = box.current;
-          coach.style.width = other ? Math.min(350, other.width - 16) + "px" : "";
-          coach.style.left = other ? other.left + (other.width - coach.offsetWidth) / 2 + dx + "px" : "";
+          coach.style.width = splitEntry ? `min(350px, ${space}px - var(--side-inset) - 20px)`
+            : other ? Math.min(350, other.width - 16) + "px" : "";
+          coach.style.left = splitEntry ? (rightColumn ? r.right + 10 : space - coach.offsetWidth - 10) + dx + "px"
+            : other ? other.left + (other.width - coach.offsetWidth) / 2 + dx + "px" : "";
           coach.style.right = other ? "auto" : "";
           coach.style.maxHeight = Math.max(80, height - 24) + "px";
           box.current.toggleAttribute("data-compact", editing && height < 560);
-          box.current.toggleAttribute("data-small", editing && height < 400);
           let h = box.current.offsetHeight;
           if (path.current && base) {
             const x = base.left+base.width/2, y = base.top+base.height/2;
@@ -254,6 +264,14 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
           if (landscape.matches && Math.max(top - visibleTop, visibleBottom - bottom) < h + 32 && !editing) {
             coach.setAttribute("data-compact", "");
             h = coach.offsetHeight;
+          }
+          // Keep the full instruction scrollable without covering the control.
+          if (editing || landscape.matches) {
+            const room = (above ? top - visibleTop : visibleBottom - bottom) - 32;
+            if (room < h) {
+              coach.style.maxHeight = Math.max(90, room) + "px";
+              h = coach.offsetHeight;
+            }
           }
           let y = above ? top-h-20 : bottom+20;
           if (decision && !action && y < decision.bottom + 10 && y + h > decision.top - 10) {
@@ -442,7 +460,6 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{pdfError || message}</p></div>
-      {editing && <span className="lesson-prompt">{step === "registerSecond" ? "背番号「2」を入力して「登録」をタップ" : "3番の背番号に「3」を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onPointerDown={event => { if (editing) event.preventDefault(); }}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>{introTab === "output" ? "練習を始める" : "次へ"}</button>}

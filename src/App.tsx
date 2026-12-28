@@ -1973,7 +1973,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v150</small>
+      <small className="app-version">v151</small>
     </main>
   );
 }
@@ -6071,7 +6071,7 @@ function PlayerDialog({
   return (
     <section className="batter-dialog">
       <div className="batter-dialog-backdrop" onClick={closeDialog} />
-      <section className="batter-dialog-panel" aria-label="選手変更">
+      <section className="batter-dialog-panel" data-practice-jersey={practiceJersey} aria-label="選手変更">
         <header>
           <strong>{mode === "pitcher" ? "ピッチャー交代" : pendingBench ? "代打の背番号登録" : showRegistration ? "背番号登録" : "バッター変更"}</strong>
           <button type="button" onClick={closeDialog} aria-label="close dialog">
