@@ -3145,14 +3145,26 @@ i.red {
   color: var(--paper-ink);
   font-weight: 600;
 }
-.order-position-field { position: relative; display: grid; min-width: 0; }
-.order-position-field:has(span) .order-position { padding-inline: 0 40%; }
-.order-position-field span {
-  position: absolute; inset: 0 7% 0 auto; width: 44%;
-  display: grid; place-items: center; pointer-events: none;
-  color: var(--paper-green); font-size: .82rem; font-weight: 700;
+.order-instructions {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:6px 9px; color:var(--paper-green); font-size:13px; font-weight:800;
 }
-.order-position-field .is-invalid + span { color: #b31212; }
+.order-instructions span { font-size:11px; font-weight:500; }
+.order-instructions.bench-title { margin:8px 0 2px; border-top:2px solid var(--paper-green); background:#e5f1e9; }
+.order-view .order-position, .bench-swap, .position-options button {
+  cursor:pointer; padding:0; border-radius:7px; font-size:13px; font-weight:700;
+  background:#e5f1e9; color:var(--paper-green); border:1px solid #91b8a6; min-height:30px;
+}
+.order-view .order-team .order-position:not(.is-invalid) { background:#e5f1e9; color:var(--paper-green); }
+.bench-swap { grid-column:span 3; width:80%; justify-self:center; }
+.bench-swap:disabled { opacity:.4; }
+.own-order .bench-row { cursor:pointer; }
+.order-view .order-row.is-selected { background:#fff3bb; }
+.order-view .is-selected :is(.bench-swap,button.order-position)[aria-pressed=true] {
+  color:#473400; background:#ffda62; border-color:#bc850c; box-shadow:0 0 0 1px #bc850c;
+}
+.position-options { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; padding:8px 2px; }
+.position-options button { min-height:36px; background:white; }
 .order-team .team-name-input::placeholder { color: #667973; }
 .order-team .batting-side-select:disabled {
   opacity: 1;

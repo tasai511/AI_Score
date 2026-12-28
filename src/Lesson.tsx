@@ -41,10 +41,21 @@ const steps = {
   over: [".over-center", "4番はセンターオーバー", "打球が外野手の頭を越えたら、帽子の奥にあるボールのマークを使います。今回は「8」の上のマークをタップしましょう。"],
   double: [".runner-button.runner-first", "二塁まで走りました", "今回はホームランではありません。一塁のランナーを指で二塁まで動かして離しましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "二塁にランナーがいることを確認して「確定」をタップしましょう。"],
-  left: [".pos-left", "5番はレフトフライ", "左に上がった打球をレフトが捕りました。帽子の「7」をタップ。"],
+  pinch: [".batter-select", "5番に代打を出そう", "スコア入力で、今のバッターの名前をタップしましょう。"],
+  pickPinch: ['.bench-player-button[data-player="own-11"]', "控えから代打を選ぼう", "背番号11の平木選手をタップ。5番の打順は変わりません。"],
+  left: [".pos-left", "代打の平木選手がレフトフライ", "左に上がった打球をレフトが捕りました。帽子の「7」をタップ。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので「キャッチ」をタップします。これでバッターはアウトです。"],
   saveFly: [confirm, "3アウトで交代", "「確定」をタップすると、攻守が入れ替わって1回裏に進みます。"],
-  foulFly: [".foul-zone-right", "1回裏、今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁側の「△」をタップしましょう。"],
+  pitcher: [".pitcher-select", "1回裏、ピッチャー交代", "代打と同じように、今度はピッチャーの名前をタップしましょう。"],
+  pickPitcher: ['.bench-player-button[data-player="own-5"]', "小山選手に交代しよう", "背番号5の小山選手をタップ。センターの小山選手が投げ、高市選手がセンターに移ります。"],
+  openLineup: ['[data-tab="order"]', "守備と選手を入れ替えよう", "ピッチャーが小山選手に変わりました。ほかの守備も変えるので「オーダー」をタップしましょう。"],
+  selectLeft: ['.own-order [data-order-row="own-9"] .order-position', "レフトとライトを入れ替えよう", "まず、7番の守備欄「7 左」をタップ。もう一度同じところを押すと選択を取り消せます。"],
+  selectRight: ['.own-order [data-order-row="own-7"] .order-position', "次にライトを選ぼう", "9番の「9 右」をタップすると、打順はそのままで守備だけが入れ替わります。"],
+  selectStarter: ['.own-order [data-order-row="own-7"] .order-position', "控え選手と交代しよう", "9番の望月選手がレフトに移りました。今度はこの「7 左」をタップしましょう。"],
+  selectBench: ['.own-order [data-order-row="own-8"] .bench-swap', "控えの橋本選手を選ぼう", "橋本選手の「交代」をタップ。控え選手を先に選んでから守備欄をタップしても交代できます。"],
+  confirmSub: [".confirm-ok", "交代を確定しよう", "選手を確認して「実行」をタップ。橋本選手が9番、レフトに入ります。"],
+  resume: ['[data-tab="score"]', "交代できました", "「スコア入力」をタップして、1回裏の記録に戻りましょう。"],
+  foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁側の「△」をタップしましょう。"],
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。まずはドリームの5打席を見てみましょう。"],
@@ -54,7 +65,14 @@ const steps = {
 } satisfies Record<string, Instruction>;
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, outputStep: "note" | "explain" | "finish", tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order"): keyof typeof steps {
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, outputStep: "note" | "explain" | "finish", tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
+  dialog: string | null, selected: number | undefined, confirming: boolean): keyof typeof steps {
+  if (state.scoreLog.length === 5 && tab === "order") {
+    if (confirming) return "confirmSub";
+    if (state.ownOrder[8].rowId === "own-8") return "resume";
+    if (state.ownOrder[6].positionNumber === "7") return selected === 6 ? "selectRight" : "selectLeft";
+    return selected === 8 ? "selectBench" : "selectStarter";
+  }
   if (tab === "order") return orderStep;
   if (tab === "output") return outputStep;
   const count = state.plate.confirmedPlayCount ?? 0;
@@ -82,8 +100,11 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: 
       if (!pending) return "over";
       return runners.second ? "saveDouble" : "double";
     case 4:
+      if (!state.plate.pinchHit) return dialog === "batter" ? "pickPinch" : "pinch";
       return out ? "saveFly" : pending ? "flyOut" : "left";
     case 5:
+      if (state.game.currentPitcherJerseyNumber !== "5") return dialog === "pitcher" ? "pickPitcher" : "pitcher";
+      if (state.ownOrder[8].rowId !== "own-8") return "openLineup";
       return out ? "saveFoulFly" : pending ? "catchFoul" : "foulFly";
     default: return "output";
   }

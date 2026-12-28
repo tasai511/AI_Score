@@ -1062,6 +1062,35 @@ function countPathCommand(path, command) {
     }
   }
 }
+// Position changes do not move the batting order. Substitutes take one slot.
+{
+  const state = clone(data.initialState);
+  state.game.gameStarted = true;
+  const original = state.ownOrder;
+  const field = rules.updateLineup(state, "own", rules.exchangePlayers(original, 1, 2));
+  assert.equal(field.game.currentPitcherJerseyNumber, "5");
+  assert.deepEqual(field.ownOrder.map(p => p.rowId), original.map(p => p.rowId));
+  assert.equal(field.ownOrder[2].positionNumber, "8");
+  const relief = rules.updateLineup(field, "own", rules.changePitcher(field.ownOrder, 9));
+  assert.equal(relief.game.currentPitcherJerseyNumber, "11");
+  assert.equal(relief.ownOrder[1].jerseyNumber, "11");
+  assert.equal(relief.ownOrder[9].jerseyNumber, "5");
+  assert.equal(relief.ownOrder[9].positionNumber, "");
+  assert.equal(relief.ownOrder[9].battingOrder, "");
+  assert.deepEqual(relief.ownOrder.slice(0,9).map(p => p.positionNumber).sort().join(""), "123456789");
+  const history = rules.getBatterHistory([], "own", 2, relief.lineupChanges);
+  assert.deepEqual(history.players.map(p => [p.jerseyNumber, ...p.positions]), [["5","8","1"],["11","1"]]);
+  assert.deepEqual(rules.exchangePlayers(original, 9, 0), rules.exchangePlayers(original, 0, 9));
+  assert.equal(original[2].positionNumber, "1");
+  const first = rules.assignPosition(state.opponentOrder, 0, "6");
+  const second = rules.assignPosition(first, 1, "6");
+  assert.deepEqual(second.slice(0,2).map(p => p.positionNumber), ["","6"]);
+  const pinch = rules.selectBenchBatter(state, original[9].rowId);
+  assert.equal(pinch.ownOrder[0].positionNumber, "3");
+  assert.equal(pinch.ownOrder[9].positionNumber, "");
+  assert.deepEqual(rules.selectBenchBatter(pinch, original[0].rowId).ownOrder, original);
+}
+
 // Bench substitutions and historical changes are separate signals.
 {
   const state = clone(data.initialState);

@@ -532,20 +532,73 @@ function batterRecord(player?: Player): BatterRecord {
   };
 }
 
+// A fielding change keeps both batting slots. A substitute inherits the slot.
+export function exchangePlayers(rows: Player[], a: number, b: number) {
+  const slot = Math.min(a,b), other = Math.max(a,b);
+  if (slot < 0 || slot >= 9 || !rows[other] || slot === other) return rows;
+  const next = [...rows];
+  if (other < 9) {
+    next[slot] = { ...rows[slot], positionNumber: rows[other].positionNumber };
+    next[other] = { ...rows[other], positionNumber: rows[slot].positionNumber };
+  } else {
+    next[slot] = { ...rows[other], positionNumber: rows[slot].positionNumber, battingOrder: String(slot+1) };
+    next[other] = { ...rows[slot], positionNumber: "", battingOrder: "" };
+  }
+  return next;
+}
+
+export function assignPosition(rows: Player[], slot: number, position: string) {
+  if (slot < 0 || slot >= 9 || !rows[slot]) return rows;
+  const owner = position ? rows.findIndex((row,i) => i < 9 && row.positionNumber === position) : -1;
+  if (owner >= 0) return exchangePlayers(rows, slot, owner);
+  return rows.map((row,i) => i === slot ? { ...row, positionNumber: position } : row);
+}
+
+export function changePitcher(rows: Player[], incoming: number) {
+  const pitcher = rows.findIndex((row,i) => i < 9 && row.positionNumber === "1");
+  if (incoming < 9) return assignPosition(rows, incoming, "1");
+  const slot = pitcher >= 0 ? pitcher : rows.findIndex((row,i) => i < 9 && !row.positionNumber);
+  return assignPosition(exchangePlayers(rows, incoming, slot), slot, "1");
+}
+
+export function updateLineup(state: AppState, team: TeamKey, rows: Player[], record = true): AppState {
+  const own = team === "own";
+  const before = own ? state.ownOrder : state.opponentOrder;
+  if (before === rows) return state;
+  const order = rows.map((p,i) => ({ ...p, battingOrder: i < 9 ? String(i+1) : "",
+    positionNumber: i < 9 ? p.positionNumber : "" }));
+  const next = { ...state, [own ? "ownOrder" : "opponentOrder"]: order, game: { ...state.game } };
+  const batter = order[getCurrentBattingIndex(state)];
+  next.game[own ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber"] = batter?.jerseyNumber ?? "";
+  const pitcher = order.find(p => p.positionNumber === "1");
+  if (pitcher || before.some(p => p.positionNumber === "1")) {
+    next.game[own ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"] = pitcher?.jerseyNumber ?? "";
+  }
+  if (own && state.plate.pinchHit && state.plate.pinchHit.incomingId !== batter?.rowId) {
+    next.plate = { ...state.plate, pinchHit: undefined };
+  }
+  // Retain changes even when neither player gets another plate appearance.
+  if (record && state.game.gameStarted) {
+    const changes = order.slice(0,9).flatMap((p,i) => {
+      const old = before[i];
+      if (p.rowId === old.rowId && p.positionNumber === old.positionNumber) return [];
+      return [{ team, slot: i+1, at: state.scoreLog.length, before: batterRecord(old), after: batterRecord(p) }];
+    });
+    if (changes.length) next.lineupChanges = [...(state.lineupChanges ?? []), ...changes];
+  }
+  return next;
+}
+
 // Re-selecting the original batter before confirmation cancels the change.
 // Keep the initial player through repeated selections, including in the first inning.
 export function selectBenchBatter(state: AppState, incomingId: string): AppState {
   const slot = getCurrentBattingIndex(state);
   const bench = state.ownOrder.findIndex(player => player.rowId === incomingId);
   if (!isOwnBattingNow(state) || bench < 9 || !state.ownOrder[slot]) return state;
-  const ownOrder = [...state.ownOrder];
-  const original = state.plate.pinchHit?.original ?? ownOrder[slot];
-  [ownOrder[slot], ownOrder[bench]] = [ownOrder[bench], ownOrder[slot]];
+  const original = state.plate.pinchHit?.original ?? state.ownOrder[slot];
+  const next = updateLineup(state, "own", exchangePlayers(state.ownOrder, slot, bench), false);
   const pinchHit = original.rowId === incomingId ? undefined : { original, incomingId };
-  return {
-    ...state, ownOrder, plate: { ...state.plate, pinchHit },
-    game: { ...state.game, currentBatterJerseyNumber: ownOrder[slot].jerseyNumber }
-  };
+  return { ...next, plate: { ...next.plate, pinchHit } };
 }
 
 function batterKey(player: BatterRecord) {
@@ -557,11 +610,11 @@ function batterKey(player: BatterRecord) {
 
 /** Only compare consecutive known batters in one lineup slot. A changed
  * identity alone does not tell us whether this was a pinch hitter. */
-export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: number) {
+export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: number, history: AppState["lineupChanges"] = []) {
+  const events = history.filter(e => e.team === team && e.slot === slot);
   const appearances = getLatestScoreLogEntries(entries)
-    .map(({ entry }) => entry)
-    .filter(entry => entry.teamKey === team && entry.battingOrder === slot)
-    .sort((a, b) => a.inning - b.inning || (a.inningPlateIndex ?? 0) - (b.inningPlateIndex ?? 0));
+    .filter(({entry}) => entry.teamKey === team && entry.battingOrder === slot)
+    .sort(({entry:a}, {entry:b}) => a.inning - b.inning || (a.inningPlateIndex ?? 0) - (b.inningPlateIndex ?? 0));
   const changes = new Set<string>();
   const players: (BatterRecord & { positions: string[] })[] = [];
   function add(player: BatterRecord, pinch = false) {
@@ -576,7 +629,17 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
     if (position && row.positions[row.positions.length - 1] !== position) row.positions.push(position);
   }
   let previous = "";
-  for (const entry of appearances) {
+  let cursor = 0;
+  function addChanges(until: number) {
+    while (cursor < events.length && events[cursor].at <= until) {
+      const change = events[cursor++];
+      add(change.before);
+      add(change.after);
+      if (!previous) previous = batterKey(change.before);
+    }
+  }
+  for (const {entry,index} of appearances) {
+    addChanges(index);
     const current = batterKey(entry);
     const pinch = Boolean(entry.pinchHitFor);
     if (entry.pinchHitFor) add(entry.pinchHitFor);
@@ -586,6 +649,7 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
     add(entry, pinch);
     previous = current;
   }
+  addChanges(Infinity);
   return { players, changes };
 }
 
@@ -607,7 +671,7 @@ export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendin
     showInningEndSlash: endsInning,
     ...batterRecord(batter),
     ...(state.plate.pinchHit && state.plate.pinchHit.incomingId === batter?.rowId && isOwnBattingNow(state)
-      ? { pinchHitFor: batterRecord(state.plate.pinchHit.original) } : {})
+      ? { positionNumber: "", pinchHitFor: batterRecord(state.plate.pinchHit.original) } : {})
   };
 }
 

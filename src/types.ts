@@ -161,6 +161,7 @@ export interface ScoreLogEntry {
 }
 
 export interface AppState {
+  lineupChanges?: { team: TeamKey; slot: number; at: number; before: BatterRecord; after: BatterRecord }[];
   ownTeam: Team & { battingSide: BattingSide };
   opponentTeam: Team;
   ownOrder: Player[];
