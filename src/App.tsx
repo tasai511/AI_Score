@@ -1691,18 +1691,18 @@ const outputColumnWidth = 1 + 57 * matrixWidth / (matrixWidth - 350);
 
 function DoublePlayBracket({ part }: { part: DoublePlayPart }) {
   const paths = {
-    top: "M1280 610 Q1320 610 1320 670 V898 Q1320 1002 1360 1025",
-    middle: "M1360 0 Q1320 23 1320 127 V1025",
-    through: "M1320 0 V1025",
-    end: "M1320 0 V415 Q1320 480 1260 480",
-    bottom: "M1360 0 Q1320 23 1320 127 V415 Q1320 480 1260 480",
-    split: "M1260 340 Q1320 340 1320 410 M1320 610 Q1320 680 1260 680"
+    top: "M1400 460 Q1450 462 1450 550 V898 Q1450 1002 1500 1025",
+    middle: "M1500 0 Q1450 23 1450 127 V1025",
+    through: "M1450 0 V1025",
+    end: "M1450 0 V475 Q1450 563 1400 565",
+    bottom: "M1500 0 Q1450 23 1450 127 V475 Q1450 563 1400 565",
+    split: "M1400 375 Q1450 375 1450 465 V625 Q1450 715 1400 715"
   };
   return (
     <g className="matrix-double-play" data-part={part} fill="#171717">
       <path d={paths[part]} fill="none" stroke="#171717" strokeWidth="22" strokeLinecap="round" />
       {(part === "top" || part === "split") && (
-        <ScoreInk x={1245} y={510} width={220} size={178} outline={24} text="DP" />
+        <ScoreInk x={1600} y={912} width={207} size={178} outline={24} text="DP" />
       )}
     </g>
   );
@@ -1713,6 +1713,7 @@ function ScoreMatrixMarksLayer({
   hitType = "",
   showInningEndSlash = false,
   doublePlay,
+  leftDP,
   pitchOffset = 0,
   pitchTotal
 }: {
@@ -1720,6 +1721,7 @@ function ScoreMatrixMarksLayer({
   hitType?: HitType;
   showInningEndSlash?: boolean;
   doublePlay?: DoublePlayPart;
+  leftDP?: DoublePlayPart;
   pitchOffset?: number;
   pitchTotal?: number;
 }) {
@@ -1757,7 +1759,9 @@ function ScoreMatrixMarksLayer({
           </g>
         )}
         {doublePlay && <DoublePlayBracket part={doublePlay} />}
-        <g>
+        {/* Leave room for the previous column's bracket and label without widening the grid. */}
+        <g transform={leftDP ? (leftDP === "top" || leftDP === "split"
+          ? "translate(84 0) scale(.75 .83)" : "translate(84 0) scale(.75 1)") : undefined}>
           {pitchMarks.map((mark, index) => {
             const coordinate = getPitchSymbolCoordinate(pitchOffset + index, effectivePitchTotal);
             return renderScorePitchSymbol(mark.text, coordinate.x, coordinate.y, pitchSymbolScale, `${mark.text}-${index}`);
@@ -1784,6 +1788,7 @@ function ScoreMatrixGraphic({
   ghostHitType = "",
   ghostShowInningEndSlash = false,
   doublePlay,
+  leftDP,
   paper = false
 }: {
   marks: ScoreCellMark[];
@@ -1794,6 +1799,7 @@ function ScoreMatrixGraphic({
   ghostHitType?: HitType;
   ghostShowInningEndSlash?: boolean;
   doublePlay?: DoublePlayPart;
+  leftDP?: DoublePlayPart;
   paper?: boolean;
 }) {
   const recordedHit = getScoreHitType(marks, hitType);
@@ -1814,7 +1820,7 @@ function ScoreMatrixGraphic({
         <svg className="matrix-paper-template" viewBox={`0 0 ${matrixWidth} 1025`} preserveAspectRatio="none" aria-hidden="true">
           <path className="matrix-paper-divider" d="M 350 0 V 1025" />
           <g className="matrix-paper-guides">
-            <path d={`M 856 0 V 255 M 856 765 V 1025 M 350 510 H 606 M 1106 510 H ${doublePlay === "top" || doublePlay === "split" ? 1130 : 1382}`} />
+            <path d="M 856 0 V 255 M 856 765 V 1025 M 350 510 H 606 M 1106 510 H 1382" />
             <path d="M 856 255 L 1106 510 L 856 765 L 606 510 Z" />
           </g>
         </svg>
@@ -1833,7 +1839,7 @@ function ScoreMatrixGraphic({
             />
           </g>
         )}
-        <ScoreMatrixMarksLayer marks={marks} doublePlay={doublePlay} hitType={hitType} showInningEndSlash={showInningEndSlash} pitchTotal={pitchTotal} />
+        <ScoreMatrixMarksLayer marks={marks} doublePlay={doublePlay} leftDP={leftDP} hitType={hitType} showInningEndSlash={showInningEndSlash} pitchTotal={pitchTotal} />
       </svg>
     </div>
   );
@@ -2320,12 +2326,12 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                   <td className="output-col-box">{player ? (player.batterBox === "left" ? "左" : "右") : ""}</td>
                   <td className="output-col-number">{player ? player.jerseyNumber : ""}</td>
                   {playerIndex === 0 &&
-                    columns.map(({ inning, column, parts }) => {
+                    columns.map(({ inning, column, parts }, columnIndex) => {
                       const found = getEntry(battingOrder, inning, column);
                       const dp = parts[battingOrder - 1];
                       const changed = found && changes.has(getScoreLogKey(found.entry));
                       return (
-                        <td key={`${inning}-${column}`} className="output-cell" rowSpan={slotPlayers.length}>
+                        <td key={`${inning}-${column}`} className="output-cell" data-dp={dp} rowSpan={slotPlayers.length}>
                           {found ? (
                             <button
                               type="button"
@@ -2346,6 +2352,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                               )}
                               <ScoreMatrixGraphic
                                 doublePlay={dp}
+                                leftDP={columns[columnIndex - 1]?.parts[battingOrder - 1]}
                                 marks={found.entry.marks}
                                 hitType={found.entry.hitType}
                                 showInningEndSlash={found.entry.showInningEndSlash}

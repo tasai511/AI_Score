@@ -834,13 +834,15 @@ thead .output-col-inning {
   background: none;
 }
 
-/* Let the inning-end slashes cross the shared right and bottom rules.
+/* Let DP brackets and inning-end slashes cross shared rules.
    Keep them below the fixed player columns and above neighboring cells. */
+.output-cell[data-dp] > :is(.output-cell-button, .score-matrix-output),
 .output-cell-button.inning-end {
   z-index: 1;
   overflow: visible;
 }
 
+.output-cell[data-dp] .score-matrix-output,
 .output-cell-button.inning-end .score-matrix-output {
   overflow: visible;
 }
