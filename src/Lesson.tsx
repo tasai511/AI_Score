@@ -55,6 +55,7 @@ const steps = {
   over: [".over-center", "相手の2番がセンターオーバー", "打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
   double: [".runner-button.runner-first", "二塁まで走りました", "バッターは一塁を回って二塁まで走りました。一塁のランナーを二塁ベースまで動かして離しましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
+  registerThird: [".opponent-batter-form", "相手の3番が打席に入りました", "背番号が未登録の選手に打順が回ると、この画面が自動で開きます。「3」と入力して「登録」をタップしましょう。"],
   pinch: [".batter-select", "相手の3番に代打です", "背番号3の選手に代わって、背番号11の選手が打席に入ります。画面上の「3番」をタップしましょう。"],
   pickPinch: [".opponent-batter-form", "代打の背番号を登録しよう", "背番号に「11」と入れて「登録」をタップしましょう。ドリームの代打は、控えの選手から選べます。"],
   left: [".pos-left", "代打の選手がレフトフライ", "背番号11の選手が打ったフライをレフトが捕りました。帽子の「7」をタップ。"],
@@ -112,6 +113,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (!pending) return "over";
       return runners.second ? "saveDouble" : "double";
     case 5:
+      if (!state.opponentOrder[2].jerseyNumber) return "registerThird";
       if (state.opponentOrder[2].jerseyNumber !== "11") return dialog === "batter" ? "pickPinch" : "pinch";
       return out ? "saveFly" : pending ? "flyOut" : "left";
     default: return "output";
@@ -131,7 +133,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     ? [confirm, steps.center[1], "打球が一度地面に落ちたので「ノーキャッチ」です。今回は一塁でセーフ！このまま「確定」をタップすると、バッターが一塁に進んだことが記録されます。"]
     : steps[step];
   const order = Object.keys(steps);
-  const editing = step === "opponent" || step === "pickPinch";
+  const editing = step === "opponent" || step === "registerThird" || step === "pickPinch";
   const origin = useRef<HTMLDivElement>(null);
   const path = useRef<SVGSVGElement>(null);
   const ring = useRef<HTMLDivElement>(null);
@@ -317,7 +319,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
-      {editing && <span className="lesson-prompt">{step === "pickPinch" ? "背番号に「11」を入れて登録" : "背番号に「7」を入力"}</span>}
+      {editing && <span className="lesson-prompt">{step === "registerThird" ? "背番号に「3」を入れて登録" : step === "pickPinch" ? "背番号に「11」を入れて登録" : "背番号に「7」を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>{introTab === "output" ? "練習を始める" : "次へ"}</button>}
     </aside>

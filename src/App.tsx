@@ -573,8 +573,9 @@ export function App() {
 
   useEffect(() => {
     if (!currentGameId || activeTab !== "score" || correctionActive) return;
-    // The lesson controls its own registration prompts.
-    if (practicing || normalizeNumber(currentBatter?.jerseyNumber)) return;
+    // Use the real registration prompt before the opponent's pinch-hit drill.
+    if (practicing && (battingTeamKey !== "opponent" || state.scoreLog.length !== 5)) return;
+    if (normalizeNumber(currentBatter?.jerseyNumber)) return;
 
     const key = getCurrentBatterPromptKey(state);
     if (state.promptedBatterKeys.includes(key)) return;
@@ -585,7 +586,7 @@ export function App() {
     }));
     setForceRegistration(true);
     setDialogMode("batter");
-  }, [currentGameId, activeTab, practicing, battingTeamKey, currentBatter?.jerseyNumber, state.game.battingOrder, state.game.half, state.game.inning, state.promptedBatterKeys]);
+  }, [currentGameId, activeTab, practicing, state.scoreLog.length, battingTeamKey, currentBatter?.jerseyNumber, state.game.battingOrder, state.game.half, state.game.inning, state.promptedBatterKeys]);
 
   useEffect(() => {
     if (state.plate.result) setNeedsPlateConfirm(true);
@@ -867,7 +868,6 @@ export function App() {
     if (practicing && endsAtBat && nextScoreLog.length === 4) {
       // Continue the same half-inning without interrupting the field drills.
       nextState.opponentOrder[1].jerseyNumber = "2";
-      nextState.opponentOrder[2].jerseyNumber = "3";
       nextState.game.currentOpponentBatterJerseyNumber = "2";
     }
     if (endsAtBat) {
@@ -1235,7 +1235,7 @@ export function App() {
           <PlayerDialog
             state={state}
             mode={dialogMode}
-            practicePinch={lesson === "pickPinch"}
+            practiceJersey={lesson === "registerThird" ? "3" : lesson === "pickPinch" ? "11" : undefined}
             forceRegistration={forceRegistration}
             ownBatting={ownBatting}
             closeDialog={closeDialog}
@@ -5965,7 +5965,7 @@ function FieldStage({
 
 function PlayerDialog({
   state,
-  practicePinch,
+  practiceJersey,
   mode,
   forceRegistration,
   ownBatting,
@@ -5977,7 +5977,7 @@ function PlayerDialog({
 }: {
   state: AppState;
   mode: DialogMode;
-  practicePinch: boolean;
+  practiceJersey?: string;
   forceRegistration: boolean;
   ownBatting: boolean;
   closeDialog: () => void;
@@ -5987,6 +5987,7 @@ function PlayerDialog({
   setOpponentPitcher: (jerseyNumber: string) => void;
 }) {
   const [jerseyNumber, setJerseyNumber] = useState("");
+  const jerseyReady = !practiceJersey || jerseyNumber === practiceJersey;
   const ownBench = state.ownOrder.slice(9);
   const opponentJerseys = [...new Set(state.opponentOrder.map((player) => normalizeNumber(player.jerseyNumber)).filter(Boolean))];
 
@@ -6023,14 +6024,14 @@ function PlayerDialog({
             className="opponent-batter-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!practicePinch || jerseyNumber === "11") setOpponentBatter(jerseyNumber);
+              if (jerseyReady) setOpponentBatter(jerseyNumber);
             }}
           >
             <label>
               背番号
               <input type="number" inputMode="numeric" min="0" value={jerseyNumber} autoFocus onChange={(event) => setJerseyNumber(event.target.value)} />
             </label>
-            <button type="submit" disabled={practicePinch && jerseyNumber !== "11"}>登録</button>
+            <button type="submit" disabled={!jerseyReady}>登録</button>
           </form>
         )}
 
