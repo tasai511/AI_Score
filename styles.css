@@ -3464,12 +3464,14 @@ i.red {
 .game-tables:not(.pitching) .inning-stats tr > :first-child { max-width: none; z-index: 1; }
 .game-tables:not(.pitching) .inning-stats th { white-space: nowrap; }
 /* Reserve the team column even when extra innings extend the table. */
+.game-details + .game-tables .stat-scroll { container-type: inline-size; }
 .game-details + .game-tables .inning-stats {
   --score-column: clamp(21px, 6vw, 25px);
   table-layout: fixed;
 }
 .game-details + .game-tables .inning-stats tr > :first-child {
   width: calc(100% - 9 * var(--score-column) - 1px);
+  width: calc(100cqw - 9 * var(--score-column) - 1px);
 }
 .game-details + .game-tables .score-team { width: 100%; }
 .game-details + .game-tables .inning-stats :is(th,td):not(:first-child) {
