@@ -1079,7 +1079,10 @@ export function App() {
         )}
 
         {activeTab === "score" && (
-          <section className="view score-view" data-view="score">
+          <section className="view score-view" data-view="score"
+            data-guide={!lesson ? undefined :
+              ["strike", "saveStrike", "foul", "saveFoul", "ball", "steal", "reason", "saveSteal", "catchFoul"].includes(lesson)
+                ? "pitches" : needsPlateConfirm ? "play" : undefined}>
             <section className="player-row" aria-label="current players">
               <div className="player-summary-card">
                 <div className="player-summary-main">
@@ -2415,7 +2418,8 @@ function RunnerScoreStrip({
           ? buildHomeRunnerOutMarks(cell.loggedEntry.marks, pendingOut.resultLabel, pendingOut.outNumber)
           : cell.loggedEntry?.marks;
         return (
-          <article className={`runner-score-card${cell.runner ? " occupied" : ""}`} key={cell.key}>
+          <article className={`runner-score-card${cell.runner ? " occupied" : ""}`} key={cell.key}
+            data-updated={cell.runner && (pendingOut || cell.currentBase !== cell.key) ? true : undefined}>
             <div className="runner-score-title">
               <span>{cell.label}</span>
               {cell.runner && <b>{formatPlayerLabel(cell.runner)}</b>}

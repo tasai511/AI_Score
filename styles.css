@@ -3589,10 +3589,11 @@ button { touch-action: manipulation; }
 main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-origin { position: absolute; top: 0; left: 0; pointer-events: none; }
 .lesson-origin ~ :is(.lesson-ring, .lesson-coach) { position: absolute; }
-.guide-pitches .score-cell::after {
+[data-guide="pitches"] .score-cell::after {
   content: ""; position: absolute; inset: 0 0 0 25.33%; background: #062621a6;
 }
-.guide-pitches .score-cell {
+[data-guide] .score-cell,
+[data-guide] .runner-score-card[data-updated] .runner-score-matrix {
   transform: translateY(var(--lesson-score-offset, 0px));
   z-index: 3001;
   pointer-events: none;
@@ -3627,6 +3628,7 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-coach[data-compact] { padding: 6px 12px 10px; }
 .lesson-coach[data-compact] strong { display: none; }
 .lesson-coach[data-compact] p { font-size: 13px; margin: 0; }
+.lesson-coach[data-compact]:not(:has(.lesson-prompt)) p { line-height: 1.3; }
 .lesson-coach[data-compact] .lesson-next { margin-top: 4px; }
 .lesson-prompt { display: none; }
 .lesson-coach[data-small] { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 4px 12px; }

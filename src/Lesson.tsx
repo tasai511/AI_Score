@@ -100,8 +100,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const viewport = editing ? window.visualViewport : null;
-    const scoreView = ["strike", "saveStrike", "foul", "saveFoul"].includes(step)
-      ? document.querySelector<HTMLElement>(".score-view") : null;
+    const scoreView = document.querySelector<HTMLElement>(".score-view[data-guide]");
     let target: HTMLElement | null = null;
     let frame = 0;
     let last = "";
@@ -112,8 +111,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
         target = el;
         if (el && el !== document.activeElement && !el.closest(".main-tabs, .is-dragging")) el.scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
       }
-      // On short phones the field scrolls to the active control. Keep the pitch mark in view.
-      scoreView?.classList.add("guide-pitches");
+      // On short phones the field scrolls to the active control. Keep updated cells in view.
       if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
       const rect = el?.getBoundingClientRect();
       const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
@@ -134,7 +132,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
           const height = visibleBottom - visibleTop;
           box.current.toggleAttribute("data-compact", editing && height < 560);
           box.current.toggleAttribute("data-small", editing && height < 400);
-          const h = box.current.offsetHeight;
+          let h = box.current.offsetHeight;
           if (path.current && base) {
             const x = base.left+base.width/2, y = base.top+base.height/2;
             const dx = x-r.left-r.width/2, dy = y-r.top-r.height/2;
@@ -144,9 +142,23 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
           }
           const top = Math.min(r.top,base?.top ?? r.top);
           const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom);
-          const above = top-visibleTop > visibleBottom-bottom;
+          let above = top-visibleTop > visibleBottom-bottom;
           // Keep both the scoreboard and the runner who just scored visible.
           const board = step === "saveRun" ? document.querySelector(".live-pitches")?.getBoundingClientRect() : null;
+          // Leave the updated score visible even on short screens. Prefer
+          // moving the coach below the target before shortening the card.
+          if (scoreView && (above || board)) {
+            const cells = scoreView.querySelectorAll(".score-cell, [data-updated] .runner-score-matrix");
+            const limit = Math.max(...Array.from(cells, cell => cell.getBoundingClientRect().bottom)) + 8;
+            const room = (board ? board.top - 12 : top - 20) - limit;
+            if (room < h) {
+              if (!board && bottom + 20 + h <= visibleBottom - 12) above = false;
+              else {
+                box.current.setAttribute("data-compact", "");
+                h = box.current.offsetHeight;
+              }
+            }
+          }
           const y = board ? board.top-h-12 : above ? top-h-20 : bottom+20;
           box.current.style.top = (dy + Math.max(visibleTop+8,Math.min(y,visibleBottom-h-12)))+"px";
           if (board) delete box.current.dataset.side;
@@ -192,7 +204,6 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
     window.addEventListener("keydown",keys,true);
     for (const name of ["click","pointerdown","focusin"]) window.addEventListener(name,guard,true);
     return () => {
-      scoreView?.classList.remove("guide-pitches");
       scoreView?.style.removeProperty("--lesson-score-offset");
       cancelAnimationFrame(settle);
       observer.disconnect();
