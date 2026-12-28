@@ -146,7 +146,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
 
   const infoWidth = board ? 554 : 468;
   if (board) {
-    const meta = [["試合日", notes.date?.replace(/-/g," / ")], ["大会名", notes.event], ["場所", notes.place]];
+    const meta = [["試合日時", [notes.date?.replace(/-/g," / "), notes.time].filter(Boolean).join("　")], ["大会名", notes.event], ["場所", notes.place]];
     meta.forEach(([key,value],i) => {
       cell(margin, y + 30*i, 78, 30, key, true, 14);
       cell(margin + 78, y + 30*i, infoWidth - 78, 30, value || "", false, 18, true, true);

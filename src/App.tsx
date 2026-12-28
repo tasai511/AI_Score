@@ -1,5 +1,5 @@
 ﻿import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, Dispatch, KeyboardEvent, MouseEvent, PointerEvent, SetStateAction } from "react";
+import type { CSSProperties, Dispatch, KeyboardEvent, PointerEvent, SetStateAction } from "react";
 import type {
   AdvanceReason,
   AppState,
@@ -22,7 +22,7 @@ import { initialState } from "./data";
 import { buildLaterAdvancePathD, getFlyOutArcPath, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
 import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
-import { buildGameSummary, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
+import { createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
   addDelivery, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
@@ -284,7 +284,8 @@ export function App() {
     const freshState = structuredClone(initialState);
     freshState.game.inningPlateIndex = 0;
     const now = new Date();
-    setNotes({ date: new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10) });
+    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString();
+    setNotes({ date: local.slice(0, 10), time: local.slice(11, 16) });
     setOutputTeamKey(null);
     setState(freshState);
     setPreAtBatSnapshots([]);
@@ -1697,12 +1698,6 @@ function ScoreMatrixGraphic({
   );
 }
 
-function formatGameUpdatedAt(timestamp: number) {
-  const date = new Date(timestamp);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 function TitleScreen({
   games,
   onNewGame,
@@ -1716,42 +1711,46 @@ function TitleScreen({
   onDeleteGame: (id: string) => void;
   onRequestConfirm: (message: string, onConfirm: () => void) => void;
 }) {
-  function handleDeleteClick(event: MouseEvent, id: string) {
-    event.stopPropagation();
-    onRequestConfirm("この試合の記録を削除しますか？", () => onDeleteGame(id));
-  }
-
+  const ordered = [...games].sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   return (
-    <main className="phone-shell title-shell" aria-label="AIスコア タイトル画面">
-      <div className="title-header">
-        <h1>AIスコア</h1>
-        <button type="button" className="title-new-game-button" onClick={onNewGame}>
-          + 新規試合
-        </button>
-      </div>
-      <div className="title-game-list">
-        {games.length === 0 && <p className="title-empty">保存された試合はまだありません。</p>}
-        {games.map((game) => (
-          <div key={game.id} className="title-game-row" role="button" tabIndex={0} onClick={() => onResumeGame(game.id)}>
-            <div className="title-game-main">
-              <div className="title-game-teams">
-                <span>{game.ownTeamName}</span>
-                <span className="title-game-score">
-                  {game.ownScore} - {game.opponentScore}
-                </span>
-                <span>{game.opponentTeamName}</span>
-              </div>
-              <div className="title-game-meta">
-                <span>{game.gameStarted ? `${game.inning}回${game.half}` : "試合開始前"}</span>
-                <span>{formatGameUpdatedAt(game.updatedAt)}</span>
-              </div>
-            </div>
-            <button type="button" className="title-game-delete" aria-label="この試合を削除" onClick={(event) => handleDeleteClick(event, game.id)}>
-              {"×"}
+    <main className="phone-shell title-shell" aria-label="AIスコア 試合一覧">
+      <header className="title-header">
+        <h1><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="14" fill="var(--paper-card)" />
+          <path d="M5 8Q18 10 13 29M19 3Q14 22 27 24" fill="none" stroke="#cf4934" strokeWidth="2" />
+        </svg>AIスコア</h1>
+        <button type="button" className="title-new-game-button" onClick={onNewGame}>＋ 新規試合</button>
+      </header>
+      <section className="title-game-list" aria-label="試合一覧">
+        {games.length === 0 && <div className="title-empty">
+          <img alt="" src="assets/school-field.svg" />
+          <p>保存された試合はまだありません。</p>
+        </div>}
+        {ordered.map(game => (
+          <div className="title-game-card" key={game.id}>
+            <button type="button" className="title-game-row" onClick={() => onResumeGame(game.id)}>
+              <span className="title-game-meta">
+                <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                  <rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 9h16"/>
+                </svg>
+                {game.date ? game.date.replace(/-/g, "/") : "日時未設定"}
+                {game.date && game.time && <span>{game.time}</span>}
+              </span>
+              <span className="title-game-teams">
+                <span><img src="assets/cap-red.svg" alt="" />{game.ownTeamName}</span>
+                <span className="title-game-score"><b>{game.ownScore}</b>–<b>{game.opponentScore}</b></span>
+                <span><img src="assets/cap-blue.svg" alt="" />{game.opponentTeamName}</span>
+              </span>
+            </button>
+            <button type="button" className="title-game-delete" aria-label="この試合を削除"
+              onClick={() => onRequestConfirm("この試合の記録を削除しますか？", () => onDeleteGame(game.id))}>
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2 5h16M7 5V2h6v3M4 5l1 13h10l1-13M8 8v7m4-7v7" />
+              </svg>
             </button>
           </div>
         ))}
-      </div>
+      </section>
     </main>
   );
 }
@@ -1914,8 +1913,14 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
         inert={key !== teamKey || busy}>
         {i === 0 && <>
           <div className="game-details">
-            {([["date","試合日"], ["event","大会名"], ["place","場所"]] as const).map(([field, label]) =>
-              <label key={field}>{label}<Pencil /><input onBlur={e => { e.currentTarget.scrollLeft = 0; }} type={field === "date" ? "date" : "text"} value={notes[field] ?? ""}
+            <div className="game-datetime">
+              <label>試合日<Pencil /><input type="date" value={notes.date ?? ""}
+                onChange={e => props.onNote("date", e.currentTarget.value)} /></label>
+              <label>時刻<Pencil /><input type="time" value={notes.time ?? ""}
+                onChange={e => props.onNote("time", e.currentTarget.value)} /></label>
+            </div>
+            {([["event","大会名"], ["place","場所"]] as const).map(([field, label]) =>
+              <label key={field}>{label}<Pencil /><input onBlur={e => { e.currentTarget.scrollLeft = 0; }} type="text" value={notes[field] ?? ""}
                 onChange={e => props.onNote(field, e.currentTarget.value)} /></label>)}
           </div>
           <Scoreboard state={state} inningCount={inningCount} />

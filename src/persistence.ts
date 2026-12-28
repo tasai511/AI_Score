@@ -13,6 +13,8 @@ export interface GameRecord {
 export interface GameSummary {
   id: string;
   updatedAt: number;
+  date: string;
+  time: string;
   ownTeamName: string;
   opponentTeamName: string;
   ownScore: number;
@@ -51,7 +53,18 @@ export function loadGameIndex(): GameSummary[] {
     const raw = storage.getItem(INDEX_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // Earlier indexes only stored the save timestamp. Read the original
+    // game date once, without changing the score or inventing a start time.
+    return parsed.map((entry: GameSummary) => {
+      if (typeof entry.date === "string") return entry;
+      try {
+        const notes = JSON.parse(storage.getItem(GAME_KEY_PREFIX + entry.id) || "{}").notes;
+        return { ...entry, date: notes?.date || "", time: notes?.time || "" };
+      } catch {
+        return { ...entry, date: "", time: "" };
+      }
+    });
   } catch {
     return [];
   }
@@ -67,10 +80,12 @@ function saveGameIndex(index: GameSummary[]) {
   }
 }
 
-export function buildGameSummary(id: string, state: AppState): GameSummary {
+export function buildGameSummary(id: string, state: AppState, notes: Record<string, string> = {}): GameSummary {
   return {
     id,
     updatedAt: Date.now(),
+    date: notes.date || "",
+    time: notes.time || "",
     ownTeamName: state.ownTeam.shortName || state.ownTeam.name || "自チーム",
     opponentTeamName: state.opponentTeam.name || "相手チーム",
     ownScore: state.game.ownScore,
@@ -106,7 +121,7 @@ export function saveGame(id: string, record: GameRecord) {
   try {
     storage.setItem(GAME_KEY_PREFIX + id, JSON.stringify(record));
     const index = loadGameIndex();
-    const summary = buildGameSummary(id, record.state);
+    const summary = buildGameSummary(id, record.state, record.notes);
     const nextIndex = [summary, ...index.filter((entry) => entry.id !== id)];
     saveGameIndex(nextIndex);
   } catch {
