@@ -3350,30 +3350,6 @@ i.red {
 }
 .output-view { padding-top: 7px; }
 
-/* Keep the first inning's right-hand DP visible on narrow phones. */
-@media (max-width: 410px) {
-  .first-has-dp .output-col-position-cell {
-    width: 23px;
-    min-width: 23px;
-    padding-inline: 1px;
-  }
-}
-@media (max-width: 382px) {
-  .output-grid.first-has-dp { --scorebook-order-width: 30px; }
-  .first-has-dp .output-col-position-cell { width: 18px; min-width: 18px; }
-  .first-has-dp .output-col-box, .first-has-dp .output-col-number {
-    width: 24px;
-    min-width: 24px;
-    padding-inline: 1px;
-    font-size: 11px;
-  }
-  .first-has-dp .output-col-name {
-    width: clamp(66px, 100vw - 255px, 96px);
-    min-width: clamp(66px, 100vw - 255px, 96px);
-    padding-inline: 2px;
-  }
-}
-
 .game-memo {
   display: flex;
   align-items: center;

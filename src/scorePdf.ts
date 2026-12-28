@@ -138,8 +138,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   const rows = [...grid.tBodies[0].rows];
   const pitchRows = pitchers.rows.length;
   const pitchHeight = Math.min(248, pitchRows * 24);
-  // Only the scoring area is square. The pitch strip (left) and any
-  // double-play bracket (right) are outside it in the SVG coordinate space.
+  // Only the pitch strip is outside the square scoring area.
   const matrixEnd = 1382;
   const squareUnits = matrixEnd - 350;
   const headerHeight = 100 + 38;

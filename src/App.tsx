@@ -1685,27 +1685,24 @@ function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: num
   );
 }
 
-// Reserve a right margin for the entire inning column so its diamonds stay aligned.
+// All innings share the same square scoring area and left pitch strip.
 const matrixWidth = 1382;
-const dpWidth = 1740;
-// Match the 57px inside height of the 58px row. The pitch strip and
-// optional DP margin lie outside the square, as does the shared 1px rule.
-const outputColumnWidth = (paperWidth: number) => 1 + 57 * paperWidth / (matrixWidth - 350);
+const outputColumnWidth = 1 + 57 * matrixWidth / (matrixWidth - 350);
 
 function DoublePlayBracket({ part }: { part: DoublePlayPart }) {
   const paths = {
-    top: "M1400 460 Q1450 462 1450 550 V898 Q1450 1002 1500 1025",
-    middle: "M1500 0 Q1450 23 1450 127 V1025",
-    through: "M1450 0 V1025",
-    end: "M1450 0 V475 Q1450 563 1400 565",
-    bottom: "M1500 0 Q1450 23 1450 127 V475 Q1450 563 1400 565",
-    split: "M1400 375 Q1450 375 1450 465 V625 Q1450 715 1400 715"
+    top: "M1280 610 Q1320 610 1320 670 V898 Q1320 1002 1360 1025",
+    middle: "M1360 0 Q1320 23 1320 127 V1025",
+    through: "M1320 0 V1025",
+    end: "M1320 0 V415 Q1320 480 1260 480",
+    bottom: "M1360 0 Q1320 23 1320 127 V415 Q1320 480 1260 480",
+    split: "M1260 340 Q1320 340 1320 410 M1320 610 Q1320 680 1260 680"
   };
   return (
     <g className="matrix-double-play" data-part={part} fill="#171717">
       <path d={paths[part]} fill="none" stroke="#171717" strokeWidth="22" strokeLinecap="round" />
       {(part === "top" || part === "split") && (
-        <ScoreInk x={1610} y={part === "split" ? 545 : 881} width={207} size={180} text="DP" />
+        <ScoreInk x={1245} y={510} width={220} size={178} outline={24} text="DP" />
       )}
     </g>
   );
@@ -1787,7 +1784,6 @@ function ScoreMatrixGraphic({
   ghostHitType = "",
   ghostShowInningEndSlash = false,
   doublePlay,
-  paperWidth = matrixWidth,
   paper = false
 }: {
   marks: ScoreCellMark[];
@@ -1798,7 +1794,6 @@ function ScoreMatrixGraphic({
   ghostHitType?: HitType;
   ghostShowInningEndSlash?: boolean;
   doublePlay?: DoublePlayPart;
-  paperWidth?: number;
   paper?: boolean;
 }) {
   const recordedHit = getScoreHitType(marks, hitType);
@@ -1816,18 +1811,17 @@ function ScoreMatrixGraphic({
         // On the paper grid the HTML table owns the shared outer edges.
         // Draw only the internal pitch divider and dotted base guides, so
         // adjacent filled and empty cells never get doubled green borders.
-        <svg className="matrix-paper-template" viewBox={`0 0 ${paperWidth} 1025`} preserveAspectRatio="none" aria-hidden="true">
+        <svg className="matrix-paper-template" viewBox={`0 0 ${matrixWidth} 1025`} preserveAspectRatio="none" aria-hidden="true">
           <path className="matrix-paper-divider" d="M 350 0 V 1025" />
-          {paperWidth > matrixWidth && <path className="matrix-dp-divider" d={`M ${matrixWidth} 0 V 1025`} />}
           <g className="matrix-paper-guides">
-            <path d="M 856 0 V 255 M 856 765 V 1025 M 350 510 H 606 M 1106 510 H 1382" />
+            <path d={`M 856 0 V 255 M 856 765 V 1025 M 350 510 H 606 M 1106 510 H ${doublePlay === "top" || doublePlay === "split" ? 1130 : 1382}`} />
             <path d="M 856 255 L 1106 510 L 856 765 L 606 510 Z" />
           </g>
         </svg>
       ) : (
         <img src="assets/score_matrix.png" alt="" />
       )}
-      <svg className="matrix-overlay" viewBox={`0 0 ${paperWidth} 1025`} preserveAspectRatio={paper ? "none" : undefined} aria-hidden="true">
+      <svg className="matrix-overlay" viewBox={`0 0 ${matrixWidth} 1025`} preserveAspectRatio={paper ? "none" : undefined} aria-hidden="true">
         {ghostLayerMarks.length > 0 && (
           <g className="matrix-ghost">
             <ScoreMatrixMarksLayer
@@ -2234,7 +2228,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
     .map(({ inning, column }) => {
       const parts = battingOrderSlots.map(battingOrder =>
         doublePlays.get(getScoreLogKey({teamKey, inning, battingOrder, inningPlateIndex: column * 9})));
-      return { inning, column, parts, paperWidth: parts.some(Boolean) ? dpWidth : matrixWidth };
+      return { inning, column, parts };
     });
 
   function getEntry(battingOrder: number, inning: number, column: number) {
@@ -2285,7 +2279,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
         lesson={Boolean(onExplanationClose)} onClose={() => { setSelected(null); onExplanationClose?.(); }}
         onEdit={!onExplanationClose && canRedo(selected.index) ? () => { setSelected(null); onRedoAtBat(selected.index); } : undefined} />}
       <div className="output-grid-scroll">
-        <table className={columns[0]?.paperWidth === dpWidth ? "output-grid first-has-dp" : "output-grid"}>
+        <table className="output-grid">
           <thead>
             <tr>
               <th className="output-col-order">打順</th>
@@ -2295,8 +2289,8 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
               </th>
               <th className="output-col-box">左右</th>
               <th className="output-col-number">#</th>
-              {columns.map(({ inning, column, paperWidth }, index) => (
-                <th key={`${inning}-${column}`} className="output-col-inning" data-width={paperWidth} style={{ minWidth: outputColumnWidth(paperWidth) }} aria-label={`${inning}回 ${column + 1}巡目`}>
+              {columns.map(({ inning, column }, index) => (
+                <th key={`${inning}-${column}`} className="output-col-inning" data-width={matrixWidth} style={{ minWidth: outputColumnWidth }} aria-label={`${inning}回 ${column + 1}巡目`}>
                   {index >= 9 ? <span className="written-inning">{inning}</span> :
                     index + 1 !== inning && inning <= usedThrough ?
                       <><s className="printed-inning">{index + 1}</s><span className="written-inning">{inning}</span></> :
@@ -2326,7 +2320,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                   <td className="output-col-box">{player ? (player.batterBox === "left" ? "左" : "右") : ""}</td>
                   <td className="output-col-number">{player ? player.jerseyNumber : ""}</td>
                   {playerIndex === 0 &&
-                    columns.map(({ inning, column, parts, paperWidth }) => {
+                    columns.map(({ inning, column, parts }) => {
                       const found = getEntry(battingOrder, inning, column);
                       const dp = parts[battingOrder - 1];
                       const changed = found && changes.has(getScoreLogKey(found.entry));
@@ -2351,7 +2345,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                                 </svg>
                               )}
                               <ScoreMatrixGraphic
-                                doublePlay={dp} paperWidth={paperWidth}
+                                doublePlay={dp}
                                 marks={found.entry.marks}
                                 hitType={found.entry.hitType}
                                 showInningEndSlash={found.entry.showInningEndSlash}
@@ -2360,7 +2354,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                               />
                             </button>
                           ) : (
-                            <ScoreMatrixGraphic marks={[]} doublePlay={dp} paperWidth={paperWidth} className="score-matrix-output" paper />
+                            <ScoreMatrixGraphic marks={[]} doublePlay={dp} className="score-matrix-output" paper />
                           )}
                         </td>
                       );
