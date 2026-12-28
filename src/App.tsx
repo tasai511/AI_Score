@@ -557,7 +557,8 @@ export function App() {
 
   useEffect(() => {
     if (!currentGameId || activeTab !== "score" || correctionActive) return;
-    if (normalizeNumber(currentBatter?.jerseyNumber)) return;
+    // The lesson registers the opposing leadoff batter and ends before the next one.
+    if (practicing || normalizeNumber(currentBatter?.jerseyNumber)) return;
 
     const key = getCurrentBatterPromptKey(state);
     if (state.promptedBatterKeys.includes(key)) return;
@@ -568,7 +569,7 @@ export function App() {
     }));
     setForceRegistration(true);
     setDialogMode("batter");
-  }, [currentGameId, activeTab, battingTeamKey, currentBatter?.jerseyNumber, state.game.battingOrder, state.game.half, state.game.inning, state.promptedBatterKeys]);
+  }, [currentGameId, activeTab, practicing, battingTeamKey, currentBatter?.jerseyNumber, state.game.battingOrder, state.game.half, state.game.inning, state.promptedBatterKeys]);
 
   useEffect(() => {
     if (state.plate.result) setNeedsPlateConfirm(true);
@@ -2119,7 +2120,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
         {moves.length > 0 && <p>{moves.join("")}</p>}
         {finish && <p className="play-finish">{finish}</p>}
         {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
-        {lesson && <p className="lesson-finish">練習完了！ 今の5打席は保存されません。次は「新規試合」から始められます。</p>}
+        {lesson && <p className="lesson-finish">練習完了！ 練習の記録は保存されません。次は「新規試合」から始められます。</p>}
         {!lesson && !onEdit && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
       <footer>

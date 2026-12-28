@@ -18,9 +18,9 @@ const steps = {
   saveHit: [confirm, "ヒットを記録", "バッターが一塁へ。セーフならそのまま「確定」をタップします。"],
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球はボール。一塁ランナーが走りました。まず「ボール」をタップ。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁の赤いランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
-  advanceTip: [".advance-actions", "進んだ理由がわからないとき", "盗塁のほかに、キャッチャーがボールをそらして進むこともあります。迷ったら、まずアウトかセーフだけ記録しましょう。あとで「スコア出力」で補足を書いたり、マスをタップして修正できます。"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
   saveSteal: [confirm, "盗塁成功", "二塁でセーフ！「確定」で投球と盗塁を一緒に記録します。打席は引き続き2番です。"],
+  advanceTip: [".runner-button.runner-second", "進んだ理由がわからないとき", "盗塁のほかに、キャッチャーがボールをそらして進むこともあります。迷ったら、まずアウトかセーフだけ記録しましょう。あとで「スコア出力」で補足を書いたり、マスをタップして修正できます。"],
   short: [".pos-short", "ショートゴロ", "2番がショートにゴロを打ちました。最初に打球を取った「6」をタップ。"],
   throw: [".pos-first", "一塁手へ送球", "ショートからファーストへ投げました。送球を受ける一塁手の帽子「3」をタップ。"],
   cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
@@ -38,7 +38,10 @@ const steps = {
   left: [".pos-left", "5番はレフトフライ", "左に上がった打球をレフトが捕りました。帽子の「7」をタップ。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の吹き出しで「アウト」をタップします。"],
   saveFly: [confirm, "3アウトで交代", "「確定」をタップすると、攻守が入れ替わって1回裏に進みます。"],
-  output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。今の5打席が用紙にどう書かれたか確認します。"],
+  foulFly: [".foul-zone-right", "1回裏、今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁側の「△」をタップしましょう。"],
+  catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
+  saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
+  output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。まずはドリームの5打席を見てみましょう。"],
   note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "よくわからないプレーは無理に記号で書かず、見たままを補足欄に書きましょう。1番の欄に好きな言葉を入力して「次へ」をタップ。"],
   explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップ。ヒットから盗塁、ホームに帰るまでの解説が読めます。"]
 } satisfies Record<string, Instruction>;
@@ -58,10 +61,9 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: 
       if (!count) {
         if (!pending) return "ball";
         if (runners.second) return "saveSteal";
-        if (selection !== "base-second") return "steal";
-        return tipDone ? "reason" : "advanceTip";
+        return selection === "base-second" ? "reason" : "steal";
       }
-      if (!pending) return "short";
+      if (!pending) return tipDone ? "short" : "advanceTip";
       if (out) return runners.third ? "saveGround" : "toThird";
       if (selection === "base-first") return "groundOut";
       return selection === "position-3" ? "cover" : "throw";
@@ -74,6 +76,8 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: 
       return runners.second ? "saveDouble" : "double";
     case 4:
       return out ? "saveFly" : pending ? "flyOut" : "left";
+    case 5:
+      return out ? "saveFoulFly" : pending ? "catchFoul" : "foulFly";
     default: return "output";
   }
 }
