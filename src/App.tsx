@@ -2083,7 +2083,11 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfir
               return <td key={inning + "-" + column}>{column === 0 && group.length ? battingTotals(group).runs : ""}</td>;
             })}
             {statCells(records, true)}
-            <th>合計</th>
+            <td className="output-cell-supplement">
+              <Pencil />
+              <textarea aria-label="得点の補足" value={notes[teamKey + "-runs"] ?? ""}
+                onChange={event => onNote(teamKey + "-runs", event.currentTarget.value)} />
+            </td>
           </tr></tfoot>
         </table>
       </div>

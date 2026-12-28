@@ -3337,7 +3337,7 @@ i.red {
   text-align: center; font: 400 13px/15px var(--score-pen); color: black; padding: 0;
 }
 .output-grid tfoot th { height: 26px; color: var(--scorebook-green); }
-.output-grid tfoot th:first-child { position: sticky; left: 0; background: white; }
+.output-grid tfoot td.output-cell-supplement { position: relative; height: 40px; }
 .game-tables.pitching { gap: 2px; }
 .phone-shell:has(.output-view) { overflow: clip; }
 .sheet-toolbar {
