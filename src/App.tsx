@@ -1271,9 +1271,9 @@ export function App() {
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
           <div className="confirm-panel">
             <p>{correctionConflict}</p>
-            <p>元の記録は残っています。{!lastCorrection && "「次へ」で続きの打席も修正するか、"}今回の入力を見直してください。</p>
+            <p>「戻って続ける」を押すと、入力内容を残したまま修正画面に戻ります。{endsPendingPlate && !lastCorrection && "「次へ」で次の打席も修正できます。"}</p>
             <div className="confirm-actions">
-              <button type="button" className="confirm-cancel" onClick={() => setCorrectionConflict("")}>見直す</button>
+              <button type="button" className="confirm-cancel" onClick={() => setCorrectionConflict("")}>戻って続ける</button>
               <button type="button" className="confirm-ok" onClick={() => finishCorrection()}>修正を取り消す</button>
             </div>
           </div>
@@ -1973,7 +1973,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v152</small>
+      <small className="app-version">v153</small>
     </main>
   );
 }
