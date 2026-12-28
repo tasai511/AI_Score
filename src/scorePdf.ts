@@ -74,13 +74,42 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
     const col = (w - first) / (table.rows[0].cells.length - 1);
     const rowHeight = h / rowCount;
     for (let r = 0; r < rowCount; r++) {
-      const row = r === rowCount - 1 ? table.rows[table.rows.length-1] : r < table.rows.length-1 ? table.rows[r] : null;
+      const row = table.rows[r];
       for (let j = 0; j < table.rows[0].cells.length; j++) {
         const td = row?.cells[j];
         cell(x + (j ? first + (j-1)*col : 0), y + r*rowHeight, j ? col : first, rowHeight,
           td?.textContent ?? "", td?.tagName === "TH", Math.min(rowHeight*.78, td?.tagName === "TH" ? 14 : 18), !j);
       }
     }
+  }
+
+  function drawNote(value: string, x: number, y: number, w: number, boxHeight: number, initialSize: number) {
+    // Reflow the full value, including text scrolled out of the textarea.
+    let size = initialSize;
+    let lines: string[];
+    do {
+      ctx.font = "400 " + size + "px " + pen;
+      lines = [];
+      for (const para of value.split("\n")) {
+        let line = "";
+        for (const c of para) {
+          if (ctx.measureText(line+c).width > w-10) { lines.push(line); line = ""; }
+          line += c;
+        }
+        lines.push(line);
+      }
+      if (lines.length*size*1.12 <= boxHeight-3) break;
+      size--;
+    } while (size >= 6);
+    ctx.fillStyle="#111";
+    ctx.textAlign="left";
+    ctx.textBaseline="middle";
+    const step = Math.min(size*1.12,(boxHeight-3)/lines.length);
+    ctx.save();
+    ctx.translate(x+5,y+1.5);
+    ctx.scale(1,step/size/1.12);
+    lines.forEach((line,i)=>ctx.fillText(line,0,(i+.5)*size*1.12,w-10));
+    ctx.restore();
   }
 
   let y = margin;
@@ -90,9 +119,14 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
       cell(margin, y + 30*i, 78, 30, key, true, 14);
       cell(margin + 78, y + 30*i, 390, 30, value || "", false, 18, true);
     });
-    smallTable(board, margin + 482, y, inner - 482, 90, 3);
-    y += 100;
+  } else {
+    cell(margin, y, 78, 90, "試合メモ", true, 14);
+    cell(margin + 78, y, 390, 90, "");
+    if (notes.memo) drawNote(notes.memo, margin + 78, y, 390, 90, 18);
   }
+  const summary = board ?? sheet.querySelector<HTMLTableElement>(".comparison table")!;
+  smallTable(summary, margin + 482, y, inner - 482, 90, 3);
+  y += 100;
   cell(margin, y, 76, 38, side, true);
   cell(margin+76, y, inner - 152, 38, title, false, 23, true);
   cell(width-margin-76, y, 76, 38, (page+1)+" / 2", true, 15);
@@ -103,7 +137,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   const unitWidth = (inner - 278 - 6*38 - 152) / weights.reduce((sum, weight) => sum + weight, 0);
   const sizes = [38,110,26,26,26,26,26,...weights.map(weight => weight * unitWidth),...Array<number>(6).fill(38),152];
   const rows = [...grid.tBodies[0].rows];
-  const pitchRows = Math.max(page === 0 ? 6 : 10, pitchers.rows.length);
+  const pitchRows = pitchers.rows.length;
   const pitchHeight = Math.min(248, pitchRows * 24);
   const slotHeight = (height - margin - y - 28 - 26 - 46 - pitchHeight) / 9;
   const marks: (() => void)[] = [];
@@ -129,34 +163,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
           }
         });
       }
-      if (input?.value) {
-        // Reflow the full value, including text scrolled out of the textarea.
-        let size = 15;
-        let lines: string[];
-        do {
-          ctx.font = "400 " + size + "px " + pen;
-          lines = [];
-          for (const para of input.value.split("\n")) {
-            let line = "";
-            for (const c of para) {
-              if (ctx.measureText(line+c).width > w-10) { lines.push(line); line = ""; }
-              line += c;
-            }
-            lines.push(line);
-          }
-          if (lines.length*size*1.12 <= boxHeight-3) break;
-          size--;
-        } while (size >= 6);
-        ctx.fillStyle="#111";
-        ctx.textAlign="left";
-        ctx.textBaseline="middle";
-        const step = Math.min(size*1.12,(boxHeight-3)/lines.length);
-        ctx.save();
-        ctx.translate(x+5,y+1.5);
-        ctx.scale(1,step/size/1.12);
-        lines.forEach((line,i)=>ctx.fillText(line,0,(i+.5)*size*1.12,w-10));
-        ctx.restore();
-      }
+      if (input?.value) drawNote(input.value, x, y, w, boxHeight, 15);
       col += td.colSpan;
     }
     y += h;

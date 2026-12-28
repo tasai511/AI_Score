@@ -1805,14 +1805,40 @@ function Scoreboard({ state, inningCount }: { state: AppState; inningCount: numb
   );
 }
 
-function PitchTable({ state, defense, inningCount }: {state: AppState; defense: TeamKey; inningCount: number}) {
+function TeamComparison({ state, teams }: { state: AppState; teams: TeamKey[] }) {
+  const entries = getLatestScoreLogEntries(state.scoreLog).map(({entry}) => entry);
+  return <section className="game-tables comparison">
+    <div className="stat-scroll">
+      <table className="inning-stats" aria-label="両チームの打撃成績">
+        <thead><tr>
+          {["打撃成績", "打席", "安打", "二塁打", "三塁打", "本塁打", "四球", "死球", "三振"].map(label => <th key={label}>{label}</th>)}
+        </tr></thead>
+        <tbody>{teams.map(team => {
+          const records = entries.filter(e => e.teamKey === team);
+          const totals = battingTotals(records);
+          const hits = records.map(e => getScoreHitType(e.marks, e.hitType));
+          const name = team === "own" ? state.ownTeam.shortName || state.ownTeam.name || "自チーム" : getOpponentName(state);
+          return <tr key={team}>
+            <td>{name}</td><td>{totals.appearances}</td><td>{totals.hits}</td>
+            {["two-base", "three-base", "home-run"].map(type => <td key={type}>{hits.filter(hit => hit === type).length}</td>)}
+            <td>{totals.walks}</td><td>{totals.hbp}</td><td>{totals.strikeouts}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
+function PitchTable({ state, defense, inningCount, totals, slots }: {
+  state: AppState; defense: TeamKey; inningCount: number; totals: ReturnType<typeof pitchingTotals>; slots: number;
+}) {
   const batting = defense === "own" ? "opponent" : "own";
   const innings = Array.from({ length: inningCount }, (_, i) => i + 1);
   const inningHeaders = innings.map(i => <th key={i}>{i}</th>);
   const played = (i: number) => i < state.game.inning || (i === state.game.inning &&
     (state.game.half === "裏" || getBattingTeamKey(state) === batting));
   const name = defense === "own" ? state.ownTeam.shortName || state.ownTeam.name || "自チーム" : getOpponentName(state);
-  const { rows, estimated } = pitchingTotals(state, batting);
+  const { rows, estimated } = totals;
   const order = defense === "own" ? state.ownOrder : state.opponentOrder;
   const pitchers = [...rows.entries()];
   return <section className="game-tables pitching">
@@ -1823,6 +1849,9 @@ function PitchTable({ state, defense, inningCount }: {state: AppState; defense: 
         <tbody>{pitchers.map(([number, row]) => (
           <tr key={number}><td>{number ? formatPlayerLabel(order.find(p => p.jerseyNumber === number), number) : "投手不明"}</td>
             <td>{row.total}</td>{innings.map(i => <td key={i}>{row.innings[i]}</td>)}</tr>
+        ))}
+        {Array.from({ length: slots - pitchers.length }, (_, i) => (
+          <tr key={"blank-" + i} aria-hidden="true"><td /><td />{innings.map(inning => <td key={inning} />)}</tr>
         ))}</tbody>
         <tfoot><tr><th>合計</th><td>{pitchers.reduce((sum, [, r]) => sum + r.total, 0)}</td>
           {innings.map(i => <td key={i}>{pitchers.reduce((sum, [, r]) => sum + (r.innings[i] ?? 0), 0) || (played(i) ? 0 : "")}</td>)}</tr></tfoot>
@@ -1848,6 +1877,11 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inningCount = Math.max(9, state.game.inning, ...state.scoreLog.map(e => e.inning));
+  const pitching = useMemo(() => ({
+    own: pitchingTotals(state, "opponent"),
+    opponent: pitchingTotals(state, "own")
+  }), [state]);
+  const slots = Math.max(6, pitching.own.rows.size, pitching.opponent.rows.size);
   async function exportPdf() {
     if (!root.current || busy) return;
     setBusy(true);
@@ -1886,9 +1920,15 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
           </div>
           <Scoreboard state={state} inningCount={inningCount} />
         </>}
+        {i === 1 && <>
+          <label className="game-memo">試合メモ
+            <textarea value={notes.memo ?? ""} onChange={e => props.onNote("memo", e.currentTarget.value)} />
+          </label>
+          <TeamComparison state={state} teams={teams} />
+        </>}
         <h2 className="sheet-name">{i ? "後攻" : "先攻"}<span>{name}</span><small>{i+1} / 2</small></h2>
         <ScoreGrid {...props} teamKey={key} inningCount={inningCount} />
-        <PitchTable state={state} defense={key} inningCount={inningCount} />
+        <PitchTable state={state} defense={key} inningCount={inningCount} totals={pitching[key]} slots={slots} />
       </article>;
     })}
   </section>;

@@ -3416,3 +3416,32 @@ i.red {
     padding-inline: 2px;
   }
 }
+
+.game-memo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+  border: 1px solid var(--scorebook-green);
+  color: var(--scorebook-green);
+  font-size: 11px;
+  font-weight: 700;
+}
+.game-memo textarea {
+  flex: 1;
+  min-width: 0;
+  height: 71px;
+  resize: none;
+  padding: 5px 7px;
+  color: #111;
+  font: 400 16px/20px var(--score-pen);
+  border: 0;
+  border-left: 1px solid var(--scorebook-green);
+  border-radius: 0;
+}
+.game-memo textarea:focus { outline: 1px solid var(--scorebook-green); background: #fffbea; }
+.game-tables.comparison { margin-top: -1px; }
+.game-tables.pitching tbody td { height: 24px; }
+@media (max-width: 380px) {
+  .comparison .inning-stats th { font-size: 10px; }
+}
