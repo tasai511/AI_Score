@@ -1,3 +1,4 @@
+import { createSample, sampleId, practiceId } from "./sample";
 import type { AppState } from "./types";
 import { upgradeLegacyScoreLogRecord } from "./scoreRules";
 
@@ -47,7 +48,33 @@ export function createNewGameId(): string {
   return `game-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const sampleRemoved = "aiscore.sampleRemoved";
+const hintSeen = "aiscore.hintSeen";
+let sample: GameRecord | undefined;
+function defaultSample() {
+  return sample ??= createSample();
+}
+
+export function showFirstHint() {
+  try { return !getStorage()?.getItem(hintSeen); } catch { return true; }
+}
+export function dismissFirstHint() {
+  try { getStorage()?.setItem(hintSeen, "1"); } catch { /* Private browsing */ }
+}
+
+// A built-in example costs no local storage until the user edits it.
 export function loadGameIndex(): GameSummary[] {
+  const games = savedGames();
+  try {
+    if (!games.some(g => g.id === sampleId) && !getStorage()?.getItem(sampleRemoved)) {
+      const {state, notes} = defaultSample();
+      games.push(buildGameSummary(sampleId, state, notes));
+    }
+  } catch { /* Always keep real games accessible. */ }
+  return games;
+}
+
+function savedGames(): GameSummary[] {
   const storage = getStorage();
   if (!storage) return [];
   try {
@@ -57,7 +84,7 @@ export function loadGameIndex(): GameSummary[] {
     if (!Array.isArray(parsed)) return [];
     // Older indexes omitted batting order and stored only the short name.
     return parsed.map((entry: GameSummary) => {
-      if (entry.battingSide && typeof entry.date === "string") return entry;
+      if (entry.battingSide && typeof entry.date === "string") return { ...entry, time: entry.time ?? "" };
       try {
         const { state, notes } = JSON.parse(storage.getItem(GAME_KEY_PREFIX + entry.id) || "{}");
         return {
@@ -78,12 +105,9 @@ export function loadGameIndex(): GameSummary[] {
 
 function saveGameIndex(index: GameSummary[]) {
   const storage = getStorage();
-  if (!storage) return;
-  try {
-    storage.setItem(INDEX_KEY, JSON.stringify(index));
-  } catch {
-    // Storage full or unavailable: ignore, autosave will retry on next change.
-  }
+  if (!storage) return false;
+  storage.setItem(INDEX_KEY, JSON.stringify(index));
+  return true;
 }
 
 export function buildGameSummary(id: string, state: AppState, notes: Record<string, string> = {}): GameSummary {
@@ -105,9 +129,9 @@ export function buildGameSummary(id: string, state: AppState, notes: Record<stri
 
 export function loadGame(id: string): GameRecord | null {
   const storage = getStorage();
-  if (!storage) return null;
   try {
-    const raw = storage.getItem(GAME_KEY_PREFIX + id);
+    const raw = storage?.getItem(GAME_KEY_PREFIX + id);
+    if (!raw && id === sampleId && !storage?.getItem(sampleRemoved)) return structuredClone(defaultSample());
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || !parsed.state) return null;
@@ -123,17 +147,17 @@ export function loadGame(id: string): GameRecord | null {
 }
 
 export function saveGame(id: string, record: GameRecord) {
+  if (id === practiceId) return false;
   const storage = getStorage();
-  if (!storage) return;
+  if (!storage) return false;
   try {
     storage.setItem(GAME_KEY_PREFIX + id, JSON.stringify(record));
-    const index = loadGameIndex();
+    const index = savedGames();
     const summary = buildGameSummary(id, record.state, record.notes);
     const nextIndex = [summary, ...index.filter((entry) => entry.id !== id)];
-    saveGameIndex(nextIndex);
+    return saveGameIndex(nextIndex);
   } catch {
-    // Storage full or unavailable: the in-memory game continues; the next successful
-    // autosave will persist the latest state.
+    return false;
   }
 }
 
@@ -141,8 +165,9 @@ export function deleteGame(id: string) {
   const storage = getStorage();
   if (!storage) return;
   try {
+    if (id === sampleId) storage.setItem(sampleRemoved, "1");
     storage.removeItem(GAME_KEY_PREFIX + id);
-    saveGameIndex(loadGameIndex().filter((entry) => entry.id !== id));
+    saveGameIndex(savedGames().filter((entry) => entry.id !== id));
   } catch {
     // ignore
   }

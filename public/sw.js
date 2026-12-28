@@ -1,4 +1,4 @@
-const CACHE_NAME = "ai-score-v78";
+const CACHE_NAME = "ai-score-v79";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -23,9 +23,16 @@ const APP_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(APP_SHELL.map(path => new Request(path, { cache: "reload" })));
+      // First installation must work offline without reloading the open game.
+      const html = await (await cache.match("./index.html")).text();
+      const bundles = [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+\.(?:css|js))"/g)];
+      await cache.addAll(bundles.map(match => match[1]));
+      await self.skipWaiting();
+    })
   );
-  self.skipWaiting();
+
 });
 
 self.addEventListener("activate", (event) => {
@@ -33,18 +40,19 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((cacheNames) =>
       Promise.all(
         cacheNames
-          .filter((cacheName) => cacheName !== CACHE_NAME)
+          .filter((cacheName) => cacheName.startsWith("ai-score-") && cacheName !== CACHE_NAME)
           .map((cacheName) => caches.delete(cacheName))
       )
     )
   );
-  self.clients.claim();
+  event.waitUntil(self.clients.claim());
 });
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
   const requestUrl = new URL(event.request.url);
+  if (requestUrl.origin !== self.location.origin) return;
   const networkFirstExtensions = [".html", ".css", ".js", ".webmanifest", ".png", ".svg", ".jpg", ".jpeg", ".webp", ".gif", ".ico"];
   const shouldUseNetworkFirst =
     event.request.mode === "navigate" ||
@@ -54,11 +62,12 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
+          if (!networkResponse.ok) return networkResponse;
           const responseCopy = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseCopy));
           return networkResponse;
         })
-        .catch(() => caches.match(event.request).then((cachedResponse) => cachedResponse || caches.match("./index.html")))
+        .catch(() => caches.match(event.request).then((cachedResponse) => cachedResponse || (event.request.mode === "navigate" ? caches.match("./index.html") : Response.error())))
     );
     return;
   }
@@ -69,6 +78,7 @@ self.addEventListener("fetch", (event) => {
 
       return fetch(event.request)
         .then((networkResponse) => {
+          if (!networkResponse.ok) return networkResponse;
           const responseCopy = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseCopy));
           return networkResponse;
@@ -77,7 +87,7 @@ self.addEventListener("fetch", (event) => {
           if (event.request.mode === "navigate") {
             return caches.match("./index.html");
           }
-          return undefined;
+          return Response.error();
         });
     })
   );

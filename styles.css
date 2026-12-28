@@ -85,10 +85,10 @@ input {
   gap: 4px;
   align-items: center;
   width: min(100vw, 430px);
-  padding: 10px 12px 8px;
+  padding: calc(10px + var(--safe-top)) 12px 8px;
   background: rgba(255, 255, 255, 0.96);
   box-shadow: 0 1px 0 rgba(24, 39, 65, 0.08);
-  backdrop-filter: blur(10px);
+
   transform: translateX(-50%);
 }
 
@@ -931,7 +931,7 @@ thead .output-col-inning {
 }
 .title-header {
   justify-content: space-between;
-  padding: 15px 16px;
+  padding: calc(15px + var(--safe-top)) 16px 15px;
   color: var(--paper-card);
   background: var(--paper-ink);
 }
@@ -2348,7 +2348,8 @@ i.red {
 }
 
 :root {
-  --app-top-offset: 56px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --app-top-offset: calc(56px + var(--safe-top));
 }
 
 .player-row {
@@ -3528,3 +3529,68 @@ body:has(.play-popup[open]) { overflow: hidden; }
   text-overflow: clip;
   white-space: nowrap;
 }
+
+/* Keep the iPhone status area solid, with all labels below the safe inset. */
+:root { background: #153f3c; }
+.main-tabs, .title-header {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: #153f3c;
+}
+.main-tabs { inset-inline: 0; margin-inline: auto; transform: none; }
+button { touch-action: manipulation; }
+.lesson-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: transparent;
+  color: var(--paper-green);
+  text-align: left;
+  padding: 9px 13px;
+  margin: 10px 14px -7px;
+  min-height: 44px;
+  border: 1px solid #b6c9ac;
+  border-radius: 13px;
+  font-size: 15px;
+}
+.lesson-link.first-visit { background: #e6f3dc; padding-block: 13px; }
+.lesson-link svg { flex: none; }
+.lesson-link b, .sample-tag {
+  color: #153f3c; background: #ffd267; border-radius: 6px;
+  font-size: 11px; padding: 3px 6px; white-space: nowrap;
+}
+.lesson-link b { margin-left: 8px; }
+.lesson-link small { display: block; margin-top: 5px; line-height: 1.55; font-size: 12px; }
+.lesson-link > span:last-child { margin-left:auto; font-size: 23px; }
+.sample-tag { background: #dcefe1; }
+.lesson-ring, .lesson-coach, .save-warning {
+  position: fixed;
+  pointer-events: none;
+  z-index: 3000;
+}
+.lesson-ring {
+  border: 3px solid #ffcf4f; border-radius: 13px;
+  box-shadow: 0 0 0 2px #fff7d3, 0 0 0 200vmax #062621a6;
+}
+.lesson-coach, .save-warning {
+  top: 30%; inset-inline: 0; margin: auto; width: min(350px, 100vw - 24px);
+  border-radius: 16px; color: #153f3c; background: #fffdf3;
+  padding: 10px 16px 15px; box-shadow: 0 5px 20px #102e2659;
+  font-size: 14px; line-height: 1.5;
+}
+.lesson-coach[data-side]::before {
+  content: ""; position: absolute; width: 16px; height: 16px;
+  left: var(--tip); background: inherit; transform: translateX(-50%) rotate(45deg);
+}
+.lesson-coach[data-side=above]::before { bottom:-7px; }
+.lesson-coach[data-side=below]::before { top:-7px; }
+.lesson-coach header { display:flex; justify-content:space-between; align-items:center; }
+.lesson-coach header span { font-size:12px; font-weight:bold; color:#22634c; }
+.lesson-coach button {
+  pointer-events:auto; background:transparent; color:#39594f; font-size:12px;
+  min-height:38px; padding:0 8px; margin-right:-8px; text-decoration:underline;
+}
+.lesson-coach strong { font-size:17px; }
+.lesson-coach p { margin:4px 0 0; }
+.lesson-finish { color: #1b604f; background: #e6f3dc; padding: 9px; border-radius: 9px; }
+.save-warning { top: var(--app-top-offset); color:white; background:#a32520; }

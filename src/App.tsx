@@ -18,11 +18,13 @@ import type {
   TeamKey
 } from "./types";
 import { downloadSheets } from "./scorePdf";
+import { Lesson } from "./Lesson";
+import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState } from "./data";
 import { buildLaterAdvancePathD, getFlyOutArcPath, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
 import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
-import { createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
+import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
   addDelivery, explainAtBat, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
@@ -242,6 +244,11 @@ function getOpponentName(state: AppState) {
 export function App() {
   const [state, setState] = useState<AppState>(initialState);
   const [currentGameId, setCurrentGameId] = useState<string | null>(null);
+  const [hint, setHint] = useState(showFirstHint);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const justLoaded = useRef(false);
+  const practicing = currentGameId === practiceId;
+  useEffect(() => { dismissFirstHint(); }, []);
   const [gameIndex, setGameIndex] = useState<GameSummary[]>(() => loadGameIndex());
   const [preAtBatSnapshots, setPreAtBatSnapshots] = useState<StateSnapshot[]>([]);
   const preAtBatSnapshotRef = useRef<StateSnapshot>(stripScoreLog(initialState));
@@ -274,14 +281,23 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!currentGameId || correctionActive) return;
-    saveGame(currentGameId, { notes, state, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current });
+    if (!currentGameId || practicing || correctionActive) return;
+    if (justLoaded.current) {
+      justLoaded.current = false;
+      return;
+    }
+    // An animated field play is provisional. Its verdict lives in the field
+    // component, so never persist half of it as a completed play.
+    if (needsPlateConfirm || pitchAdvanceRequest) return;
+    const ok = saveGame(currentGameId, { notes, state, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current });
+    setSaveFailed(!ok);
     setGameIndex(loadGameIndex());
-  }, [state, preAtBatSnapshots, currentGameId, notes, correctionActive]);
+  }, [state, preAtBatSnapshots, currentGameId, notes, correctionActive, needsPlateConfirm, pitchAdvanceRequest]);
 
-  function handleStartNewGame() {
-    const id = createNewGameId();
-    const freshState = structuredClone(initialState);
+  function handleStartNewGame(lesson = false) {
+    setHint(false);
+    const id = lesson ? practiceId : createNewGameId();
+    const freshState = lesson ? practiceState() : structuredClone(initialState);
     freshState.game.inningPlateIndex = 0;
     const now = new Date();
     const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString();
@@ -298,13 +314,15 @@ export function App() {
   function handleResumeGame(id: string) {
     const record = loadGame(id);
     if (!record) return;
+    setHint(false);
+    justLoaded.current = true;
     setOutputTeamKey(null);
     setNotes(record.notes ?? {});
     setState(record.state);
     setPreAtBatSnapshots(record.preAtBatSnapshots);
     preAtBatSnapshotRef.current = record.currentAtBatStartSnapshot;
     clearPitchHistory();
-    setActiveTab("score");
+    setActiveTab(id === sampleId ? "output" : "score");
     setCurrentGameId(id);
   }
 
@@ -314,7 +332,30 @@ export function App() {
   }
 
   function handleReturnToTitle() {
+    if (saveFailed) {
+      requestConfirm("保存できていない変更があります。変更を破棄して一覧に戻りますか？", leaveGame);
+      return;
+    }
+    if (needsPlateConfirm || pitchAdvanceRequest) {
+      requestConfirm("未確定のプレーを取り消して試合一覧に戻りますか？", leaveGame);
+      return;
+    }
+    leaveGame();
+  }
+
+  function leaveGame() {
+    resetTransientInputState();
+    clearPitchHistory();
+    closeDialog();
+    setDragging(null);
+    setState(initialState);
+    setNotes({});
+    setPreAtBatSnapshots([]);
+    preAtBatSnapshotRef.current = stripScoreLog(initialState);
+    setSaveFailed(false);
+    justLoaded.current = false;
     setCurrentGameId(null);
+    window.scrollTo(0,0);
     setGameIndex(loadGameIndex());
   }
 
@@ -438,15 +479,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    let lastTouchEnd = 0;
     const preventDefault = (event: Event) => event.preventDefault();
     const preventMultiTouchZoom = (event: TouchEvent) => {
       if (event.touches.length > 1) event.preventDefault();
-    };
-    const preventDoubleTapZoom = (event: TouchEvent) => {
-      const now = Date.now();
-      if (now - lastTouchEnd < 320) event.preventDefault();
-      lastTouchEnd = now;
     };
     const preventZoomWheel = (event: WheelEvent) => {
       if (event.ctrlKey) event.preventDefault();
@@ -457,7 +492,6 @@ export function App() {
     document.addEventListener("gestureend", preventDefault as EventListener, { passive: false });
     document.addEventListener("touchstart", preventMultiTouchZoom, { passive: false });
     document.addEventListener("touchmove", preventMultiTouchZoom, { passive: false });
-    document.addEventListener("touchend", preventDoubleTapZoom, { passive: false });
     window.addEventListener("wheel", preventZoomWheel, { passive: false });
 
     return () => {
@@ -466,13 +500,12 @@ export function App() {
       document.removeEventListener("gestureend", preventDefault as EventListener);
       document.removeEventListener("touchstart", preventMultiTouchZoom);
       document.removeEventListener("touchmove", preventMultiTouchZoom);
-      document.removeEventListener("touchend", preventDoubleTapZoom);
       window.removeEventListener("wheel", preventZoomWheel);
     };
   }, []);
 
   useEffect(() => {
-    if (activeTab !== "score") return;
+    if (!currentGameId || activeTab !== "score") return;
 
     const scrollPosition = { x: window.scrollX, y: window.scrollY };
     const html = document.documentElement;
@@ -509,10 +542,10 @@ export function App() {
       body.style.height = previousBodyHeight;
       window.scrollTo(scrollPosition.x, scrollPosition.y);
     };
-  }, [activeTab]);
+  }, [currentGameId, activeTab]);
 
   useEffect(() => {
-    if (activeTab !== "score" || correctionActive) return;
+    if (!currentGameId || activeTab !== "score" || correctionActive) return;
     if (normalizeNumber(currentBatter?.jerseyNumber)) return;
 
     const key = getCurrentBatterPromptKey(state);
@@ -524,7 +557,7 @@ export function App() {
     }));
     setForceRegistration(true);
     setDialogMode("batter");
-  }, [activeTab, battingTeamKey, currentBatter?.jerseyNumber, state.game.battingOrder, state.game.half, state.game.inning, state.promptedBatterKeys]);
+  }, [currentGameId, activeTab, battingTeamKey, currentBatter?.jerseyNumber, state.game.battingOrder, state.game.half, state.game.inning, state.promptedBatterKeys]);
 
   useEffect(() => {
     if (state.plate.result) setNeedsPlateConfirm(true);
@@ -962,7 +995,9 @@ export function App() {
       <>
         <TitleScreen
           games={gameIndex}
-          onNewGame={handleStartNewGame}
+          hint={hint}
+          onLesson={() => handleStartNewGame(true)}
+          onNewGame={() => handleStartNewGame()}
           onResumeGame={handleResumeGame}
           onDeleteGame={handleDeleteGame}
           onRequestConfirm={requestConfirm}
@@ -996,10 +1031,24 @@ export function App() {
         ].map(([key, label]) => (
           <button
             key={key}
+            data-tab={key}
             type="button"
             className={activeTab === key ? "active" : ""}
             aria-current={activeTab === key ? "page" : undefined}
-            onClick={() => { if (key === "output" && activeTab !== "output") setOutputTeamKey(null); setActiveTab(key as TabKey); }}
+            onClick={() => {
+              if (key === activeTab) return;
+              if (needsPlateConfirm || pitchAdvanceRequest) {
+                requestConfirm("未確定のプレーを取り消して画面を移動しますか？", () => {
+                  if (pitchAdvanceRequest) resetTransientInputState();
+                  else handleRestoreHistoryStep();
+                  setOutputTeamKey(null);
+                  setActiveTab(key as TabKey);
+                });
+                return;
+              }
+              if (key === "output") setOutputTeamKey(null);
+              setActiveTab(key as TabKey);
+            }}
           >
             {label}
           </button>
@@ -1154,6 +1203,7 @@ export function App() {
             setTeamKey={setOutputTeamKey}
             notes={notes}
             onNote={(key, value) => setNotes(current => ({ ...current, [key]: value }))}
+            onLessonEnd={practicing ? leaveGame : undefined}
             onRedoAtBat={handleStartCorrection}
             canRedo={index => Boolean(preAtBatSnapshots[index])}
           />
@@ -1173,6 +1223,9 @@ export function App() {
           />
         )}
       </main>
+      {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
+      {practicing && <Lesson tab={activeTab} state={state} pending={needsPlateConfirm}
+        out={pendingFieldOuts.length > 0} onExit={leaveGame} />}
       {confirmDialogElement}
     </>
   );
@@ -1712,19 +1765,21 @@ function GameResult({ game }: { game: GameSummary }) {
 }
 
 function TitleScreen({
-  games,
+  games, hint, onLesson,
   onNewGame,
   onResumeGame,
   onDeleteGame,
   onRequestConfirm
 }: {
   games: GameSummary[];
+  hint: boolean;
+  onLesson: () => void;
   onNewGame: () => void;
   onResumeGame: (id: string) => void;
   onDeleteGame: (id: string) => void;
   onRequestConfirm: (message: string, onConfirm: () => void) => void;
 }) {
-  const ordered = [...games].sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+  const ordered = [...games].sort((a, b) => Number(a.id === sampleId) - Number(b.id === sampleId) || b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   return (
     <main className="phone-shell title-shell" aria-label="試合一覧">
       <header className="title-header">
@@ -1754,6 +1809,15 @@ function TitleScreen({
         </h1>
         <button type="button" className="title-new-game-button" onClick={onNewGame}>＋ 新規試合</button>
       </header>
+      <button type="button" className={"lesson-link" + (hint ? " first-visit" : "")} onClick={onLesson}>
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/>
+          <path d="M5 9L9 10M5 13L9 14M15 10L19 9M15 14L19 13"/>
+        </svg>
+        <span><strong>使い方</strong>{hint && <b>初めての方はここから</b>}
+          {hint && <small>タップして練習。記録は残りません。</small>}</span>
+        <span aria-hidden="true">›</span>
+      </button>
       <section className="title-game-list" aria-label="試合一覧">
         {games.length === 0 && <div className="title-empty">
           <img alt="" src="assets/school-field.svg" />
@@ -1766,12 +1830,13 @@ function TitleScreen({
                 <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
                   <rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 9h16"/>
                 </svg>
+                {game.id === sampleId && <span className="sample-tag">サンプル</span>}
                 {game.date ? game.date.replace(/-/g, "/") : "日付未設定"}
               </span>
               <GameResult game={game} />
             </button>
             <button type="button" className="title-game-delete" aria-label="この試合を削除"
-              onClick={() => onRequestConfirm("この試合の記録を削除しますか？", () => onDeleteGame(game.id))}>
+              onClick={() => onRequestConfirm(game.id === sampleId ? "サンプル試合を削除しますか？ 削除後は一覧に表示されません。" : "この試合の記録を削除しますか？", () => onDeleteGame(game.id))}>
               <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M2 5h16M7 5V2h6v3M4 5l1 13h10l1-13M8 8v7m4-7v7" />
               </svg>
@@ -1788,14 +1853,20 @@ const battingColumns = [
   ["rbi", "打点"], ["steals", "盗塁"], ["walks", "四球"], ["hbp", "死球"], ["strikeouts", "三振"]
 ] as const;
 
+// After the third out the input state is already at the next half.
+// A fresh half has no entries or live deliveries yet, so leave it blank.
+function hasLivePlate(state: AppState, team: TeamKey) {
+  return getBattingTeamKey(state) === team &&
+    Boolean(state.game.firstPitchEntered || state.plate.pitchOwners?.length || state.plate.confirmedPlayCount);
+}
+
 function Scoreboard({ state, inningCount }: { state: AppState; inningCount: number }) {
   const teams: TeamKey[] = state.ownTeam.battingSide === "top" ? ["own", "opponent"] : ["opponent", "own"];
   const name = (key: TeamKey) => key === "own" ? state.ownTeam.name || state.ownTeam.shortName || "自チーム" : getOpponentName(state);
   const innings = Array.from({ length: inningCount }, (_, i) => i + 1);
   const entries = getLatestScoreLogEntries(state.scoreLog).map(item => item.entry);
   const inningHeaders = innings.map(i => <th key={i}>{i}</th>);
-  const played = (team: TeamKey, i: number) => i < state.game.inning ||
-    (i === state.game.inning && (team === teams[0] || state.game.half === "裏"));
+  const played = (team: TeamKey, i: number) => i === state.game.inning && hasLivePlate(state, team);
   return (
     <section className="game-tables" aria-label="試合集計">
       <div className="stat-scroll">
@@ -1843,8 +1914,8 @@ function PitchTable({ state, defense, inningCount, totals, slots }: {
 }) {
   const batting = defense === "own" ? "opponent" : "own";
   const innings = Array.from({ length: inningCount }, (_, i) => i + 1);
-  const played = (i: number) => i < state.game.inning || (i === state.game.inning &&
-    (state.game.half === "裏" || getBattingTeamKey(state) === batting));
+  const played = (i: number) => (i === state.game.inning && hasLivePlate(state, batting)) ||
+    state.scoreLog.some(entry => entry.teamKey === batting && entry.inning === i);
   const name = defense === "own" ? state.ownTeam.name || state.ownTeam.shortName || "自チーム" : getOpponentName(state);
   const { rows, estimated } = totals;
   const order = defense === "own" ? state.ownOrder : state.opponentOrder;
@@ -1882,6 +1953,7 @@ function PitchTable({ state, defense, inningCount, totals, slots }: {
 
 
 interface SheetProps {
+  onLessonEnd?: () => void;
   state: AppState;
   teamKey: TeamKey;
   notes: Record<string, string>;
@@ -1941,7 +2013,7 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
   }, [teamKey, notes, state]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const inningCount = Math.max(9, state.game.inning, ...state.scoreLog.map(e => e.inning));
+  const inningCount = Math.max(9, hasLivePlate(state,getBattingTeamKey(state)) ? state.game.inning : 0, ...state.scoreLog.map(e => e.inning));
   const pitching = useMemo(() => ({
     own: pitchingTotals(state, "opponent"),
     opponent: pitchingTotals(state, "own")
@@ -2001,7 +2073,8 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
   </section>;
 }
 
-function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit }: {
+function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson }: {
+  lesson?: boolean;
   anchor: HTMLElement; entry: ScoreLogEntry; records: ScoreLogEntry[]; half: string; rbi: number;
   onClose: () => void; onEdit?: () => void;
 }) {
@@ -2039,17 +2112,18 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit }: {
         {moves.length > 0 && <p>{moves.join("")}</p>}
         {finish && <p className="play-finish">{finish}</p>}
         {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
-        {!onEdit && <p>打席開始時の記録がないため修正できません。</p>}
+        {lesson && <p className="lesson-finish">練習完了！ 今の2打席は保存されません。次は「新規試合」から始められます。</p>}
+        {!lesson && !onEdit && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
       <footer>
-        <button type="button" onClick={onClose}>閉じる</button>
+        <button type="button" onClick={onClose}>{lesson ? "練習を終えて一覧へ" : "閉じる"}</button>
         {onEdit && <button type="button" onClick={onEdit}><Pencil />修正</button>}
       </footer>
     </div>
   </dialog>;
 }
 
-function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
+function ScoreGrid({ state, teamKey, onLessonEnd, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
   const order = teamKey === "own" ? state.ownOrder : state.opponentOrder;
   const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
   const records = entries.map(({entry}) => entry);
@@ -2059,7 +2133,7 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, canRedo, inning
   const battingOrderSlots = Array.from({ length: 9 }, (_, index) => index + 1);
 
   // Extra trips through the order use the next printed column on this side only.
-  const usedThrough = Math.max(state.game.inning, ...records.map(entry => entry.inning));
+  const usedThrough = Math.max(hasLivePlate(state,teamKey) ? state.game.inning : 0, ...records.map(entry => entry.inning));
   const columns = getScorebookColumns(records, inningCount)
     .filter(({ inning }, index) => index < 9 || inning <= usedThrough)
     .map(({ inning, column }) => {
@@ -2113,8 +2187,8 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, canRedo, inning
       {selected && current && <PlayPopup anchor={selected.anchor} entry={current} records={records}
         half={(state.ownTeam.battingSide === "top") === (teamKey === "own") ? "表" : "裏"}
         rbi={credits.get(getScoreLogKey(current)) ?? 0}
-        onClose={() => setSelected(null)}
-        onEdit={canRedo(selected.index) ? () => { setSelected(null); onRedoAtBat(selected.index); } : undefined} />}
+        lesson={Boolean(onLessonEnd)} onClose={onLessonEnd ?? (() => setSelected(null))}
+        onEdit={!onLessonEnd && canRedo(selected.index) ? () => { setSelected(null); onRedoAtBat(selected.index); } : undefined} />}
       <div className="output-grid-scroll">
         <table className={columns[0]?.paperWidth === dpWidth ? "output-grid first-has-dp" : "output-grid"}>
           <thead>

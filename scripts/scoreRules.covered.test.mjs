@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
 
+const modules = new Map();
 async function importTypeScript(path) {
   const source = await readFile(path, "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -12,8 +13,11 @@ async function importTypeScript(path) {
     },
     fileName: path
   });
-  const encoded = Buffer.from(`${outputText}\n//# sourceURL=${path}.js`).toString("base64");
-  return import(`data:text/javascript;base64,${encoded}`);
+  const linked = outputText.replace(/from "(\.\/\w+)"/g, (_, name) => 'from "' + modules.get(name) + '"');
+  const encoded = Buffer.from(`${linked}\n//# sourceURL=${path}.js`).toString("base64");
+  const url = `data:text/javascript;base64,${encoded}`;
+  modules.set(path.replace("src/", "./").replace(".ts",""),url);
+  return import(url);
 }
 
 const data = await importTypeScript("src/data.ts");
@@ -1426,5 +1430,45 @@ function countPathCommand(path, command) {
   const twice = confirmLoggedPlate(rules.applyHomeRun(makeWalkGame(12).state,"9"));
   assert.match(explainRun(twice,0), /四球/);
   assert.match(explainRun(twice,9), /4番のバッターがライトの頭上を越えるホームラン/);
+}
+// The example must be an editable game, not a detached score sheet.
+{
+  const sample = await importTypeScript("src/sample.ts");
+  const storage = await importTypeScript("src/persistence.ts");
+  const map = new Map();
+  globalThis.window = {localStorage:{
+    getItem:k => map.get(k) ?? null, setItem:(k,v) => map.set(k,v), removeItem:k => map.delete(k)
+  }};
+  try {
+    assert.equal(storage.loadGameIndex().length,1);
+    const game = storage.loadGame(sample.sampleId);
+    const {state,preAtBatSnapshots} = game;
+    const log = state.scoreLog;
+    assert.equal(preAtBatSnapshots.length,log.length);
+    assert.equal(new Set(log.map(rules.getScoreLogKey)).size,77);
+    for (const [i,entry] of log.entries()) {
+      assert.equal(rules.getCurrentScoreLogKey(preAtBatSnapshots[i]),rules.getScoreLogKey(entry));
+    }
+    assert.deepEqual(rules.recountScoresFromLog(log), {own:12,opponent:9});
+    assert.equal(rules.getDoublePlayParts(log).size,6);
+    assert.ok(log.some(e=>e.pinchHitFor));
+    for (const team of ["own","opponent"]) {
+      const entries = log.filter(e=>e.teamKey===team);
+      assert.equal(entries.filter(e=>e.showInningEndSlash).length,7);
+      assert.ok(entries.some(e=>e.inningPlateIndex===9));
+      assert.equal(rules.pitchingTotals(state,team).sum.outs,21);
+    }
+    assert.equal(map.size,0);
+    assert.equal(storage.saveGame(sample.practiceId,game),false);
+    assert.equal(map.size,0);
+    const fresh = sample.practiceState();
+    storage.saveGame("real",{state:fresh,preAtBatSnapshots:[],currentAtBatStartSnapshot:storage.stripScoreLog(fresh)});
+    const before = map.get("aiscore.game.real");
+    storage.saveGame(sample.sampleId,game);
+    storage.deleteGame(sample.sampleId);
+    assert.equal(storage.loadGame(sample.sampleId),null);
+    assert.deepEqual(storage.loadGameIndex().map(g=>g.id),["real"]);
+    assert.equal(map.get("aiscore.game.real"),before);
+  } finally { delete globalThis.window; }
 }
 console.log("scoreRules covered tests passed");

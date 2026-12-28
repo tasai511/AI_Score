@@ -1,13 +1,7 @@
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    let refreshing = false;
-
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (refreshing) return;
-      refreshing = true;
-      window.location.reload();
-    });
-
+    // The shell is cached by the worker itself. A controller change must
+    // not restart a lesson or discard an unconfirmed play.
     navigator.serviceWorker
       .register("./sw.js", { updateViaCache: "none" })
       .then((registration) => registration.update())
