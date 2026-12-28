@@ -52,7 +52,7 @@ const steps = {
   foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁側の「△」をタップしましょう。"],
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
-  registerSecond: [".opponent-batter-form", "背番号が未登録な選手が打席に立ちました。背番号を登録しましょう", "2番の背番号に「7」を入力して「登録」をタップ。背番号が見えないときは「スキップ」で進めます。"],
+  registerSecond: [".opponent-batter-form", "未登録の選手が打席に立ちました", "背番号がわかれば登録しましょう。わからなければスキップできます。ここでは背番号「2」を入力して「登録」をタップしましょう。"],
   over: [".over-center", "相手の2番がセンターオーバー", "打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
   double: [".runner-button.runner-first", "二塁まで走りました", "バッターは一塁を回って二塁まで走りました。一塁のランナーを二塁ベースまで動かして離しましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
@@ -367,7 +367,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
-      {editing && <span className="lesson-prompt">{step === "registerSecond" ? "「7」を登録、またはスキップ" : "3番の背番号に「3」を入力"}</span>}
+      {editing && <span className="lesson-prompt">{step === "registerSecond" ? "背番号「2」を入力して「登録」をタップ" : "3番の背番号に「3」を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onPointerDown={event => { if (editing) event.preventDefault(); }}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>{introTab === "output" ? "練習を始める" : "次へ"}</button>}

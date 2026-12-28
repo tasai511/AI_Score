@@ -1237,7 +1237,7 @@ export function App() {
           <PlayerDialog
             state={state}
             mode={dialogMode}
-            practiceJersey={lesson === "registerSecond" ? "7" : undefined}
+            practiceJersey={lesson === "registerSecond" ? "2" : undefined}
             forceRegistration={forceRegistration}
             ownBatting={ownBatting}
             closeDialog={closeDialog}
@@ -1944,7 +1944,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v142</small>
+      <small className="app-version">v143</small>
     </main>
   );
 }
