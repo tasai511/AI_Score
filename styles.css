@@ -3589,7 +3589,10 @@ button { touch-action: manipulation; }
 main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-origin { position: absolute; top: 0; left: 0; pointer-events: none; }
 .lesson-origin ~ :is(.lesson-ring, .lesson-coach) { position: absolute; }
-.score-cell:has([data-foul-guide]) {
+.guide-pitches .score-cell::after {
+  content: ""; position: absolute; inset: 0 0 0 25.33%; background: #062621a6;
+}
+.guide-pitches .score-cell {
   transform: translateY(var(--lesson-score-offset, 0px));
   z-index: 3001;
   pointer-events: none;

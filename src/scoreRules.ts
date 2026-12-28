@@ -1678,7 +1678,7 @@ function projectEarnedRuns(state: AppState) {
   return { decisions, reconstruction: { outs, actualOuts: game.outs, runners } };
 }
 
-function settleEarnedRuns(state: AppState) {
+export function settleEarnedRuns(state: AppState) {
   const { decisions, reconstruction } = projectEarnedRuns(state);
   state.game.earnedRunState = reconstruction;
   if (!decisions.size) return;

@@ -1487,4 +1487,55 @@ function countPathCommand(path, command) {
     assert.equal(map.get("aiscore.game.real"),before);
   } finally { delete globalThis.window; }
 }
+{
+  const { createSample } = await importTypeScript("src/sample.ts");
+  const { startCorrection, mergeCorrection } = await importTypeScript("src/correction.ts");
+  const original = createSample();
+  const saved = clone(original);
+  const hit = (state, dir) => rules.advanceRunner({...state, plate:rules.addDelivery(state)}, "batter", "hit", dir);
+  const revise = (game, i, play) => {
+    const edit = startCorrection(game, i);
+    return mergeCorrection(game, confirmLoggedPlate(play(edit.state)), [...edit.starts, snapshotState(edit.state)]);
+  };
+  const changed = revise(original, 1, s => hit(s,"9")).record;
+  const marks = (game,i) => game.state.scoreLog[i].marks.map(m => m.text);
+  assert.deepEqual(marks(changed,1), ["","9","","S","","(3)","(4)","l"]);
+  assert.deepEqual(changed.state.scoreLog.slice(2), original.state.scoreLog.slice(2));
+  assert.deepEqual(changed.state.scoreLog[0],original.state.scoreLog[0]);
+  assert.equal(changed.state.game.ownScore,12);
+  const second = revise(changed, 2, s => {
+    s = rules.advanceRunner(rules.applyPitch(s,"ball"), "first","passed-ball");
+    return hit(rules.confirmPlateAppearance(rules.classifyCurrentPlay(s)),"8");
+  }).record;
+  assert.deepEqual(marks(second,1), ["","9","","P","(3)","","(4)","l"]);
+  assert.equal(second.preAtBatSnapshots[3].game.runners.second.scoreAdvances[1].reason,"passed-ball");
+  const dp = revise(original,7,s => hit(s,"8")).record;
+  assert.equal(rules.getDoublePlayParts(dp.state.scoreLog).get(rules.getScoreLogKey(dp.state.scoreLog[7])), "top");
+  assert(marks(dp,7).includes("6-4"));
+  assert(!marks(dp,7).includes("B"));
+  assert.match(revise(original,1,s=>rules.moveRunnerToDestination(hit(s,"9"),"batter","second","hit")).conflict,/3番の打席/);
+  assert.deepEqual(original,saved);
+  // Re-enter two consecutive plates and keep a partially recorded live plate.
+  const live = makeWalkGame(3);
+  live.state = rules.confirmPlateAppearance(rules.applyPitch(live.state, "strike"));
+  const edit = startCorrection(live, 0);
+  const one = confirmLoggedPlate(hit(edit.state,"8"));
+  const two = confirmLoggedPlate(hit(one,"9"));
+  const merged = mergeCorrection(live, two, [snapshotState(edit.state), snapshotState(one)]).record;
+  assert.deepEqual(merged.state.plate,live.state.plate);
+  assert.equal(merged.state.game.runners.third.scoreCard.hitLocation,"8");
+  assert.equal(merged.currentAtBatStartSnapshot.game.runners.second.scoreCard.hitLocation,"9");
+  assert.equal(merged.preAtBatSnapshots.length,3);
+  assert.deepEqual(merged.state.scoreLog[2],live.state.scoreLog[2]);
+  const walks = makeWalkGame(12);
+  const first = revise(walks,0,s=>hit(s,"7")).record;
+  assert.deepEqual(first.state.scoreLog[9],walks.state.scoreLog[9]);
+  assert.equal(first.state.game.ownScore,9);
+  const error = revise(walks,0,s=>rules.applyInitialFieldError({...s,plate:rules.addDelivery(s)},"5")).record;
+  assert.equal(error.state.scoreLog[0].marks.find(m=>m.kind==="score").text,"");
+  assert.equal(error.state.game.ownScore,9);
+  assert.equal(error.state.game.earnedRunState.outs,1);
+  const restored = revise(error,0,s=>hit(s,"8")).record;
+  assert.equal(restored.state.scoreLog[0].marks.find(m=>m.kind==="score").text,"E");
+}
 console.log("scoreRules covered tests passed");

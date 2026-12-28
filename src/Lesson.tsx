@@ -100,7 +100,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const viewport = editing ? window.visualViewport : null;
-    const scoreView = step === "foul" || step === "saveFoul"
+    const scoreView = ["strike", "saveStrike", "foul", "saveFoul"].includes(step)
       ? document.querySelector<HTMLElement>(".score-view") : null;
     let target: HTMLElement | null = null;
     let frame = 0;
@@ -113,6 +113,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
         if (el && el !== document.activeElement && !el.closest(".main-tabs, .is-dragging")) el.scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
       }
       // On short phones the field scrolls to the active control. Keep the pitch mark in view.
+      scoreView?.classList.add("guide-pitches");
       if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
       const rect = el?.getBoundingClientRect();
       const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
@@ -191,6 +192,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
     window.addEventListener("keydown",keys,true);
     for (const name of ["click","pointerdown","focusin"]) window.addEventListener(name,guard,true);
     return () => {
+      scoreView?.classList.remove("guide-pitches");
       scoreView?.style.removeProperty("--lesson-score-offset");
       cancelAnimationFrame(settle);
       observer.disconnect();

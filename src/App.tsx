@@ -16,6 +16,7 @@ import type {
   TabKey,
   TeamKey
 } from "./types";
+import { startCorrection, mergeCorrection } from "./correction";
 import { downloadSheets } from "./scorePdf";
 import { ScoreInk } from "./ScoreInk";
 import { Lesson, lessonStep, lessonDestination } from "./Lesson";
@@ -72,7 +73,6 @@ import {
   isOwnBattingNow,
   moveRunnerToDestination,
   normalizeNumber,
-  recountScoresFromLog,
   refreshScoreLogWithRunners,
   shouldShowScorebookInningEndSlash,
   type ScoreCellPendingOut
@@ -100,7 +100,7 @@ type CorrectionSession = {
   returnState: AppState;
   returnHistory: AppState[];
   returnPreAtBatStart: StateSnapshot;
-  preSessionLog: ScoreLogEntry[];
+  startIndex: number;
 };
 
 const FIELD_IMAGE_WIDTH = 1254;
@@ -274,6 +274,7 @@ export function App() {
   const [advanceTipDone, setAdvanceTipDone] = useState(false);
   const [lessonNoteDone, setLessonNoteDone] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [correctionConflict, setCorrectionConflict] = useState("");
   const [correctionActive, setCorrectionActive] = useState(false);
   const correctionRef = useRef<CorrectionSession | null>(null);
 
@@ -387,40 +388,42 @@ export function App() {
   }
 
   function handleStartCorrection(index: number) {
-    const snapshot = preAtBatSnapshots[index];
-    if (!snapshot) return;
-    // Correction re-records from this at-bat's start against its original context. The old
-    // record stays in scoreLog as a grayed-out ghost template; each confirm appends a fresh
-    // entry that supersedes the old one in the output grid (latest entry per cell wins).
+    const edit = startCorrection({ state, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current }, index);
+    if (!edit) return;
     correctionRef.current = {
       originalSnapshots: preAtBatSnapshots,
       returnState: structuredClone(state),
       returnHistory: historyStackRef.current,
       returnPreAtBatStart: preAtBatSnapshotRef.current,
-      preSessionLog: state.scoreLog
+      startIndex: edit.starts.length
     };
     historyStackRef.current = [];
     setHistoryDepth(0);
-    const restoredState: AppState = { ...structuredClone(snapshot), scoreLog: state.scoreLog };
-    setState(restoredState);
-    preAtBatSnapshotRef.current = structuredClone(snapshot);
+    setState(edit.state);
+    setPreAtBatSnapshots(edit.starts);
+    preAtBatSnapshotRef.current = stripScoreLog(edit.state);
     setCorrectionActive(true);
     resetTransientInputState();
     setActiveTab("score");
   }
 
-  const stagedCount = state.scoreLog.length - (correctionRef.current?.preSessionLog.length ?? state.scoreLog.length);
+  const stagedCount = state.scoreLog.length - (correctionRef.current?.startIndex ?? state.scoreLog.length);
 
-  function finishCorrection(log?: ScoreLogEntry[]) {
+  function finishCorrection(edited?: AppState, starts = preAtBatSnapshots) {
     const session = correctionRef.current;
     if (!session) return;
-    if (log) {
-      const scores = recountScoresFromLog(log);
-      setState({
-        ...session.returnState,
-        scoreLog: log,
-        game: { ...session.returnState.game, ownScore: scores.own, opponentScore: scores.opponent }
-      });
+    if (edited) {
+      const result = mergeCorrection({
+        state: session.returnState, preAtBatSnapshots: session.originalSnapshots,
+        currentAtBatStartSnapshot: session.returnPreAtBatStart
+      }, edited, starts);
+      if ("conflict" in result) {
+        setCorrectionConflict(result.conflict);
+        return;
+      }
+      setState(result.record.state);
+      setPreAtBatSnapshots(result.record.preAtBatSnapshots);
+      preAtBatSnapshotRef.current = result.record.currentAtBatStartSnapshot;
       // Old live undo frames contain the pre-edit log and would undo the whole correction.
       clearPitchHistory();
     } else {
@@ -428,8 +431,9 @@ export function App() {
       setPreAtBatSnapshots(session.originalSnapshots);
       historyStackRef.current = session.returnHistory;
       setHistoryDepth(session.returnHistory.length);
+      preAtBatSnapshotRef.current = session.returnPreAtBatStart;
     }
-    preAtBatSnapshotRef.current = session.returnPreAtBatStart;
+    setCorrectionConflict("");
     correctionRef.current = null;
     setCorrectionActive(false);
     resetTransientInputState();
@@ -443,7 +447,7 @@ export function App() {
   const currentOpponentBatter = getCurrentOpponentBatter(state);
   const correctionGhostEntry = (() => {
     if (!correctionActive || !correctionRef.current) return null;
-    const log = correctionRef.current.preSessionLog;
+    const log = correctionRef.current.returnState.scoreLog;
     for (let index = log.length - 1; index >= 0; index -= 1) {
       const entry = log[index];
       if (getScoreLogKey(entry) === getCurrentScoreLogKey(state)) {
@@ -831,7 +835,8 @@ export function App() {
   const lastCorrection = (() => {
     if (!pendingCorrection || !endsPendingPlate) return false;
     const nextKey = getCurrentScoreLogKey(confirmPlateAppearance(pendingCorrection, pendingFieldErrors.length > 0));
-    return !correctionRef.current?.preSessionLog.some(entry => getScoreLogKey(entry) === nextKey);
+    const next = getLatestScoreLogEntries(correctionRef.current!.returnState.scoreLog)[state.scoreLog.length + 1];
+    return !next || getScoreLogKey(next.entry) !== nextKey;
   })();
 
   function handleConfirmPlate(finish = false) {
@@ -847,14 +852,14 @@ export function App() {
 
     if (endsAtBat) {
       const startSnapshot = preAtBatSnapshotRef.current;
+      if (finish) {
+        finishCorrection(nextState, [...preAtBatSnapshots, startSnapshot]);
+        return;
+      }
       setPreAtBatSnapshots((current) => [...current, startSnapshot]);
       preAtBatSnapshotRef.current = stripScoreLog(nextState);
     }
 
-    if (finish && endsAtBat) {
-      finishCorrection(nextState.scoreLog);
-      return;
-    }
     setState(nextState);
     setPendingFieldOuts([]);
     setPendingFieldErrors([]);
@@ -1018,7 +1023,7 @@ export function App() {
             disabled={plateActionsLocked || Boolean(pitchAdvanceRequest) || (needsPlateConfirm
               ? !endsPendingPlate
               : !stagedCount || Boolean(state.plate.pitches.length || state.plate.confirmedPlayCount || fieldSelection))}
-            onClick={() => needsPlateConfirm ? handleConfirmPlate(true) : finishCorrection(state.scoreLog)}>確定</button>
+            onClick={() => needsPlateConfirm ? handleConfirmPlate(true) : finishCorrection(state)}>確定</button>
         </nav>
       ) : (
       <nav className="main-tabs" aria-label="メインメニュー">
@@ -1097,7 +1102,7 @@ export function App() {
                       </button>
                     </div>
                   </div>
-                  <ScoreCell foulGuide={lesson === "foul" ? "preview" : lesson === "saveFoul" ? "recorded" : undefined} state={state} pendingOuts={pendingFieldOuts} ghostEntry={correctionGhostEntry} />
+                  <ScoreCell state={state} pendingOuts={pendingFieldOuts} ghostEntry={correctionGhostEntry} />
                 </div>
                 <RunnerScoreStrip state={state} baseState={runnerScoreBaseState} pendingOuts={pendingFieldOuts} pendingErrors={pendingFieldErrors} />
               </div>
@@ -1235,6 +1240,18 @@ export function App() {
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
           : lesson === "note" ? () => setLessonNoteDone(true) : undefined}
         waiting={["saveHit","throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
+      {correctionConflict && (
+        <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
+          <div className="confirm-panel">
+            <p>{correctionConflict}</p>
+            <p>元の記録は残っています。{!lastCorrection && "「次へ」で続きの打席も修正するか、"}今回の入力を見直してください。</p>
+            <div className="confirm-actions">
+              <button type="button" className="confirm-cancel" onClick={() => setCorrectionConflict("")}>見直す</button>
+              <button type="button" className="confirm-ok" onClick={() => finishCorrection()}>修正を取り消す</button>
+            </div>
+          </div>
+        </div>
+      )}
       {confirmDialogElement}
     </>
   );
@@ -1681,7 +1698,6 @@ function ScoreMatrixMarksLayer({
 }
 
 function ScoreMatrixGraphic({
-  foulGuide,
   marks,
   hitType = "",
   className = "",
@@ -1693,7 +1709,6 @@ function ScoreMatrixGraphic({
   paperWidth = matrixWidth,
   paper = false
 }: {
-  foulGuide?: "preview" | "recorded";
   marks: ScoreCellMark[];
   hitType?: HitType;
   className?: string;
@@ -1713,7 +1728,6 @@ function ScoreMatrixGraphic({
   const ghostOutcomeMarks = mainHasOutcome ? [] : (ghostMarks ?? []).filter((mark) => mark.kind !== "pitch");
   const ghostLayerMarks = [...ghostPitchRemainder, ...ghostOutcomeMarks];
   const pitchTotal = mainPitchCount + ghostPitchRemainder.length;
-  const guide = foulGuide && getPitchSymbolCoordinate(1, 2);
 
   return (
     <div className={`score-matrix ${className}`.trim()} data-hit-type={recordedHit || undefined} title={hitName}>
@@ -1733,15 +1747,6 @@ function ScoreMatrixGraphic({
         <img src="assets/score_matrix.png" alt="" />
       )}
       <svg className="matrix-overlay" viewBox={`0 0 ${paperWidth} 1025`} preserveAspectRatio={paper ? "none" : undefined} aria-hidden="true">
-        {guide && (
-          <g data-foul-guide={foulGuide} transform={`translate(${guide.x} ${guide.y})`}>
-            <rect x="-125" y="-77" width="250" height="154" rx="52" fill="#fff1a9"
-              stroke="#ffb91c" strokeWidth="24" strokeDasharray={foulGuide === "preview" ? "36 20" : undefined} />
-            {foulGuide === "preview" && <g opacity=".48">
-              {renderScorePitchSymbol("△", 0, 0, getPitchSymbolLayout(2).symbolScale, "preview")}
-            </g>}
-          </g>
-        )}
         {ghostLayerMarks.length > 0 && (
           <g className="matrix-ghost">
             <ScoreMatrixMarksLayer
@@ -2313,12 +2318,10 @@ function ScoreGrid({ state, teamKey, onLessonEnd, notes, onNote, onRedoAtBat, ca
 }
 
 function ScoreCell({
-  foulGuide,
   state,
   pendingOuts = [],
   ghostEntry = null
 }: {
-  foulGuide?: "preview" | "recorded";
   state: AppState;
   pendingOuts?: PendingFieldOut[];
   ghostEntry?: ScoreLogEntry | null;
@@ -2332,7 +2335,6 @@ function ScoreCell({
         marks={marks}
         hitType={hitType}
         className="score-matrix-current"
-        foulGuide={foulGuide}
         showInningEndSlash={showInningEndSlash}
         ghostMarks={ghostEntry?.marks}
         ghostHitType={ghostEntry?.hitType ?? ""}
