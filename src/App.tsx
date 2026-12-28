@@ -1541,6 +1541,9 @@ function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: num
 // Reserve a right margin for the entire inning column so its diamonds stay aligned.
 const matrixWidth = 1382;
 const dpWidth = 1740;
+// Match the 57px inside height of the 58px row. The pitch strip and
+// optional DP margin lie outside the square, as does the shared 1px rule.
+const outputColumnWidth = (paperWidth: number) => 1 + 57 * paperWidth / (matrixWidth - 350);
 
 function DoublePlayBracket({ part }: { part: DoublePlayPart }) {
   const paths = {
@@ -2001,7 +2004,7 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfir
               <th className="output-col-box">左右</th>
               <th className="output-col-number">#</th>
               {columns.map(({ inning, column, paperWidth }) => (
-                <th key={`${inning}-${column}`} className="output-col-inning" data-width={paperWidth} style={{ minWidth: 76 * paperWidth / matrixWidth }} aria-label={`${inning}回 ${column + 1}巡目`}>
+                <th key={`${inning}-${column}`} className="output-col-inning" data-width={paperWidth} style={{ minWidth: outputColumnWidth(paperWidth) }} aria-label={`${inning}回 ${column + 1}巡目`}>
                   {column === 0 ? inning : `${inning} (${column + 1})`}
                 </th>
               ))}
