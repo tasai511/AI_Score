@@ -1,4 +1,4 @@
-import { createSample, sampleId, practiceId } from "./sample";
+import { createSample, sampleOpponent, sampleId, practiceId } from "./sample";
 import type { AppState } from "./types";
 import { upgradeLegacyScoreLogRecord } from "./scoreRules";
 
@@ -65,6 +65,8 @@ export function dismissFirstHint() {
 // A built-in example costs no local storage until the user edits it.
 export function loadGameIndex(): GameSummary[] {
   const games = savedGames();
+  const example = games.find(g => g.id === sampleId);
+  if (example?.opponentTeamName === "青空スターズ") example.opponentTeamName = sampleOpponent;
   try {
     if (!games.some(g => g.id === sampleId) && !getStorage()?.getItem(sampleRemoved)) {
       const {state, notes} = defaultSample();
@@ -140,6 +142,11 @@ export function loadGame(id: string): GameRecord | null {
       preAtBatSnapshots: Array.isArray(parsed.preAtBatSnapshots) ? parsed.preAtBatSnapshots : [],
       currentAtBatStartSnapshot: parsed.currentAtBatStartSnapshot ?? stripScoreLog(parsed.state as AppState)
     });
+    if (id === sampleId && record.state.opponentTeam.name === "青空スターズ") {
+      for (const snapshot of [record.state, ...record.preAtBatSnapshots, record.currentAtBatStartSnapshot]) {
+        if (snapshot?.opponentTeam?.name === "青空スターズ") snapshot.opponentTeam.name = sampleOpponent;
+      }
+    }
     return { ...record, notes: parsed.notes ?? {} };
   } catch {
     return null;

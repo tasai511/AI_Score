@@ -9,6 +9,7 @@ import {
 } from "./scoreRules";
 
 export const sampleId = "sample";
+export const sampleOpponent = "東村山3RISE";
 export const practiceId = "practice";
 
 export function practiceState() {
@@ -29,6 +30,7 @@ export function practiceState() {
 // Reuse live scoring and save the real pre-at-bat situations for corrections.
 export function createSample(): GameRecord {
   let s = practiceState();
+  s.opponentTeam.name = sampleOpponent;
   const snapshots: StateSnapshot[] = [];
   function snapshot() {
     const { scoreLog, ...rest } = s;
