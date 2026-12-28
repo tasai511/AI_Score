@@ -98,9 +98,10 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   cell(width-margin-76, y, 76, 38, (page+1)+" / 2", true, 15);
   y += 38;
 
-  const innings = grid.querySelectorAll("thead .output-col-inning").length;
-  const colWidth = (inner - 278 - 6*38 - 152) / innings;
-  const sizes = [38,110,26,26,26,26,26,...Array<number>(innings).fill(colWidth),...Array<number>(6).fill(38),152];
+  const weights = [...grid.querySelectorAll<HTMLElement>("thead .output-col-inning")].map(th => Number(th.dataset.width));
+  const innings = weights.length;
+  const unitWidth = (inner - 278 - 6*38 - 152) / weights.reduce((sum, weight) => sum + weight, 0);
+  const sizes = [38,110,26,26,26,26,26,...weights.map(weight => weight * unitWidth),...Array<number>(6).fill(38),152];
   const rows = [...grid.tBodies[0].rows];
   const pitchRows = Math.max(page === 0 ? 6 : 10, pitchers.rows.length);
   const pitchHeight = Math.min(248, pitchRows * 24);
