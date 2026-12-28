@@ -1,19 +1,19 @@
 ﻿import type { AppState, BatterBox, Player } from "./types";
 
 const ownPlayers: Omit<Player, "rowId" | "batterBox">[] = [
-  { battingOrder: "1", positionNumber: "3", jerseyNumber: "3", name: "川崎 白輝" },
-  { battingOrder: "2", positionNumber: "8", jerseyNumber: "5", name: "小山 翔平" },
-  { battingOrder: "3", positionNumber: "1", jerseyNumber: "10", name: "高市 瑛翔" },
-  { battingOrder: "4", positionNumber: "2", jerseyNumber: "2", name: "牛山 朝陽" },
-  { battingOrder: "5", positionNumber: "5", jerseyNumber: "6", name: "塚本 慶" },
-  { battingOrder: "6", positionNumber: "4", jerseyNumber: "1", name: "湊谷 夏向" },
-  { battingOrder: "7", positionNumber: "7", jerseyNumber: "9", name: "入澤 優馬" },
-  { battingOrder: "8", positionNumber: "6", jerseyNumber: "4", name: "松長 尚吾" },
-  { battingOrder: "9", positionNumber: "9", jerseyNumber: "7", name: "望月 蒼太" },
-  { battingOrder: "", positionNumber: "", jerseyNumber: "11", name: "平木 湊也" },
-  { battingOrder: "", positionNumber: "", jerseyNumber: "8", name: "橋本 剣心" },
-  { battingOrder: "", positionNumber: "", jerseyNumber: "12", name: "浅井 遥太" },
-  { battingOrder: "", positionNumber: "", jerseyNumber: "13", name: "伊藤 大智" }
+  { battingOrder: "1", positionNumber: "3", jerseyNumber: "3", name: "川崎" },
+  { battingOrder: "2", positionNumber: "8", jerseyNumber: "5", name: "小山" },
+  { battingOrder: "3", positionNumber: "1", jerseyNumber: "10", name: "高市" },
+  { battingOrder: "4", positionNumber: "2", jerseyNumber: "2", name: "牛山" },
+  { battingOrder: "5", positionNumber: "5", jerseyNumber: "6", name: "塚本" },
+  { battingOrder: "6", positionNumber: "4", jerseyNumber: "1", name: "湊谷" },
+  { battingOrder: "7", positionNumber: "7", jerseyNumber: "9", name: "入澤" },
+  { battingOrder: "8", positionNumber: "6", jerseyNumber: "4", name: "松長" },
+  { battingOrder: "9", positionNumber: "9", jerseyNumber: "13", name: "植原" },
+  { battingOrder: "", positionNumber: "", jerseyNumber: "11", name: "平木" },
+  { battingOrder: "", positionNumber: "", jerseyNumber: "8", name: "橋本" },
+  { battingOrder: "", positionNumber: "", jerseyNumber: "12", name: "浅井" },
+  { battingOrder: "", positionNumber: "", jerseyNumber: "7", name: "望月" }
 ];
 
 export const maxOrderRows = 21;

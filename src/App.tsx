@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import { startCorrection, mergeCorrection, restoreCorrectionLineup } from "./correction";
 import { downloadSheets } from "./scorePdf";
+import { ScoreLegend } from "./ScoreLegend";
 import { ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
@@ -40,7 +41,7 @@ import {
   buildHomeRunnerOutMarks,
   buildRunnerScoreCellMarks,
   buildScoreLogEntry,
-  canUseDroppedThirdStrike,
+  canUseDroppedThirdStrike, isStrikeout,
   classifyCurrentPlay,
   confirmPlateAppearance,
   fieldOutResultLabels,
@@ -677,7 +678,7 @@ export function App() {
     captureInputSnapshot(state);
     setState((current) => applyPitch(current, type));
     setNeedsPlateConfirm(true);
-    if (type === "strike" || type === "ball") {
+    if (type === "strike" || type === "swinging" || type === "looking" || type === "ball") {
       setPendingPitchContext("live-count");
     } else if (origin === "field-foul") {
       setPendingPitchContext(null);
@@ -1143,7 +1144,7 @@ export function App() {
               resetToken={fieldResetToken}
               needsPlateConfirm={needsPlateConfirm}
               droppedStrikeOut={pendingFieldOuts.some(out => out.nodeId === DROPPED_STRIKE_CALL)}
-              canRunOnThirdStrike={needsPlateConfirm && state.plate.result === "K" && canUseDroppedThirdStrike(scoreDisplayState)}
+              canRunOnThirdStrike={needsPlateConfirm && isStrikeout(state.plate.result) && canUseDroppedThirdStrike(scoreDisplayState)}
               pitchAdvanceRequest={pitchAdvanceRequest}
               pendingPitchContext={pendingPitchContext}
               onLiveScorePreview={() => setLiveScorePreviewActive(true)}
@@ -1164,17 +1165,23 @@ export function App() {
               />
 
             <section className="pitch-buttons" aria-label="pitch input">
-              <button
-                className="strike"
-                type="button"
-                disabled={Boolean(state.plate.result) || needsPlateConfirm || Boolean(pitchAdvanceRequest)}
-                onClick={practicing ? () => handlePitch("strike") : undefined}
-                onPointerDown={practicing ? undefined : (event) => handlePitchPointer("strike", event)}
-                onKeyDown={(event) => handlePitchKey("strike", event)}
-              >
-                <ScoreMarkIcon type="strike" />
-                ストライク
-              </button>
+              <div className="strike-options">
+                {(scoreDisplayState.game.strikes === 2 ? ["swinging", "looking"] as const : ["strike"] as const).map(type => (
+                  <button
+                    key={type}
+                    className={type === "strike" ? "strike" : `strike ${type}`}
+                    type="button"
+                    disabled={Boolean(state.plate.result) || needsPlateConfirm || Boolean(pitchAdvanceRequest)}
+                    onClick={practicing ? () => handlePitch(type) : undefined}
+                    onPointerDown={practicing ? undefined : event => handlePitchPointer(type, event)}
+                    onKeyDown={event => handlePitchKey(type, event)}
+                  >
+                    {type === "strike" ? <ScoreMarkIcon type="strike" /> :
+                      <span aria-hidden="true">{type === "swinging" ? "SK" : "K"}</span>}
+                    {type === "strike" ? "ストライク" : type === "swinging" ? "空振り" : "見逃し"}
+                  </button>
+                ))}
+              </div>
               <button
                 className="foul"
                 type="button"
@@ -1947,7 +1954,7 @@ function TitleScreen({
           <path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/>
           <path d="M5 9L9 10M5 13L9 14M15 10L19 9M15 14L19 13"/>
         </svg>
-        <span><strong>使い方</strong>{hint && <b>初めての方はここから</b>}
+        <span><strong>チュートリアル</strong>{hint && <b>初めての方はここから</b>}
           {hint && <small>タップして練習。記録は残りません。</small>}</span>
         <span aria-hidden="true">›</span>
       </button>
@@ -1978,7 +1985,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v156</small>
+      <small className="app-version">v157</small>
     </main>
   );
 }
@@ -2175,6 +2182,7 @@ function ScoreOutputView(props: SheetProps & { onPdfError?: (error: string) => v
         {teams.map((key, i) => <button type="button" key={key} aria-pressed={key === teamKey}
           onClick={() => { setTeamKey(key); window.scrollTo(0, 0); }}>{i ? "後攻" : "先攻"}</button>)}
       </div>
+      <ScoreLegend Matrix={ScoreMatrixGraphic} disabled={busy} />
       <button className="sheet-export" type="button" onClick={exportPdf} disabled={busy}>
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4" />
@@ -4929,14 +4937,16 @@ function FieldStage({
 
     const destination = getBaseDestinationFromKey(node.key);
     const previousPosition = getPreviousPositionNode(node);
-    const catcherThrowAfterPitch = state.plate.pitches.some((pitch) => pitch === "\u2715" || pitch === "\u25cf");
-    const fieldingPosition = catcherThrowAfterPitch ? "2" : previousPosition?.label;
+    // A confirmed earlier pitch is no longer in the catcher's hands.
+    const returning = node.runnerSource === destination && !previousPosition;
+    const fieldingPosition = liveCountPending ? "2" : returning ? "1" : previousPosition?.label;
     const coveringPosition =
       previousPosition?.label && previousPosition.label !== fieldingPosition
         ? previousPosition.label
         : getForceOutCoveringPosition(destination, fieldingPosition);
 
-    return fieldingPosition && coveringPosition ? `${fieldingPosition}-${coveringPosition}` : "";
+    if (!fieldingPosition || !coveringPosition) return "";
+    return `${fieldingPosition}-${coveringPosition}${returning ? " T.O" : ""}`;
   }
 
   function getRunnerTagOutResultLabel(node: FieldPlayNode) {
@@ -5101,8 +5111,7 @@ function FieldStage({
 
     const targetPoint = getFieldPlayTargetPoint(target);
     const homePoint = getTargetPoint("base-home");
-    const catcherThrowAfterPitch = state.plate.pitches.some((pitch) => pitch === "\u2715" || pitch === "\u25cf");
-    const initialThrowPoint = getTargetPoint(catcherThrowAfterPitch ? "position-2" : "position-1");
+    const initialThrowPoint = getTargetPoint(liveCountPending ? "position-2" : "position-1");
     const currentBallHolderNode = getCurrentBallHolderNode();
     const shouldAutoAdvanceBatterOnHit = !fieldPlay.nodes.length && target.kind === "position" && !runnerAdvanceModeActive;
     const shouldDelayHomeRunDecisionBubble = shouldAutoAdvanceBatterOnHit && target.kind === "position" && target.key.endsWith("-over");

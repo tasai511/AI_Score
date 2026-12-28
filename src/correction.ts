@@ -3,7 +3,7 @@ import type { GameRecord, StateSnapshot } from "./persistence";
 import {
   advanceReasonLabels, buildRunnerScoreCellMarks, buildScoreLogEntry, getBattingTeamKey, getCurrentBatterRunner, settleEarnedRuns,
   getCurrentScoreLogKey, getLatestScoreLogEntries,
-  getScoreLogKey, outSymbols, recountScoresFromLog, refreshScoreLogWithRunners
+  getScoreLogKey, isStrikeout, outSymbols, recountScoresFromLog, refreshScoreLogWithRunners
 } from "./scoreRules";
 
 const bases = ["first", "second", "third"] as const;
@@ -139,7 +139,7 @@ function correctionLineup(
 function legacySteps(saved: ScoreLogEntry, start: StateSnapshot, entries: Map<string, ScoreLogEntry>) {
   const pitches = saved.marks.filter(m => m.kind === "pitch");
   const endOnPitch = saved.marks.some(m => m.kind !== "pitch" &&
-    (m.text === "K" || m.text === "K 2-3" || m.text === "振逃" ||
+    (isStrikeout(m.text) || m.text === "K 2-3" || m.text === "振逃" ||
      (m.kind === "result" && m.text === "B") || (m.flyOut && m.text.startsWith("F"))));
   const count = Math.max(0, pitches.length - Number(endOnPitch));
   const steps: PlateStep[] = Array.from({length: count}, (_, i) => ({ pitch: i + 1 }));

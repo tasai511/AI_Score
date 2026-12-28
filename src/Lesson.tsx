@@ -26,7 +26,7 @@ const steps = {
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁の赤いランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
   saveSteal: [confirm, "盗塁成功", "一塁ランナーは二塁でセーフ！「確定」をタップして、今の投球と盗塁を一緒に記録しましょう。"],
-  advanceTip: [".runner-button.runner-second", "盗塁以外の進塁", "キャッチャーがボールをそらした間に進むこともあります。理由がわからなければ、まずアウトかセーフだけ記録しましょう。あとで「スコア出力」で補足や修正ができます。ここでは「次へ」をタップ。"],
+  advanceTip: [".runner-button.runner-second", "進塁と牽制アウト", "進塁の理由がわからなければ、まずアウトかセーフを記録し、あとで補足・修正できます。牽制アウトは走者のいる塁、「アウト」「確定」の順にタップ。セーフなら記録に残らないので入力は不要です。"],
   short: [".pos-short", "ショートゴロ", "2番がショートにゴロを打ちました。最初に打球を取った「6」をタップ。"],
   throw: [".pos-first", "一塁手へ送球", "帽子をタップするとその選手に送球し、ベースをタップすると守備の選手がそこまで走ります。「ノーキャッチ」のまま、一塁手の帽子「3」をタップしましょう。"],
   cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
@@ -44,8 +44,8 @@ const steps = {
   pickPitcher: ['.bench-player-button[data-player="own-5"]', "新しいピッチャーを選ぼう", "背番号「5」をタップしましょう。センターがピッチャーになり、今までのピッチャーはセンターに移ります。"],
   openLineup: ['[data-tab="order"]', "守備と選手を入れ替えよう", "ピッチャーが交代しました。ほかの守備も変えるので「オーダー」をタップしましょう。"],
   selectLeft: ['.own-order [data-order-row="own-9"] .order-position', "レフトとライトを入れ替えよう", "まず、7番の守備欄「7 左」をタップ。もう一度同じところを押すと選択を取り消せます。"],
-  selectRight: ['.own-order [data-order-row="own-7"] .order-position', "次にライトを選ぼう", "9番の「9 右」をタップすると、打順はそのままで守備だけが入れ替わります。"],
-  selectStarter: ['.own-order [data-order-row="own-7"] .order-position', "控え選手と交代しよう", "9番の選手がレフトに移りました。今度はこの「7 左」をタップしましょう。"],
+  selectRight: [`.own-order [data-order-row="${initialState.ownOrder[8].rowId}"] .order-position`, "次にライトを選ぼう", "9番の「9 右」をタップすると、打順はそのままで守備だけが入れ替わります。"],
+  selectStarter: [`.own-order [data-order-row="${initialState.ownOrder[8].rowId}"] .order-position`, "控え選手と交代しよう", "9番の選手がレフトに移りました。今度はこの「7 左」をタップしましょう。"],
   selectBench: ['.own-order [data-order-row="own-8"] .bench-swap', "控えから選ぼう", "背番号「8」の横にある「交代」をタップしましょう。控え選手を先に選んでから守備欄をタップしても交代できます。"],
   confirmSub: [".confirm-ok", "交代を確定しよう", "選手を確認して「実行」をタップ。背番号「8」の選手が9番、レフトに入ります。"],
   resume: ['[data-tab="score"]', "交代できました", "「スコア入力」をタップして、1回裏の記録に戻りましょう。"],
@@ -463,7 +463,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
       </g>
     </svg>}
     {/* Show the entire instruction with its target, never a transient caption during the run. */}
-    <aside className="lesson-coach" hidden={waiting} ref={box} aria-label="使い方">
+    <aside className="lesson-coach" hidden={waiting} ref={box} aria-label="チュートリアル">
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite">{!waiting && <><strong>{title}</strong><p>{pdfError || message}</p></>}</div>

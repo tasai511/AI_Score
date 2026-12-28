@@ -386,7 +386,7 @@ function hasJapaneseScoreText(marks) {
   assert.equal(runnerMarks.filter((mark) => mark.kind === "out" && mark.text === "II").length, 1);
 }
 
-for (const outResult of ["K", "\u30a2\u30a6\u30c8", "1", "F9", "4-3"]) {
+for (const outResult of ["K", "SK", "\u30a2\u30a6\u30c8", "1", "F9", "4-3"]) {
   const state = clone(data.initialState);
   state.plate.result = outResult;
   state.plate.outNumber = 1;
@@ -1028,7 +1028,20 @@ function countPathCommand(path, command) {
   });
   assert.equal(outSizes[0], outSizes[1]);
   assert.equal(outSizes[1], outSizes[2]);
+  // Pickoff throws share the base with the earlier safe result. Prioritize
+  // the fielding numbers while keeping both labels clear of lines and edges.
+  const pickoffs = [hit("8", false), ...["B", "HP", "IF"].map(text => ({ kind: "result", text, area: "first" }))]
+    .map(reach => ({ marks: [reach, fielder("1-3 T.O", "first")], own: ["first"] }));
+  for (const { marks, own } of pickoffs) {
+    const label = geometry.layoutScoreMarks(marks, "", own, []).find(p => p.mark.kind === "fielderOut");
+    assert.deepEqual(label.lines.map(l => l.text), ["1-3", "T.O"]);
+    assert(label.lines[0].fontSize * label.scale > 115);
+  }
   const cases = [
+    ...pickoffs,
+    { marks: [hit("8", false), fielder("1-3 T.O", "first")], own: ["first"], slash: true },
+    { marks: [note("S", "second"), note("(2)", "second"), fielder("1-6 T.O", "second")], later: ["second"] },
+    { marks: [fielder("1-5 T.O", "third")], own: ["third"] },
     { marks: [{ kind: "result", text: "HP", area: "first" }], own: ["first"] },
     { marks: [hit("7", false)], own: ["first"] },
     { marks: [hit("8", true)], own: ["first", "second", "third"] },
@@ -1505,7 +1518,7 @@ for (const slot of [0, 2]) {
   assert.deepEqual(description.moves, ["盗塁で二塁に進みました。", "2番の打席でホームに帰りました。"]);
   const picked = explainAtBat(applyFieldOut(single, "first", "1-3 T.O", "first").scoreLog[0]);
   assert.equal(picked.play, "センターにヒットを打ちました。");
-  assert.match(picked.moves[0], /一塁でタッチアウト/);
+  assert.match(picked.moves[0], /ピッチャーがファーストに牽制し、一塁でタッチアウト/);
   const walk = makeWalkGame(1).state;
   assert.equal(explainAtBat(walk.scoreLog[0]).play, "四球で一塁に出ました。");
   assert.match(explainAtBat(applyFieldOut(walk, "first", "CS 2-4", "second").scoreLog[0]).moves[0], /盗塁を試みましたが、キャッチャーがセカンドに送球し、二塁でアウト/);
@@ -1547,6 +1560,40 @@ for (const slot of [0, 2]) {
   assert.match(moves[1],/ショートがファーストに送球する間に三塁/);
   assert.match(moves[2],/3番.*ファースト.*ホーム/);
 }
+// Both third-strike calls can become a dropped third strike. Never charge
+// another delivery, or retain a called strikeout after a safe advance.
+for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["looking","K",/見逃し三振/]]) {
+  const strikeout = s => applyPitches(s, ["strike","foul","foul",call]);
+  const result = strikeout(clone(data.initialState));
+  const log = confirmLoggedPlate(result);
+  const entry = log.scoreLog[0];
+  assert.equal(entry.marks.find(m=>m.kind==="fielderOut").text,code);
+  assert.match(rules.explainAtBat(entry).play,description);
+  assert.equal(Boolean(entry.calledStrikeout),call==="looking");
+  assert.deepEqual(entry.marks.filter(m=>m.kind==="pitch").map(m=>m.text),["✕","△","△","✕"]);
+  for (const outs of [0,1,2]) {
+    const first = makeWalkGame(1).state;
+    first.game.outs = outs;
+    assert.equal(rules.canUseDroppedThirdStrike(strikeout(first)),outs===2);
+  }
+  const drop = rules.moveRunnerToDestination(result,"batter","first","dropped-third-strike");
+  const safe = confirmLoggedPlate(drop);
+  const thrown = confirmLoggedPlate(rules.applyFieldOut(drop,"batter","2-3","first"));
+  assert.match(rules.explainAtBat(safe.scoreLog[0]).play,/振り逃げ.*一塁に出ました/);
+  assert.match(rules.explainAtBat(thrown.scoreLog[0]).play,/振り逃げ.*アウト/);
+  for (const [record,outs] of [[log,1],[safe,0],[thrown,1]]) {
+    const saved = JSON.parse(JSON.stringify(record));
+    const cell = saved.scoreLog[0];
+    assert.equal(cell.pitchOwners.length,4);
+    if (record!==log) assert(!cell.calledStrikeout && !cell.marks.some(m=>rules.isStrikeout(m.text)));
+    assert.equal(rules.battingTotals(saved.scoreLog).strikeouts,1);
+    const pitching = rules.pitchingTotals(saved,"own").sum;
+    assert.deepEqual([pitching.total,pitching.strikeouts,pitching.hits,pitching.outs],[4,1,0,outs]);
+    delete cell.pitchOwners;
+    assert.equal(rules.pitchingTotals(saved,"own").sum.total,4);
+  }
+}
+
 // The example must be an editable game, not a detached score sheet.
 {
   const sample = await importTypeScript("src/sample.ts");
@@ -1560,6 +1607,17 @@ for (const slot of [0, 2]) {
     const game = storage.loadGame(sample.sampleId);
     const {state,preAtBatSnapshots} = game;
     const log = state.scoreLog;
+    const roster = data.initialState.ownOrder;
+    assert.ok(roster.every(p=>p.name && !/\s/.test(p.name)));
+    assert.deepEqual(roster.slice(8).map(p=>[p.name,p.jerseyNumber,p.battingOrder,p.positionNumber]),[
+      ["植原","13","9","9"], ["平木","11","",""], ["橋本","8","",""], ["浅井","12","",""], ["望月","7","",""]
+    ]);
+    assert.equal(roster[8].batterBox,"left");
+    assert.deepEqual(preAtBatSnapshots[0].ownOrder,roster);
+    assert.deepEqual(sample.practiceState().ownOrder,roster);
+    assert.ok(log.some(e=>e.teamKey==="own" && e.battingOrder===9 && e.playerName==="植原" && e.jerseyNumber==="13"));
+    assert.ok(log.some(e=>e.calledStrikeout && rules.explainAtBat(e).play.includes("見逃し三振")));
+    assert.ok(log.some(e=>e.marks.some(m=>m.text==="SK") && rules.explainAtBat(e).play.includes("空振り三振")));
     assert.equal(storage.loadGameIndex()[0].opponentTeamName, "西武ライオンズ");
     const nine = state.opponentOrder.slice(0,9);
     assert.equal(nine.map(p=>p.positionNumber).join(""), "947325861");
@@ -1817,6 +1875,18 @@ for (const slot of [0, 2]) {
   // Swapping two pitches can match at the second, but never at the first.
   const bs = s => checkpoint(checkpoint(s,"ball"),"strike");
   const sb = s => checkpoint(checkpoint(s,"strike"),"ball");
+  // Reordering pitches must preserve the recorded call. A full correction
+  // can change the call without changing the next batter or pitch totals.
+  for (const call of ["swinging","looking"]) {
+    const finish = (s,type) => rules.applyPitch(checkpoint(s,"foul"),type);
+    const strikeouts = sequence(s=>finish(bs(s),call),plays.single);
+    const corrected = adjust(strikeouts,0,sb).record;
+    assert.deepEqual(corrected.state.scoreLog,sequence(s=>finish(sb(s),call),plays.single).state.scoreLog);
+    const other = call==="looking" ? "swinging" : "looking";
+    const replaced = revise(corrected,0,s=>finish(sb(s),other)).record;
+    assert.deepEqual(replaced.state.scoreLog,sequence(s=>finish(sb(s),other),plays.single).state.scoreLog);
+    assert.deepEqual(rules.pitchingTotals(replaced.state,"own").sum,rules.pitchingTotals(strikeouts.state,"own").sum);
+  }
   const batting = sequence(s=>hit(bs(s),"8"),plays.strikeout);
   assert.match(adjust(batting,0,s=>checkpoint(s,"strike")).conflict,/投球/);
   const swapped = adjust(batting,0,sb).record;

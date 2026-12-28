@@ -224,7 +224,7 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
     if (/^[1-9](?:-[1-9])+ T\.O$/.test(mark.text)) {
       return make([{ text: mark.text.slice(0, -4), y: -68, fontSize: 138, strokeWidth: 10 }, { text: "T.O", y: 70, fontSize: 112, strokeWidth: 9 }], 285);
     }
-    const fontSize = mark.text === "K" ? 230 : /^[1-9]-[1-9]$/.test(mark.text) ? 198 : mark.text.length > 4 ? 135 : 165;
+    const fontSize = mark.text === "K" ? 230 : mark.text === "SK" ? 210 : /^[1-9]-[1-9]$/.test(mark.text) ? 198 : mark.text.length > 4 ? 135 : 165;
     return make([{ text: mark.text, y: 0, fontSize, strokeWidth: 12 }], fontSize + 20);
   }
 
@@ -272,13 +272,23 @@ function groupRows(visuals: ScoreMarkVisual[], pairNotes = false): ScoreLayoutRo
   return rows;
 }
 
-type SectorShape = { sx: number; sy: number; maxU: number; maxV: number; own: boolean; slash: boolean };
+// A return to an occupied base shares its corner with the original reach.
+// Use the actual glyph bounds and reserve more ink for the throw than "T.O".
+function pickoffVisual(visual: ScoreMarkVisual): ScoreMarkVisual {
+  const tag = visual.mark.text.endsWith(" T.O");
+  const lines = [{ text: visual.mark.text.slice(0, 3), y: tag ? -54 : 0, fontSize: 244, textLength: 282, strokeWidth: 11 }];
+  if (tag) lines.push({ text: "T.O", y: 107, fontSize: 114, textLength: 163, strokeWidth: 8 });
+  return { ...visual, lines, height: tag ? 316 : 218, width: labelWidth(lines[0]) };
+}
+
+type SectorShape = { alignWidth?: number; sx: number; sy: number; maxU: number; maxV: number; own: boolean; slash: boolean };
 
 function fitSector(
   rows: ReturnType<typeof groupRows>, shape: SectorShape, scale: number, targetU: number, targetV: number
 ) {
   // Local u/v increase away from the central axes. Each row is centered on
-  // the same horizontal axis but its actual bounding box must fit separately.
+  // a common axis unless a pickoff shares a corner. Align those rows
+  // against the outer edge so the narrow arrival mark fits beside the line.
   const min = 38;
   let vLow = min;
   let vHigh = shape.maxV;
@@ -302,9 +312,10 @@ function fitSector(
       // Dotted diamond radius ~250 plus ink clearance. Own advance segments
       // are near u + 1.03v = 459; put labels on the OUTER side of the segment.
       const diagonalMin = shape.own ? 500 - 1.033 * vMin : 289 - vMin;
-      uLow = Math.max(uLow, min + half, diagonalMin + half);
-      uHigh = Math.min(uHigh, shape.maxU - half);
-      if (shape.slash) uHigh = Math.min(uHigh, 750 - vMax - half);
+      const shift = shape.alignWidth ? (shape.alignWidth - width) * scale / 2 : 0;
+      uLow = Math.max(uLow, Math.max(min, diagonalMin) + half - shift);
+      uHigh = Math.min(uHigh, shape.maxU - half - shift);
+      if (shape.slash) uHigh = Math.min(uHigh, 750 - vMax - half - shift);
     }
     if (uLow > uHigh) return;
     const u = Math.max(uLow, Math.min(uHigh, targetU));
@@ -347,6 +358,13 @@ export function layoutScoreMarks(
   for (const area of areas) {
     const items = visuals.filter((visual) => visual.area === area);
     if (!items.length) continue;
+    const pickoff = area !== "center" && area !== "home" && (ownAreas.includes(area) || laterAreas.includes(area))
+      ? items.findIndex(v => v.mark.kind === "fielderOut" && /^[12]-[3456]( T\.O)?$/.test(v.mark.text)) : -1;
+    if (pickoff >= 0) {
+      const label = pickoffVisual(items.splice(pickoff, 1)[0]);
+      if (area === "first") items.push(label);
+      else items.unshift(label);
+    }
     const rows = groupRows(items);
     if (area === "center") {
       // Keep even combined score/out/LOB markings inside the small diamond.
@@ -364,7 +382,8 @@ export function layoutScoreMarks(
     // those edges and the existing rounded later-play path when present.
     const maxU = later ? (sx === 1 ? 371 : 363) : (sx === 1 ? 458 : 453);
     const maxV = later ? (sy === 1 ? 407 : 387) : 445;
-    const shape = { sx, sy, maxU, maxV, own, slash };
+    const alignWidth = pickoff >= 0 && own && !slash ? Math.max(...rows.map(row => row.width)) : 0;
+    const shape = { sx, sy, maxU, maxV, own, slash, alignWidth };
     // Optical center of the available corner: closer to the outside for a
     // diagonal hit, otherwise centered in the larger open quadrant.
     const targetU = own ? 326 : later ? 239 : 265;
@@ -384,9 +403,13 @@ export function layoutScoreMarks(
     // reserved slash; never discard a mark on account of crowding.
     const fit = arranged.fit ?? { u: targetU, v: targetV, cost: 0 };
     const scale = arranged.fit ? arranged.scale : 0.01;
-    placements.push(...arranged.rows.flatMap(({ items: rowItems, offset }) => rowItems.map(({ visual, offsetX }) => ({
-      ...visual, x: CELL_CENTER.x + sx * fit.u + offsetX * scale, y: CELL_CENTER.y + sy * fit.v + offset * scale, scale
-    }))));
+    for (const row of arranged.rows) {
+      const shift = alignWidth ? (alignWidth - row.width) / 2 : 0;
+      for (const { visual, offsetX } of row.items) {
+        placements.push({ ...visual, x: CELL_CENTER.x + sx * fit.u + (sx * shift + offsetX) * scale,
+          y: CELL_CENTER.y + sy * fit.v + row.offset * scale, scale });
+      }
+    }
 
   }
   return placements;

@@ -185,8 +185,12 @@ function isDroppedThirdStrikeResult(result: string) {
   return result === "振逃" || result === advanceReasonLabels["dropped-third-strike"] || result === "K逃" || result === "K 2-3";
 }
 
+export function isStrikeout(result: string) {
+  return result === "K" || result === "SK";
+}
+
 function isBatterTextOutResult(result: string) {
-  return result === "K" || result === "アウト";
+  return isStrikeout(result) || result === "アウト";
 }
 
 function isBatterOutResult(result: string) {
@@ -682,6 +686,7 @@ export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendin
     marks,
     pitchOwners: state.plate.pitchOwners,
     ...(state.plate.steps && { steps: state.plate.steps }),
+    ...(state.plate.calledStrikeout && { calledStrikeout: true }),
     hitType: getScoreHitType(marks, state.game.hitType),
     showInningEndSlash: endsInning,
     ...batterRecord(batter),
@@ -1296,7 +1301,8 @@ export function advanceRunner(state: AppState, source: RunnerSource, reason: Adv
   if (reason === "dropped-third-strike") {
     // Two strikes may include fouls. Only append the deciding pitch if
     // the user hasn't already entered the strikeout.
-    if (next.plate.result !== "K") {
+    delete next.plate.calledStrikeout;
+    if (!isStrikeout(next.plate.result)) {
       next.plate = addDelivery(next);
       next.plate.pitches.push("✕");
     }
@@ -1671,8 +1677,8 @@ export function moveRunnerToDestination(
 
 export function canUseDroppedThirdStrike(state: AppState) {
   const strikeCount = state.plate.pitches.filter((pitch) => pitch === "\u2715").length;
-  const hasTwoStrikes = state.game.strikes >= 2 || strikeCount >= 2 || state.plate.result === "K";
-  const outsBeforePitch = state.game.outs - (state.plate.result === "K" ? 1 : 0);
+  const hasTwoStrikes = state.game.strikes >= 2 || strikeCount >= 2 || isStrikeout(state.plate.result);
+  const outsBeforePitch = state.game.outs - (isStrikeout(state.plate.result) ? 1 : 0);
   return hasTwoStrikes && (!state.game.runners.first || outsBeforePitch >= 2);
 }
 
@@ -1920,6 +1926,8 @@ export function applyPitch(state: AppState, type: PitchType): AppState {
 
   const pitchSymbolMap: Record<PitchType, string> = {
     strike: "\u2715",
+    swinging: "\u2715",
+    looking: "\u2715",
     ball: "\u25cf",
     foul: "\u25b3",
     dead: ""
@@ -1943,11 +1951,12 @@ export function applyPitch(state: AppState, type: PitchType): AppState {
     next.game.strikes = 0;
   };
 
-  if (type === "strike") {
-    addSymbol("strike");
+  if (type === "strike" || type === "swinging" || type === "looking") {
+    addSymbol(type);
     if (next.game.strikes >= 2) {
       next.game.outs = Math.min(3, next.game.outs + 1);
-      finish("K", next.game.outs);
+      if (type === "looking") next.plate.calledStrikeout = true;
+      finish(type === "swinging" ? "SK" : "K", next.game.outs);
     } else {
       next.game.strikes += 1;
     }
@@ -1993,7 +2002,7 @@ export function addDelivery(state: AppState) {
 function legacyDeliveries(entry: ScoreLogEntry) {
   const pitches = entry.marks.filter(m => m.kind === "pitch");
   const contact = entry.marks.some(m => m.kind === "hitLocation" || ((m.area === "first" || m.area === "result") &&
-    (m.kind === "result" || m.kind === "fielderOut") && !/^(B|K|振逃|K 2-3)$/.test(m.text)));
+    (m.kind === "result" || m.kind === "fielderOut") && !/^(B|K|SK|振逃|K 2-3)$/.test(m.text)));
   const foulCatch = entry.marks.some(m => m.flyOut && m.text.startsWith("F")) && pitches[pitches.length - 1]?.text === "△";
   return Array<string>(pitches.length + Number((contact || !!entry.hitType) && !foulCatch)).fill("");
 }
@@ -2120,7 +2129,7 @@ export function battingTotals(entries: ScoreLogEntry[], credits = runsBattedIn(e
     if (entry.marks.some(m => m.kind === "hitLocation" || (m.kind === "advance" && m.area === "first" && m.nonHit === false)) || entry.hitType === "home-run") totals.hits++;
     if (has("B")) totals.walks++;
     if (has("HP")) totals.hbp++;
-    if (has("K") || has("振逃") || has("K 2-3")) totals.strikeouts++;
+    if (has("K") || has("SK") || has("振逃") || has("K 2-3")) totals.strikeouts++;
   }
   return totals;
 }
@@ -2167,6 +2176,8 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
   let play = "";
   if (code === "K 2-3") play = "振り逃げを試みましたが、キャッチャーが一塁に送球し、アウトになりました。";
   else if (code === "振逃" && !first) play = "振り逃げを試みましたが、アウトになりました。";
+  else if (code === "SK") play = "空振り三振です。";
+  else if (code === "K" && entry.calledStrikeout) play = "見逃し三振です。";
   else if (code === "振逃" || code === "K") play = first ? "振り逃げで一塁に出ました。" : "三振しました。";
   else if (reasons[code]) play = reasons[code] + "で一塁に出ました。";
   else if (isErrorResult(code)) play = error(code) + "で一塁に出ました。";
@@ -2256,7 +2267,8 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     const retired = marks.find(m => m.kind === "fielderOut" && m.area === area && (m !== result || isCaughtStealingResult(m.text)));
     if (retired && out) {
       const chain = fielders(retired.text);
-      const relay = chain.length > 1 ? fielding(retired.text) : "";
+      const pickoff = path && area !== "home" && /^1-[3456] T\.O$/.test(retired.text);
+      const relay = pickoff ? `ピッチャーが${chain[1]}に牽制し、` : chain.length > 1 ? fielding(retired.text) : "";
       const action = retired.text.includes("T.O") ? "タッチアウト" : "アウト";
       const attempt = isCaughtStealingResult(retired.text) ? "盗塁を試みましたが、" : "";
       moves.push(attempt + relay + bases[area] + "で" + action + "になりました。");

@@ -86,7 +86,9 @@ export function createSample(): GameRecord {
           code === "PB" ? "passed-ball" : code === "BK" ? "balk" : "steal");
         s = confirmPlateAppearance(classifyCurrentPlay(s));
         return;
-      case "K": pitches("strike","ball","foul","foul","strike"); break;
+      case "K": case "SK":
+        pitches("strike","ball","foul","foul",code === "SK" ? "swinging" : "looking");
+        break;
       case "B": pitches("ball","ball","strike","ball","ball"); break;
       case "HP": pitches("strike","dead"); break;
       case "CI": s = advanceRunner(s,"batter","catcher-interference"); break;
@@ -120,13 +122,13 @@ export function createSample(): GameRecord {
   // Each item is one plate appearance. A slash joins a runner play to
   // the rest of that same appearance. The asterisk introduces a pinch hitter.
   const halves = [
-    ["3B 7 S/8 9 F9 K 5-3", "B DP K"],
-    ["E 2B 7 8 F8 K 4-3", "8 S/9 3B 5-3 K F9"],
-    ["B DP F9", "TE BK/8 F6 6-3 K"],
-    ["K+ CS/7 FC K", "7 8 DS/9 2B B 8 HR F8 K 4-3"],
+    ["3B 7 S/8 9 F9 K 5-3", "B DP SK"],
+    ["E 2B 7 8 F8 SK 4-3", "8 S/9 3B 5-3 K F9"],
+    ["B DP F9", "TE BK/8 F6 6-3 SK"],
+    ["K+ CS/7 FC SK", "7 8 DS/9 2B B 8 HR F8 K 4-3"],
     ["9 13 F8 6-3 K", "HP DP F7"],
-    ["8 *S/PB/7 13 2B HP B HR F7 K 6-3", "CI PO/K E RI/F4"],
-    ["6-3 B 8 HR F7 K", "2B F9 4-3 K"]
+    ["8 *S/PB/7 13 2B HP B HR F7 K 6-3", "CI PO/SK E RI/F4"],
+    ["6-3 B 8 HR F7 SK", "2B F9 4-3 K"]
   ];
   for (const [i,pair] of halves.entries()) {
     s.game.currentPitcherJerseyNumber = i === 2 || i === 3 ? "5" : "10";

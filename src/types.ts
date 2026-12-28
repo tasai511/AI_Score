@@ -1,7 +1,7 @@
 ﻿export type BattingSide = "top" | "bottom";
 export type TeamKey = "own" | "opponent";
 export type TabKey = "order" | "score" | "output";
-export type PitchType = "strike" | "foul" | "ball" | "dead";
+export type PitchType = "strike" | "swinging" | "looking" | "foul" | "ball" | "dead";
 export type HitType = "" | "single" | "two-base" | "three-base" | "home-run";
 export type BaseKey = "first" | "second" | "third";
 export type RunnerDestination = BaseKey | "home";
@@ -131,6 +131,8 @@ export interface PlateStep {
 
 export interface PlateAppearance {
   steps?: PlateStep[];
+  /** Older games used K for every strikeout. Only new, explicit choices are called strikes. */
+  calledStrikeout?: boolean;
   /** Defensive jersey per delivery. Empty strings mark unidentified pitchers. */
   pitchOwners?: string[];
   pinchHit?: { original: Player; incomingId: string };
@@ -151,6 +153,8 @@ export interface PlateAppearance {
 
 export interface ScoreLogEntry {
   steps?: PlateStep[];
+  /** Older games used K for every strikeout. Only new, explicit choices are called strikes. */
+  calledStrikeout?: boolean;
   /** Defensive jersey per delivery. Empty strings mark unidentified pitchers. */
   pitchOwners?: string[];
   /** Explicit bench selection only. Older games have no substitution metadata. */
