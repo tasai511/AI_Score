@@ -1432,7 +1432,7 @@ i.red {
   position: absolute;
   z-index: 20;
   display: grid;
-  width: 112px;
+  width: 144px;
   overflow: hidden;
   border: 1px solid #d3d8e2;
   border-radius: 7px;
@@ -1442,6 +1442,10 @@ i.red {
   pointer-events: auto;
 }
 
+.play-decision-bubble[data-call="hit"] { width: 168px; }
+.play-decision-bubble[data-call="foul"] { width: 128px; }
+.play-decision-bubble[data-call="hit"] .play-decision-actions { grid-template-columns: 1.45fr 1fr .9fr; }
+.play-decision-bubble[data-call="foul"] .play-decision-actions { grid-template-columns: 1.35fr 1fr; }
 .play-decision-bubble.compact-bubble {
   width: 76px;
 }
@@ -1489,7 +1493,7 @@ i.red {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   border-top: 1px solid #d3d8e2;
 }
 
@@ -1499,7 +1503,7 @@ i.red {
 
 .play-decision-actions button {
   min-height: 25px;
-  padding: 3px 5px;
+  padding: 3px 2px;
   color: #1160c7;
   background: #fff;
   font-size: 0.64rem;
@@ -1549,7 +1553,7 @@ i.red {
   position: absolute;
   z-index: 9;
   display: grid;
-  width: 112px;
+  width: 144px;
   overflow: hidden;
   border: 1px solid #d3d8e2;
   border-radius: 7px;
@@ -3039,6 +3043,7 @@ i.red {
   color: #214d91;
 }
 .score-shell .play-decision-actions .danger-text:not(.selected) { color: #a22720; background: #ffede9; }
+.play-decision-bubble[data-verdict="エラー"] { --verdict-color: #945000; }
 .play-decision-bubble[data-verdict="アウト"] { --verdict-color: #b32c26; }
 .play-decision-bubble[data-verdict="セーフ"] { --verdict-color: #1858a4; }
 .score-shell .play-decision-bubble[data-verdict]:not([data-verdict=""]) {

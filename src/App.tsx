@@ -4,7 +4,6 @@ import type {
   AdvanceReason,
   AppState,
   BaseKey,
-  BaseRunners,
   BatterBox,
   PitchType,
   Player,
@@ -712,20 +711,6 @@ export function App() {
     setNeedsPlateConfirm(true);
   }
 
-  function handleRevertForcedAdvance(snapshot: { runners: BaseRunners; ownScore: number; opponentScore: number }) {
-    setState((current) => ({
-      ...current,
-      plate: { ...current.plate, scoringRunners: undefined, batterScored: undefined },
-      game: {
-        ...current.game,
-        runners: snapshot.runners,
-        runnerFirst: Boolean(snapshot.runners.first),
-        ownScore: snapshot.ownScore,
-        opponentScore: snapshot.opponentScore
-      }
-    }));
-  }
-
   function handleRunnerMove(
     source: RunnerSource,
     destination: RunnerDestination,
@@ -1136,7 +1121,7 @@ export function App() {
               onFieldOutDecision={handleFieldOutDecision}
               onInitialFieldErrorDecision={handleInitialFieldErrorDecision}
               onThrowErrorDecision={handleThrowErrorDecision}
-              onRevertForcedAdvance={handleRevertForcedAdvance}
+              onRestorePlay={setState}
               onFieldDecisionCleared={clearFieldOutDecision}
               onBatterBoxChange={handleBatterBoxChange}
               onFieldFoulStart={handleFieldFoulStart}
@@ -2453,7 +2438,7 @@ function FieldStage({
   onFieldOutDecision,
   onInitialFieldErrorDecision,
   onThrowErrorDecision,
-  onRevertForcedAdvance,
+  onRestorePlay,
   onFieldDecisionCleared,
   onBatterBoxChange,
   onFieldFoulStart,
@@ -2492,7 +2477,7 @@ function FieldStage({
   ) => void;
   onInitialFieldErrorDecision: (fieldingPosition?: string) => void;
   onThrowErrorDecision: (resultLabel: string, destination: RunnerDestination) => void;
-  onRevertForcedAdvance: (snapshot: { runners: BaseRunners; ownScore: number; opponentScore: number }) => void;
+  onRestorePlay: (snapshot: AppState) => void;
   onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error", homeRunnerId?: string) => void;
   onBatterBoxChange: (box: BatterBox) => void;
   onFieldFoulStart: () => boolean;
@@ -2589,7 +2574,8 @@ function FieldStage({
   const fieldLayerRef = useRef<HTMLDivElement | null>(null);
   const targetRefs = useRef<Record<string, HTMLElement | null>>({});
   const runnerAnimationTimerRef = useRef<number | null>(null);
-  const preForcedAdvanceRef = useRef<{ runners: BaseRunners; ownScore: number; opponentScore: number } | null>(null);
+  const preForcedAdvanceRef = useRef<AppState | null>(null);
+  const beforeThrowError = useRef<{ id: string; state: AppState } | null>(null);
   const positionMoveAnimationFrameRefs = useRef<Record<string, number>>({});
   const decisionBubbleTimerRefs = useRef<number[]>([]);
   const advanceTargetTimerRef = useRef<number | null>(null);
@@ -2755,6 +2741,7 @@ function FieldStage({
     Object.values(positionMoveAnimationFrameRefs.current).forEach((frameId) => window.cancelAnimationFrame(frameId));
     positionMoveAnimationFrameRefs.current = {};
     preForcedAdvanceRef.current = null;
+    beforeThrowError.current = null;
   }, [resetToken]);
 
   useEffect(() => {
@@ -3393,10 +3380,6 @@ function FieldStage({
     return isInitialHitNode(node) && node.kind === "position" && !isHomeRunDecisionNode(node);
   }
 
-  function isSingleDecisionActionNode(node: FieldPlayNode) {
-    return isFoulCatchNode(node) || isHomeRunDecisionNode(node);
-  }
-
   function getResolvedRunnerSource(node: FieldPlayNode): RunnerSource | null {
     if (isInitialHitNode(node)) return "batter";
     if (node.runnerId) return getRunnerSourceById(node.runnerId) ?? node.runnerSource;
@@ -3475,12 +3458,10 @@ function FieldStage({
 
   function getDecisionBubbleSize(node: FieldPlayNode) {
     if (isHomeRunDecisionNode(node)) {
-      return { width: 102, height: 42 };
+      return { width: 116, height: 42 };
     }
-    if (isSingleDecisionActionNode(node)) {
-      return { width: 76, height: 42 };
-    }
-    return { width: 112, height: 48 };
+    if (isFoulCatchNode(node)) return { width: 128, height: 48 };
+    return { width: isInitialHitDecisionNode(node) ? 168 : 144, height: 48 };
   }
 
   function getDecisionBubbleEntries() {
@@ -3488,7 +3469,7 @@ function FieldStage({
       const canShowDecisionBubble =
         isHomeRunDecisionNode(node) ||
         (!node.suppressDecisionBubble &&
-          (isFoulCatchNode(node) || isInitialHitNode(node) || (node.kind === "base" && node.decisionEnabled)));
+          (isFoulCatchNode(node) || isInitialHitDecisionNode(node) || (node.kind === "base" && node.decisionEnabled)));
       return canShowDecisionBubble && (node.decision || node.bubbleOpen || node.id === fieldPlay.activeNodeId);
     });
     const placementOrder = [...visibleNodes].sort((a, b) => {
@@ -3499,11 +3480,16 @@ function FieldStage({
     const placedRects: { left: number; right: number; top: number; bottom: number }[] = [];
     const entries = new Map<string, { point: FieldPoint; shift: FieldPoint; zIndex: number }>();
     const bubbleInset = 6;
+    // The field artwork is cropped on narrow screens. Constrain the full
+    // button row to the visible stage, in artwork coordinates.
+    const stage = stageRef.current;
+    const left = fieldArtBox?.left ?? 0;
+    const top = fieldArtBox?.top ?? 0;
     const placementBounds = {
-      left: bubbleInset,
-      right: Math.max(bubbleInset, (fieldArtBox?.width ?? fieldLayerRef.current?.clientWidth ?? 0) - bubbleInset),
-      top: bubbleInset,
-      bottom: Math.max(bubbleInset, (fieldArtBox?.height ?? fieldLayerRef.current?.clientHeight ?? 0) - bubbleInset)
+      left: Math.max(0, -left) + bubbleInset,
+      right: Math.min(fieldArtBox?.width ?? 0, (stage?.clientWidth ?? 0) - left) - bubbleInset,
+      top: Math.max(0, -top) + bubbleInset,
+      bottom: Math.min(fieldArtBox?.height ?? 0, (stage?.clientHeight ?? 0) - top) - bubbleInset
     };
     const candidates: FieldPoint[] = [
       { x: 0, y: 0 },
@@ -3518,8 +3504,13 @@ function FieldStage({
       { x: 0, y: 30 },
       { x: -34, y: 30 },
       { x: 34, y: 30 },
-      { x: 0, y: -58 }
+      { x: 0, y: -58 },
+      { x: 0, y: -98 },
+      { x: 0, y: 96 }
     ];
+    const runners = (["first", "second", "third"] as const)
+      .filter(base => state.game.runners[base])
+      .map(base => getTargetPoint("runner-slot-" + base));
     const fieldObstacles = [
       ...positions.map(([, number]) => ({ point: getTargetPoint(`position-${number}`), size: 46, weakWhenAnchored: true })),
       ...bases.map((base) => ({ point: getTargetPoint(base.key), size: 46, weakWhenAnchored: true })),
@@ -3610,6 +3601,8 @@ function FieldStage({
             const isAnchorObstacle = obstacle.weakWhenAnchored && getDistance(obstacle.point, point) < 4;
             return sum + getOverlapArea(rect, rectFromPoint(obstacle.point, obstacle.size)) * (isAnchorObstacle ? 1.6 : 8);
           }, 0);
+          // A runner must remain reachable for the next drag, even on a narrow field.
+          const runnerPenalty = runners.some(r => getPointRectDistance(r, rect) < 19) ? 1000000 : 0;
           const linePenalty = getLinePenalty(rect) * 0.72;
           const targetPenalty = Math.max(0, 14 - getPointRectDistance(point, rect)) * 50;
           const farPenalty = Math.max(0, Math.abs(shift.y) - 36) * 34 + Math.max(0, Math.abs(shift.x) - 34) * 28;
@@ -3617,7 +3610,7 @@ function FieldStage({
           return {
             shift: clamped.shift,
             rect,
-            score: bubbleOverlap + obstacleOverlap + linePenalty + targetPenalty + movementPenalty + clamped.penalty
+            score: runnerPenalty + bubbleOverlap + obstacleOverlap + linePenalty + targetPenalty + movementPenalty + clamped.penalty
           };
         })
         .sort((a, b) => a.score - b.score || Math.abs(a.shift.y) - Math.abs(b.shift.y) || Math.abs(a.shift.x) - Math.abs(b.shift.x));
@@ -4962,11 +4955,8 @@ function FieldStage({
     setAdvanceTarget(null);
     onFieldPlayStarted(shouldAutoAdvanceBatterOnHit);
     if (shouldAutoAdvanceBatterOnHit) {
-      preForcedAdvanceRef.current = {
-        runners: structuredClone(state.game.runners),
-        ownScore: state.game.ownScore,
-        opponentScore: state.game.opponentScore
-      };
+      // Replay a changed catch decision from contact, counting the pitch only once.
+      preForcedAdvanceRef.current = { ...state, plate: addDelivery(state), game: { ...state.game, gameStarted: true } };
       const initialHitLocation = target.kind === "position" && target.key.endsWith("-over") ? `${target.label}+` : target.label;
       startForcedHitAdvanceAnimation(initialHitLocation, shouldDelayHomeRunDecisionBubble ? () => activateFieldDecisionNode(createdNodeId) : undefined);
     }
@@ -5081,6 +5071,7 @@ function FieldStage({
 
   function chooseDecision(nodeId: string, decision: FieldDecision) {
     const decidedNode = fieldPlay.nodes.find((node) => node.id === nodeId);
+    if (!decidedNode || decidedNode.decision === decision) return;
     const isInitialHitErrorDecision = decision === "error" && Boolean(decidedNode && isInitialHitDecisionNode(decidedNode));
     const isHomeRunDecision = decision === "home-run" && Boolean(decidedNode && isHomeRunDecisionNode(decidedNode));
     if (decidedNode?.kind !== "base" && decision !== "fly-out" && !isInitialHitErrorDecision && !isHomeRunDecision) return;
@@ -5100,6 +5091,10 @@ function FieldStage({
     const resolvedRunnerId = decidedNode?.runnerId ?? getRunnerIdForSource(resolvedRunnerSource);
     if (decidedNode?.kind === "base" && !canRunnerBeJudgedAtDestination(resolvedRunnerSource, getJudgementDestination(decidedNode), resolvedRunnerId)) {
       return;
+    }
+    if (decidedNode.kind === "base" && decidedNode.decision === "error" && beforeThrowError.current?.id === nodeId) {
+      onRestorePlay(beforeThrowError.current.state);
+      beforeThrowError.current = null;
     }
     const segmentToDecision = fieldPlay.segments.find((segment) => segment.toNodeId === nodeId);
     const shouldSnapDecisionPosition =
@@ -5164,9 +5159,8 @@ function FieldStage({
         setRunnerAnimations([]);
       }
       if (isInitialHitDecisionNode(decidedNode) && preForcedAdvanceRef.current) {
-        onRevertForcedAdvance(preForcedAdvanceRef.current);
+        onRestorePlay(preForcedAdvanceRef.current);
         setScoredRunners([]);
-        preForcedAdvanceRef.current = null;
       }
       onFieldOutDecision(
         decidedNode.id,
@@ -5224,6 +5218,7 @@ function FieldStage({
         decision === "error" && resolvedRunnerSource === "batter" && decidedNode.kind === "base" ? getFieldOutResultLabel(decidedNode) : "";
       const throwErrorResultLabel = /^[1-9](?:-[1-9])?A?$/.test(throwErrorFieldingLabel) ? `${throwErrorFieldingLabel}E` : undefined;
       if (runnerAlreadyThere && throwErrorResultLabel) {
+        beforeThrowError.current = { id: nodeId, state };
         onThrowErrorDecision(throwErrorResultLabel, destination);
       } else if (!runnerAlreadyThere) {
         if (destination === "home") addScoredRunner(resolvedRunnerSource, false, false, resolvedRunnerSource === "batter");
@@ -5362,11 +5357,34 @@ function FieldStage({
     }));
   }
 
+  function selectNoCatch(node: FieldPlayNode) {
+    if (!node.decision) return;
+    onFieldDecisionCleared(node.id, "safe");
+    if (isFoulCatchNode(node)) {
+      const foul = fieldPlay.nodes[0];
+      setFieldPlay(current => ({
+        ...current, nodes: [foul], segments: current.segments.slice(0, 1),
+        activeNodeId: foul.id, ballNodeId: foul.id
+      }));
+      setFieldSelection(foul.key);
+      return;
+    }
+    const contact = preForcedAdvanceRef.current;
+    if (!contact) return;
+    onRestorePlay(advanceRunner(contact, "batter", "hit", node.label));
+    if (contact.game.runners.first && contact.game.runners.second && contact.game.runners.third) {
+      addScoredRunner("third", false, true);
+    }
+    setFieldPlay(current => ({
+      ...current, activeNodeId: node.id,
+      nodes: current.nodes.map(n => n.id === node.id ? { ...n, decision: undefined } : n)
+    }));
+  }
+
   function bubbleVerdict(node: FieldPlayNode) {
     if (node.decision === "out" || node.decision === "fly-out") return "アウト";
     if (node.kind === "foul") return "";
-    // A fair hit advances the batter by default. Once the ball is relayed,
-    // the base bubble owns the runner's verdict.
+    if (node.decision === "error") return "エラー";
     if (isInitialHitNode(node) && fieldPlay.nodes.some(other => other.kind === "base" && other.decisionEnabled)) return "";
     if (node.kind === "base" && !getResolvedRunnerSource(node)) return "";
     return "セーフ";
@@ -5381,35 +5399,23 @@ function FieldStage({
       );
     }
 
-    if (isInitialHitDecisionNode(node)) {
-      return (
-        <>
-          <button className={node.decision === "fly-out" ? "selected danger-text" : "danger-text"} type="button" onClick={() => chooseDecision(node.id, "fly-out")}>
-            {"\u30a2\u30a6\u30c8"}
-          </button>
-          <button className={node.decision === "error" ? "selected error-text" : "error-text"} type="button" onClick={() => chooseDecision(node.id, "error")}>
-            {"\u30a8\u30e9\u30fc"}
-          </button>
-        </>
-      );
-    }
-
-    if (isSingleDecisionActionNode(node)) {
-      return (
-        <button className={node.decision === "fly-out" ? "selected danger-text" : "danger-text"} type="button" onClick={() => chooseDecision(node.id, "fly-out")}>
-          {"\u30a2\u30a6\u30c8"}
-        </button>
-      );
-    }
-
+    const fly = isInitialHitDecisionNode(node) || isFoulCatchNode(node);
+    const caught = fly ? "fly-out" : "out";
+    const normal = !node.decision || node.decision === "safe";
     return (
       <>
-        <button className={node.decision === "out" ? "selected danger-text" : "danger-text"} type="button" onClick={() => chooseDecision(node.id, "out")}>
-          {"\u30a2\u30a6\u30c8"}
+        <button type="button" aria-pressed={normal} className={normal ? "selected" : ""}
+          onClick={() => fly ? selectNoCatch(node) : chooseDecision(node.id, "safe")}>
+          {fly ? "ノーキャッチ" : "セーフ"}
         </button>
-        <button className={node.decision === "error" ? "selected error-text" : "error-text"} type="button" onClick={() => chooseDecision(node.id, "error")}>
-          {"\u30a8\u30e9\u30fc"}
+        <button type="button" aria-pressed={node.decision === caught}
+          className={node.decision === caught ? "selected danger-text" : "danger-text"}
+          onClick={() => chooseDecision(node.id, caught)}>
+          {fly ? "キャッチ" : "アウト"}
         </button>
+        {!isFoulCatchNode(node) && <button type="button" aria-pressed={node.decision === "error"}
+          className={node.decision === "error" ? "selected error-text" : "error-text"}
+          onClick={() => chooseDecision(node.id, "error")}>エラー</button>}
       </>
     );
   }
@@ -5746,9 +5752,10 @@ function FieldStage({
           const verdict = bubbleVerdict(node);
           return (
             <div
-              className={`play-decision-bubble${isSingleDecisionActionNode(node) ? " compact-bubble" : ""}${isHomeRunDecisionNode(node) ? " home-run-bubble" : ""}${node.decision ? ` is-${node.decision}` : ""}`}
+              className={`play-decision-bubble${isHomeRunDecisionNode(node) ? " compact-bubble home-run-bubble" : ""}${node.decision ? ` is-${node.decision}` : ""}`}
               key={node.id}
               data-play-key={node.key}
+              data-call={isInitialHitDecisionNode(node) ? "hit" : isFoulCatchNode(node) ? "foul" : undefined}
               data-verdict={verdict}
               style={
                 {
@@ -5760,8 +5767,8 @@ function FieldStage({
                 } as CSSProperties & Record<"--bubble-shift-x" | "--bubble-shift-y", string>
               }
             >
-              <div className="play-decision-subject">{node.subject}{verdict && <strong>{verdict}</strong>}</div>
-              <div className={`play-decision-actions${isSingleDecisionActionNode(node) ? " single-action" : ""}`}>
+              <div className="play-decision-subject">{node.subject}{verdict && (isHomeRunDecisionNode(node) || node.decision === "fly-out") && <strong>{verdict}</strong>}</div>
+              <div className={`play-decision-actions${isHomeRunDecisionNode(node) ? " single-action" : ""}`}>
                 {renderDecisionButtons(node)}
               </div>
             </div>
