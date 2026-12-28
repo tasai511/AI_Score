@@ -1615,5 +1615,5 @@ function countPathCommand(path, command) {
 console.log("scoreRules covered tests passed");
 
 const cacheVersion = (await readFile("public/sw.js", "utf8")).match(/ai-score-(v\d+)/)[1];
-assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-version">' + cacheVersion + '</small>'),
+assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-version">' + cacheVersion + '</button>'),
   "Update the game list version when changing the offline cache");

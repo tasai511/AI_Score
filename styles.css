@@ -3684,3 +3684,23 @@ body:has(.play-popup[open]) :is(.lesson-coach, .lesson-ring) { visibility: hidde
   font: 500 11px/1.4 system-ui, sans-serif;
   color: #63796f;
 }
+button.app-version { background: transparent; padding-top: 12px; min-width: 60px; }
+.rotation-check {
+  width: min(340px, 90vw);
+  max-height: 85dvh;
+  padding: 20px;
+  color: #153f3c;
+  background: #fffdf3;
+  border: 2px solid currentColor;
+  border-radius: 14px;
+}
+.rotation-check::backdrop { background: #102d2ab3; }
+.rotation-check p { white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; }
+.rotation-check button {
+  width: 100%;
+  margin-top: 6px;
+  border-radius: 9px;
+  padding: 11px;
+  background: #153f3c;
+  color: white;
+}

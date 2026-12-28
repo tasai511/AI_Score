@@ -495,44 +495,23 @@ export function App() {
   }, [state.ownTeam.colorHex, state.opponentTeam.colorHex]);
 
   useEffect(() => {
-    const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> };
-    if (!orientation?.lock) return;
-
-    // Ask the platform only. Never resize or rotate the playing surface.
-    let pending = false;
-    let locked = false;
-    const lockPortrait = async () => {
-      if (pending || locked || document.hidden) return;
-      pending = true;
-      try {
-        try {
-          await orientation.lock!("portrait-primary");
-        } catch {
-          await orientation.lock!("portrait");
-        }
-        locked = true;
-      } catch {
-        // Some browsers require user activation or disallow orientation locks.
-      } finally {
-        pending = false;
-      }
-    };
-    const resume = () => {
-      locked = false;
-      void lockPortrait();
+    const orientation = screen.orientation;
+    if (!orientation) return;
+    const retry = () => {
+      if (!document.hidden) void requestPortrait();
     };
     const rotated = () => {
-      if (orientation.type?.startsWith("landscape")) resume();
+      if (orientation.type?.startsWith("landscape")) retry();
     };
-    void lockPortrait();
-    document.addEventListener("click", lockPortrait, { capture: true, once: true });
-    document.addEventListener("visibilitychange", resume);
-    window.addEventListener("pageshow", resume);
+    retry();
+    document.addEventListener("click", retry, { capture: true, once: true });
+    document.addEventListener("visibilitychange", retry);
+    window.addEventListener("pageshow", retry);
     orientation.addEventListener("change", rotated);
     return () => {
-      document.removeEventListener("click", lockPortrait, true);
-      document.removeEventListener("visibilitychange", resume);
-      window.removeEventListener("pageshow", resume);
+      document.removeEventListener("click", retry, true);
+      document.removeEventListener("visibilitychange", retry);
+      window.removeEventListener("pageshow", retry);
       orientation.removeEventListener("change", rotated);
     };
   }, []);
@@ -1897,6 +1876,71 @@ function GameResult({ game }: { game: GameSummary }) {
   );
 }
 
+type LockResult = { ok: boolean; message: string; fullscreen?: boolean };
+let locking: Promise<LockResult> | undefined;
+
+function requestPortrait(): Promise<LockResult> {
+  if (locking) return locking;
+  const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> };
+  if (!orientation?.lock) return Promise.resolve({ok: false, message: "この画面では回転ロック機能を利用できません（lock API なし）。"});
+
+  async function attempt(): Promise<LockResult> {
+    // WebKit can reject portrait-primary but accept portrait or natural.
+    const modes = ["portrait"];
+    if (/iPhone|iPod/.test(navigator.userAgent)) modes.push("natural");
+    modes.push("portrait-primary");
+    const reasons: string[] = [];
+    for (const mode of modes) {
+      try {
+        await orientation.lock!(mode);
+        return {ok: true, message: "縦向き固定の要求が受け付けられました（" + mode + "）。"};
+      } catch (error) {
+        const reason = String(error);
+        reasons.push(mode + " — " + reason);
+        if (/fullscreen|full screen/i.test(reason)) {
+          return {ok: false, fullscreen: true, message: "端末が全画面表示を求めています。\n" + reason};
+        }
+        if (/SecurityError|InvalidStateError|AbortError/i.test(reason)) break;
+      }
+    }
+    return {ok: false, message: "縦向きに固定できませんでした。\n" + reasons.join("\n")};
+  }
+  locking = attempt().finally(() => { locking = undefined; });
+  return locking;
+}
+
+function VersionInfo() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [result, setResult] = useState<LockResult | null>(null);
+  const standalone = (navigator as Navigator & { standalone?: boolean }).standalone ||
+    matchMedia("(display-mode: standalone)").matches;
+  async function check(fullscreen = false) {
+    setResult(null);
+    try {
+      if (fullscreen) await document.documentElement.requestFullscreen();
+      setResult(await requestPortrait());
+    } catch (error) {
+      setResult({ ok: false, message: String(error) });
+    }
+  }
+  return (
+    <>
+      <button type="button" aria-label="バージョンと縦向き固定の確認" onClick={() => {
+        dialog.current?.showModal();
+        void check();
+      }} className="app-version">v136</button>
+      <dialog ref={dialog} className="rotation-check" aria-label="縦向き固定の確認">
+        <strong>縦向き固定の確認</strong>
+        <p>{standalone ? "ホーム画面から起動" : "ブラウザから起動"}</p>
+        <p aria-live="polite">{result?.message ?? "端末に確認しています…"}</p>
+        {result?.fullscreen && document.fullscreenEnabled && !document.fullscreenElement &&
+          <button type="button" onClick={() => void check(true)}>全画面で試す</button>}
+        <button type="button" onClick={() => dialog.current?.close()}>閉じる</button>
+      </dialog>
+    </>
+  );
+}
+
 function TitleScreen({
   games, hint, onLesson,
   onNewGame,
@@ -1977,7 +2021,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v135</small>
+      <VersionInfo />
     </main>
   );
 }
