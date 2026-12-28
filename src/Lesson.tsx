@@ -68,9 +68,11 @@ const steps = {
 } satisfies Record<string, Instruction>;
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: number, selection: string | null, outputStep: "note" | "explain" | "finish", tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: "note" | "explain" | "finish", tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
   dialog: string | null, selected: number | undefined, confirming: boolean): keyof typeof steps {
-  const out = pendingOuts > 0;
+  // A catch tried on a ground ball is not the out at first.
+  const baseOuts = pendingOuts.filter(out => !out.flyOut).length;
+  const out = pendingOuts.length > 0;
   if (state.scoreLog.length === 3 && tab === "order") {
     if (confirming) return "confirmSub";
     if (state.ownOrder[8].rowId === "own-8") return "resume";
@@ -93,14 +95,14 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
         return selection === "base-second" ? "reason" : "steal";
       }
       if (!pending) return tipDone ? "short" : "advanceTip";
-      if (out) return runners.third ? "saveGround" : "toThird";
+      if (baseOuts) return runners.third ? "saveGround" : "toThird";
       if (selection === "base-first") return "groundOut";
       return selection === "position-3" ? "cover" : "throw";
     case 2:
       if (!pending) return "first";
-      if (pendingOuts === 2) return "saveTag";
-      if (out && runners.third) return "home";
-      if (out) return selection === "position-2" ? "tagHome" : "throwHome";
+      if (baseOuts === 2) return "saveTag";
+      if (baseOuts && runners.third) return "home";
+      if (baseOuts) return selection === "position-2" ? "tagHome" : "throwHome";
       return selection === "base-first" ? "firstOut" : "unassisted";
     case 3:
       if (state.game.currentPitcherJerseyNumber !== "5") return dialog === "pitcher" ? "pickPitcher" : "pitcher";
@@ -121,13 +123,15 @@ export function lessonDestination(step: keyof typeof steps) {
   return steps[step][3];
 }
 
-export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, onNext}: {
-  introTab?: TabKey; reviewHit: boolean; nextReady: boolean; onNext?: () => void;
+export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit, nextReady, onNext}: {
+  introTab?: TabKey; reviewHit: boolean; retryNoCatch: boolean; nextReady: boolean; onNext?: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
   // Keep the first hit on step 10 until the learner has reviewed the result.
-  const [selector,title,message,destination]: Instruction = introTab ? intro[introTab] : reviewHit
-    ? [confirm, steps.center[1], "打球が一度地面に落ちたので「ノーキャッチ」です。今回は一塁でセーフ！このまま「確定」をタップすると、バッターが一塁に進んだことが記録されます。"]
+  const [selector,title,message,destination]: Instruction = introTab ? intro[introTab] : retryNoCatch
+    ? ['[data-call="hit"] .play-decision-actions button:first-child', steps[step][1], "今回は打球が一度地面に落ち、野手はミスなく拾いました。「ノーキャッチ」に戻してみましょう。"]
+    : reviewHit
+    ? [confirm, steps.center[1], "打球が一度地面に落ちたので「ノーキャッチ」です。「キャッチ」や「エラー」も試せます。「ノーキャッチ」で「確定」をタップすると、バッターが一塁に進んだことが記録されます。"]
     : steps[step];
   const order = Object.keys(steps);
   const editing = step === "opponent";
@@ -155,14 +159,13 @@ export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, o
       }
       // On short phones the field scrolls to the active control. Keep updated cells in view.
       if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
-      // Illuminate the real decision panel, keeping input limited to the
-      // requested control. A catch panel can appear after a field animation.
+      // A catch panel can appear after a field animation.
       const panel = el?.closest<HTMLElement>(".play-decision-bubble") ??
         scoreView?.querySelector<HTMLElement>(step === "double" ? ".home-run-bubble" : ".play-decision-bubble[data-call]") ?? null;
       if (panel !== call) {
         clearCall();
         call = panel;
-        call?.setAttribute("data-lesson-call", call.contains(el) ? "action" : "read");
+        call?.setAttribute("data-lesson-call", retryNoCatch ? "retry" : call.contains(el) ? "action" : "read");
       }
       if (call) {
         // On a short phone the pinned batter cell can cover the call.
@@ -251,6 +254,10 @@ export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, o
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
     const guard = (e: Event) => {
       const node = e.target as Element;
+      // Only the current call can be explored. The next action remains guarded.
+      if (call?.contains(node) && node.closest(".play-decision-actions button") &&
+          (reviewHit || step === "throw" || step === "unassisted" || step === "saveFly" ||
+           step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
       if (node.closest(".lesson-coach, .play-popup") || (!introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "nextInning" && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
@@ -298,7 +305,7 @@ export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, o
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
     };
-  },[step,introTab,reviewHit,selector,destination,waiting,onExit,editing]);
+  },[step,introTab,reviewHit,retryNoCatch,selector,destination,waiting,onExit,editing]);
   return <>
     {editing && <div className="lesson-origin" ref={origin} aria-hidden="true" />}
     <div className="lesson-ring" ref={ring} aria-hidden="true" hidden />

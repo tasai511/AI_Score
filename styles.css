@@ -3602,6 +3602,7 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
   z-index: 3001 !important;
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 5px #ffcf4f;
 }
+.play-decision-bubble[data-lesson-call="retry"] .play-decision-actions button:first-child,
 .play-decision-bubble[data-lesson-call="action"] .danger-text {
   box-shadow: inset 0 0 0 3px #ffcf4f;
 }

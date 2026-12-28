@@ -970,10 +970,12 @@ export function App() {
     : formatPlayerLabel(currentPitcher, state.game.currentPitcherJerseyNumber) || "?";
 
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
-  const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length, fieldSelection,
+  const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts, fieldSelection,
     outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson,
     dialogMode, selected?.index, !!confirmDialog) : null;
   const reviewHit = lesson === "center" && needsPlateConfirm;
+  const retryNoCatch = (reviewHit || lesson === "throw" || lesson === "unassisted") &&
+    (pendingFieldOuts.some(out => out.flyOut) || pendingFieldErrors.length > 0);
   const lessonGuide = (() => {
     if (!lesson || showIntro || activeTab !== "score") return;
     if (lesson === "saveSteal") return "runner";
@@ -1251,7 +1253,7 @@ export function App() {
         )}
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
-      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} onExit={leaveGame}
+      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryNoCatch={retryNoCatch} onExit={leaveGame}
         nextReady={lesson !== "opponent" || state.opponentOrder[0].jerseyNumber === "7"}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("swap")
@@ -1260,7 +1262,7 @@ export function App() {
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
           : lesson === "nextInning" ? finishPracticeDefense
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
-        waiting={["throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
+        waiting={!retryNoCatch && ["throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
           <div className="confirm-panel">
