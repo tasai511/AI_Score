@@ -137,6 +137,7 @@ function batterAsset(ownBatting: boolean) {
   return ownBatting ? "assets/batter-red.svg" : "assets/batter-blue.svg";
 }
 
+const DROPPED_STRIKE_CALL = "dropped-third-strike-first";
 const RUNNER_RED_ASSET = "assets/runner-red.svg";
 const RUNNER_BLUE_ASSET = "assets/runner-blue.svg";
 const RUNNER_PROGRESS_RANK: Record<RunnerSource | RunnerDestination, number> = {
@@ -831,7 +832,14 @@ export function App() {
       return applyHomeRunnerOut(current, fieldOut.source, fieldOut.resultLabel, fieldOut.runnerId);
     }
 
-    return applyFieldOut(current, resolvePendingFieldOutSource(current, fieldOut), fieldOut.resultLabel, fieldOut.destination, fieldOut.flyOut);
+    const next = applyFieldOut(current, resolvePendingFieldOutSource(current, fieldOut), fieldOut.resultLabel, fieldOut.destination, fieldOut.flyOut);
+    // A third out at first cancels the automatic force advances from the drag.
+    if (fieldOut.nodeId === DROPPED_STRIKE_CALL && next.game.outs === 3 && latestHistorySnapshot?.game.runners.first) {
+      next.game.runners = structuredClone(latestHistorySnapshot.game.runners);
+      next.game.runnerFirst = true;
+      next.scoreLog = [...latestHistorySnapshot.scoreLog];
+    }
+    return next;
   }
 
   function pendingPlateState() {
@@ -1133,6 +1141,7 @@ export function App() {
               fieldSelection={fieldSelection}
               resetToken={fieldResetToken}
               needsPlateConfirm={needsPlateConfirm}
+              droppedStrikeOut={pendingFieldOuts.some(out => out.nodeId === DROPPED_STRIKE_CALL)}
               canRunOnThirdStrike={needsPlateConfirm && state.plate.result === "K" && canUseDroppedThirdStrike(scoreDisplayState)}
               pitchAdvanceRequest={pitchAdvanceRequest}
               pendingPitchContext={pendingPitchContext}
@@ -1623,6 +1632,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
   const { mark, decoration, lines, x, y, scale, area } = placement;
   // Yomogi has generous internal whitespace. Enlarge only the lettering,
   // leaving the placement, circles, dots and base paths fixed.
+  const reachedOnStrike = mark.text === "振逃" && mark.kind === "result";
   const inkScale = decoration || mark.kind === "out" || lines.length > 1 ? 1.08 : 1.13;
   const arcPath = decoration === "fly" ? getFlyOutArcPath(mark) : undefined;
   const textClass = mark.kind === "hitLocation" ? "matrix-hit-location" :
@@ -1666,10 +1676,10 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
       )}
       {lines.map((line, index) => line.reversedK ? (
         <g key={index} className="matrix-reversed-k" transform={`translate(0 ${line.y})`}>
-          <g transform={mark.text === "振逃" ? "translate(-22 0) scale(-1 1)" : "scale(-1 1)"}>
+          <g transform={reachedOnStrike ? "translate(-22 0) scale(-1 1)" : "scale(-1 1)"}>
             <ScoreInk className={textClass} text="K" size={line.fontSize * inkScale} outline={line.strokeWidth} />
           </g>
-          {mark.text === "振逃" && <path d="M91 -98 Q91 -76 74 -59" fill="none" stroke="#111" strokeWidth="15" strokeLinecap="round" />}
+          {reachedOnStrike && <path d="M91 -98 Q91 -76 74 -59" fill="none" stroke="#111" strokeWidth="15" strokeLinecap="round" />}
         </g>
       ) : (
         <ScoreInk key={index} className={textClass} text={line.text} y={line.y}
@@ -2558,6 +2568,7 @@ function FieldStage({
   resetToken,
   needsPlateConfirm,
   canRunOnThirdStrike,
+  droppedStrikeOut,
   pitchAdvanceRequest,
   pendingPitchContext,
   onLiveScorePreview,
@@ -2588,6 +2599,7 @@ function FieldStage({
   resetToken: number;
   needsPlateConfirm: boolean;
   canRunOnThirdStrike: boolean;
+  droppedStrikeOut: boolean;
   pitchAdvanceRequest: PitchAdvanceRequest | null;
   pendingPitchContext: PendingPitchContext;
   onLiveScorePreview: () => void;
@@ -2799,6 +2811,7 @@ function FieldStage({
       .filter((node) => (node.decision === "out" || node.decision === "fly-out") && !node.runnerId && node.runnerSource)
       .map((node) => node.runnerSource)
   );
+  if (droppedStrikeOut) outRunnerSources.add("batter");
   const animatingRunnerSources = new Set(runnerAnimations.map((animation) => animation.source));
   const ownSlot = {
     key: "own",
@@ -5827,7 +5840,18 @@ function FieldStage({
 
       {needsPlateConfirm && state.plate.result === advanceReasonLabels["dropped-third-strike"] &&
         isScorebookCurrentBatterRunner(state, state.game.runners.first) && (
-          <div role="status" className="dropped-strike-call" style={getFieldAnchorStyle("runner-slot-first")}>振り逃げ</div>
+          <div className="play-decision-bubble dropped-strike-call" style={getFieldAnchorStyle("runner-slot-first")}
+            role="group" aria-label="振り逃げ" data-verdict={droppedStrikeOut ? "アウト" : "セーフ"}>
+            <div className="play-decision-subject">振り逃げ</div>
+            <div className="play-decision-actions">
+              <button type="button" aria-pressed={!droppedStrikeOut} className={droppedStrikeOut ? "" : "selected"}
+                onClick={() => onFieldDecisionCleared(DROPPED_STRIKE_CALL, "safe")}>セーフ</button>
+              <button type="button" aria-pressed={droppedStrikeOut} className={droppedStrikeOut ? "selected danger-text" : "danger-text"}
+                onClick={() => {
+                  if (!droppedStrikeOut) onFieldOutDecision(DROPPED_STRIKE_CALL, "batter", "2-3", undefined, "first");
+                }}>アウト</button>
+            </div>
+          </div>
         )}
 
       {basePlayRunnerNodes.map((node) => {
@@ -5970,7 +5994,7 @@ function FieldStage({
         <div className="broadcast-counts" aria-label="カウント">
           <div><span>B</span><strong>{state.game.balls}</strong></div>
           <div><span>S</span><strong>{state.game.strikes}</strong></div>
-          <div><span>O</span><strong>{state.game.outs}</strong></div>
+          <div><span>O</span><strong>{Math.min(3, state.game.outs + Number(droppedStrikeOut))}</strong></div>
         </div>
       </aside>
     </section>

@@ -1709,29 +1709,13 @@ i.red {
   transform: scaleX(-1);
 }
 
-.dropped-strike-call {
-  position: absolute;
-  z-index: 12;
-  pointer-events: none;
-  transform: translate(-63%, calc(-100% - 29px));
-  padding: 5px 10px;
-  border-radius: 10px;
-  background: var(--paper-green);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  box-shadow: 0 2px 5px #06262133;
+.play-decision-bubble.dropped-strike-call {
+  width: 120px;
+  --bubble-shift-x: -32px;
+  --bubble-shift-y: -7px;
 }
-.dropped-strike-call::after {
-  content: "";
-  position: absolute;
-  left: 63%;
-  top: 100%;
-  transform: translateX(-50%);
-  border: 6px solid transparent;
-  border-top-color: var(--paper-green);
-}
+.dropped-strike-call .play-decision-actions { grid-template-columns: 1fr 1fr; }
+.dropped-strike-call .play-decision-actions button { min-height: 32px; font-size: 12px; }
 
 .runner-icon {
   width: 100%;

@@ -421,6 +421,17 @@ for (const outResult of ["K", "\u30a2\u30a6\u30c8", "1", "F9", "4-3"]) {
     assert.equal(geometry.getScoreMarkVisual(reached).lines[0].reversedK, true);
     assert(!marks.some(m => m.kind === "out" || m.text === "K 2-3"));
   }
+  const preview = rules.buildScoreLogEntry(next, [{source:"batter",destination:"first",resultLabel:"2-3"}]);
+  const retired = rules.applyFieldOut(next,"batter","2-3","first");
+  assert.deepEqual(preview.marks, rules.buildCurrentScoreCellMarks(retired));
+  assert.equal(visibleAdvanceMarks(preview.marks).length,0);
+  assert(preview.marks.some(m=>m.kind==="fielderOut" && m.text==="K 2-3"));
+  assert.match(rules.explainAtBat(preview).play,/振り逃げ.*一塁に送球.*アウト/);
+  assert.equal(retired.game.runners.first,null);
+  const recorded = confirmLoggedPlate(retired);
+  assert.equal(recorded.game.outs,1);
+  const totals = rules.pitchingTotals(recorded,"own").sum;
+  assert.deepEqual([totals.strikeouts,totals.hits,totals.outs],[1,0,1]);
   const thrown = rules.buildCurrentScoreCellMarks(next, [{source:"batter", destination:"first", resultLabel:"2-3"}]);
   assert(thrown.some(m => m.text === "K 2-3"));
   assert.equal(visibleAdvanceMarks(thrown).length, 0);

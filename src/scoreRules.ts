@@ -308,7 +308,7 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
   const resultArea = getPlateResultArea(result, currentBatterBase, pendingBatterOutEntry?.fieldOut);
   const resultLabel = getScoreResultLabel(result);
   const currentBatterDroppedThirdStrike = isDroppedThirdStrikeResult(result) || hasDroppedThirdStrikeAdvance(scoreAdvances);
-  const currentBatterIsOut = Boolean(pendingBatterOutEntry) || Boolean(outNumber > 0 && result && isBatterOutResult(result));
+  const currentBatterIsOut = Boolean(pendingBatterOutEntry) || Boolean(outNumber > 0 && result && (isBatterOutResult(result) || currentBatterDroppedThirdStrike));
   const shouldSuppressCurrentBatterAdvances = currentBatterIsOut || isFielderChoiceResult(result);
   const currentBatterNote =
     !shouldSuppressCurrentBatterAdvances && !result && currentBatterRunner?.scoreNotes.length
@@ -331,7 +331,7 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
     });
   } else if (currentBatterDroppedThirdStrike) {
     const throwOut = pendingBatterOutEntry?.fieldOut.resultLabel === "2-3" || result === "K 2-3";
-    marks.push({ kind: throwOut ? "fielderOut" : "result", text: throwOut ? "K 2-3" : "振逃", area: "first" });
+    marks.push({ kind: currentBatterIsOut || throwOut ? "fielderOut" : "result", text: throwOut ? "K 2-3" : "振逃", area: "first" });
   } else if (isBatterTextOutResult(result)) {
     if (resultLabel) {
       marks.push({
@@ -1381,7 +1381,9 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
 
   if (source === "batter") {
     removeCurrentBatterFromBases(next);
-    next.plate.result = normalizeBatterOutResult(resultLabel || next.plate.result || "アウト");
+    next.plate.result = resultLabel === "2-3" && isDroppedThirdStrikeResult(next.plate.result)
+      ? "K 2-3"
+      : normalizeBatterOutResult(resultLabel || next.plate.result || "アウト");
     next.plate.flyOut = flyOut;
     next.game.hitType = "";
     next.game.balls = 0;
@@ -2128,6 +2130,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
   const code = result?.text ?? "";
   let play = "";
   if (code === "K 2-3") play = "振り逃げを試みましたが、キャッチャーが一塁に送球し、アウトになりました。";
+  else if (code === "振逃" && !first) play = "振り逃げを試みましたが、アウトになりました。";
   else if (code === "振逃" || code === "K") play = first ? "振り逃げで一塁に出ました。" : "三振しました。";
   else if (reasons[code]) play = reasons[code] + "で一塁に出ました。";
   else if (isErrorResult(code)) play = error(code) + "で一塁に出ました。";
