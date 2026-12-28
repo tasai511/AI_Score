@@ -3672,3 +3672,42 @@ body:has(.play-popup[open]) :is(.lesson-coach, .lesson-ring) { visibility: hidde
   filter: drop-shadow(0 1px 2px #163934);
 }
 .lesson-path + .lesson-coach::before { display: none; }
+
+/* Only the outer iPhone standalone window owns the physical safe areas. */
+html.portrait-host, .portrait-host body {
+  position: fixed;
+  inset: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #153f3c;
+}
+.portrait-host iframe {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: 100vw;
+  height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  top: env(safe-area-inset-top);
+  bottom: env(safe-area-inset-bottom);
+  border: 0;
+  background: #fff7e4;
+}
+.portrait-host iframe:is([data-top="left"], [data-top="right"]) {
+  width: 100dvh;
+  height: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right));
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+}
+
+.title-shell {
+  grid-template-rows: auto auto 1fr auto;
+  align-content: stretch;
+}
+.title-game-list { align-content: start; }
+.app-version {
+  justify-self: end;
+  padding: 0 16px calc(10px + env(safe-area-inset-bottom));
+  font: 500 11px/1.4 system-ui, sans-serif;
+  color: #63796f;
+}

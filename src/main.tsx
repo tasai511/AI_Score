@@ -2,9 +2,10 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./pwa";
+import { installPortraitViewport } from "./portrait";
 import "../styles.css";
 
-createRoot(document.getElementById("root")!).render(
+if (!installPortraitViewport()) createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />
   </React.StrictMode>
