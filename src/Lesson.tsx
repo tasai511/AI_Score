@@ -5,7 +5,7 @@ const confirm = ".plate-confirm-button";
 const retire = '[data-play-key="base-first"] .danger-text';
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination];
 const steps = {
-  order: ['[data-tab="score"]', "オーダーの事前入力は不要です", "試合が始まってから、打席ごとに「バッター」欄で選手を指定できます。今回は先攻です。上の「スコア入力」をタップしましょう。"],
+  order: ['[data-tab="score"]', "オーダーの事前入力は不要です", "東村山ドリームの選手は登録済みです。打順は各行の左端を押さえて上下に動かすと変えられます。試合中に「バッター」欄で選手を指定してもOKです。今回は先攻です。上の「スコア入力」をタップしましょう。"],
   strike: [".pitch-buttons .strike", "最初の1球", "1番バッターへの初球はストライク。下の「ストライク」をタップ。"],
   saveStrike: [confirm, "1球ずつ確定", "S が 1 になりました。「確定」で記録します。間違えたときは「キャンセル」で戻せます。"],
   foul: [".foul-zone-left", "三塁側へファウル", "2球目は三塁線の外に落ちました。グラウンド左側の「△」をタップ。"],
