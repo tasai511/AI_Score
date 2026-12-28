@@ -7,6 +7,7 @@ type Instruction = [selector: string, title: string, message: string, destinatio
 const steps = {
   roster: [".own-order .order-header", "ドリームの選手は登録済みです", "名前や背番号を入れ直す必要はありません。そのまま始めても、いつでも打順は変更できます。"],
   swap: [".own-order [data-order-row]:nth-child(3) .order-drag-handle", "2番の選手を1番にしよう", "2番の左にある6つの点を指で押さえたまま、1番の行まで上に動かして離しましょう。"],
+  reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
   opponent: [".opponent-order .order-jersey", "相手の1番バッターを登録しよう", "背番号は、打席が来たときに入れても大丈夫です。練習では今、背番号の欄に「7」と入れて「次へ」をタップしましょう。"],
   order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は空欄のままで大丈夫です。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
   strike: [".pitch-buttons .strike", "最初の1球", "1番バッターへの初球はストライク。下の「ストライク」をタップ。"],
@@ -39,7 +40,7 @@ const steps = {
 } satisfies Record<string, Instruction>;
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, noteDone: boolean, orderStep: "roster" | "swap" | "opponent" | "order"): keyof typeof steps {
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, noteDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order"): keyof typeof steps {
   if (tab === "order") return orderStep;
   if (tab === "output") return noteDone ? "explain" : "note";
   const count = state.plate.confirmedPlayCount ?? 0;
@@ -93,7 +94,9 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
         target = el;
         if (el && !el.closest(".main-tabs")) el.scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
       }
-      const r = el?.getBoundingClientRect();
+      const rect = el?.getBoundingClientRect();
+      const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
+      const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top) : rect;
       const base = destination ? document.querySelector(".base-" + destination)?.getBoundingClientRect() : null;
       const key = r ? [r.x,r.y,r.width,r.height,base?.x,base?.y,innerHeight,innerWidth,box.current?.offsetHeight].join() : "-";
       if (last !== key && ring.current && box.current) {
@@ -123,7 +126,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
     const guard = (e: Event) => {
       const node = e.target as Element;
-      if (node.closest(".lesson-coach, .play-popup") || target?.contains(node)) return;
+      if (node.closest(".lesson-coach, .play-popup") || (step !== "reviewOrder" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };

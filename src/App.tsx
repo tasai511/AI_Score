@@ -271,7 +271,7 @@ export function App() {
   const [historyDepth, setHistoryDepth] = useState(0);
   const historyStackRef = useRef<AppState[]>([]);
   const playSnapshotTaken = useRef(false);
-  const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "order">("roster");
+  const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
   const [lessonNoteDone, setLessonNoteDone] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionActive, setCorrectionActive] = useState(false);
@@ -979,7 +979,7 @@ export function App() {
 
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection,
-    lessonNoteDone, orderLesson === "swap" && swapped ? "opponent" : orderLesson) : null;
+    lessonNoteDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson) : null;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">
@@ -1242,6 +1242,7 @@ export function App() {
         nextReady={lesson === "opponent" ? state.opponentOrder[0].jerseyNumber === "7"
           : lesson !== "note" || Boolean(notes["own-1"]?.trim())}
         onNext={lesson === "roster" ? () => setOrderLesson("swap")
+          : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "note" ? () => setLessonNoteDone(true) : undefined}
         waiting={["saveHit","throw","unassisted"].includes(lesson) && !state.game.runners.first} />}
