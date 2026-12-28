@@ -1548,7 +1548,13 @@ function countPathCommand(path, command) {
     const fresh = sample.practiceState();
     storage.saveGame("real",{state:fresh,preAtBatSnapshots:[],currentAtBatStartSnapshot:storage.stripScoreLog(fresh)});
     const before = map.get("aiscore.game.real");
+    assert.ok(game.notes.memo.startsWith("1回裏は併殺"));
+    game.notes.memo = "西武の先発メンバーは6月4日の阪神戦と同じです。試合内容は架空です。\nマスをタップすると打席の解説が読めます。\n追加した試合メモ";
     storage.saveGame(sample.sampleId,game);
+    assert.equal(storage.loadGame(sample.sampleId).notes.memo,"追加した試合メモ");
+    game.notes.memo = "手入力のメモ";
+    storage.saveGame(sample.sampleId,game);
+    assert.equal(storage.loadGame(sample.sampleId).notes.memo,game.notes.memo);
     storage.deleteGame(sample.sampleId);
     assert.equal(storage.loadGame(sample.sampleId),null);
     assert.deepEqual(storage.loadGameIndex().map(g=>g.id),["real"]);

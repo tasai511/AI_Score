@@ -48,6 +48,7 @@ export function createNewGameId(): string {
   return `game-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const legacySampleIntro = "西武の先発メンバーは6月4日の阪神戦と同じです。試合内容は架空です。\nマスをタップすると打席の解説が読めます。\n";
 const sampleRemoved = "aiscore.sampleRemoved";
 const hintSeen = "aiscore.hintSeen";
 let sample: GameRecord | undefined;
@@ -141,7 +142,11 @@ export function loadGame(id: string): GameRecord | null {
       preAtBatSnapshots: Array.isArray(parsed.preAtBatSnapshots) ? parsed.preAtBatSnapshots : [],
       currentAtBatStartSnapshot: parsed.currentAtBatStartSnapshot ?? stripScoreLog(parsed.state as AppState)
     });
-    return { ...record, notes: parsed.notes ?? {} };
+    const notes = parsed.notes ?? {};
+    if (id === sampleId && typeof notes.memo === "string" && notes.memo.startsWith(legacySampleIntro)) {
+      notes.memo = notes.memo.slice(legacySampleIntro.length);
+    }
+    return { ...record, notes };
   } catch {
     return null;
   }
