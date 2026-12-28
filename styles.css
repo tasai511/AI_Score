@@ -3893,6 +3893,21 @@ html:has(.score-legend[open]) { overflow: hidden; }
   margin: 0; padding: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
 }
 .legend-list nav button { color: #146241; padding: 0; border: 1px solid #b9d8c4; min-height: 40px; }
+.legend-list nav button:last-child { grid-column: 1 / -1; background: #fff7e4; border-color: #d5bc79; color: #664510; }
+.legend-memo { padding: 14px; color: #355049; font-size: 14px; line-height: 1.6; }
+.legend-memo p, .legend-memo dl, .legend-memo dd { margin: 0; }
+.legend-memo p + p { margin-top: 10px; }
+.legend-memo h4 {
+  margin: 18px 0 8px; padding-bottom: 5px; border-bottom: 1px solid #b9d8c4;
+  color: #125a3c; font-size: 15px;
+}
+.legend-memo dt { color: #1a3730; font-weight: 700; margin-top: 10px; }
+.legend-memo-example { margin: 12px 0; border: 1px solid var(--scorebook-green); }
+.legend-memo-example strong {
+  display: block; text-align: center; font-size: 13px; color: var(--scorebook-green);
+  border-bottom: 1px solid var(--scorebook-green);
+}
+.legend-memo-example p { padding: 6px 8px; color: #111; font: 400 16px/1.5 var(--score-pen); }
 .score-legend h3 { background: #e9f5ed; color: #125a3c; padding-block: 2px; }
 .score-legend h3 button { padding-right: 0; }
 .score-legend button:active { background: #1f88452e; }
