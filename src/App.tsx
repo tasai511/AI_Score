@@ -271,7 +271,6 @@ export function App() {
   const historyStackRef = useRef<AppState[]>([]);
   const playSnapshotTaken = useRef(false);
   const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
-  const [hitReviewed, setHitReviewed] = useState(false);
   const [advanceTipDone, setAdvanceTipDone] = useState(false);
   const [outputLesson, setOutputLesson] = useState<"note" | "explain" | "finish">("note");
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -359,7 +358,6 @@ export function App() {
     closeDialog();
     setDragging(null);
     setState(initialState);
-    setHitReviewed(false);
     setAdvanceTipDone(false);
     setOutputLesson("note");
     setNotes({});
@@ -973,7 +971,7 @@ export function App() {
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection,
     outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson) : null;
-  const reviewHit = lesson === "saveHit" && !hitReviewed;
+  const reviewHit = lesson === "center" && needsPlateConfirm;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">
@@ -1081,7 +1079,7 @@ export function App() {
 
         {activeTab === "score" && (
           <section className="view score-view" data-view="score"
-            data-guide={!lesson ? undefined : lesson === "saveHit" ? "hit" :
+            data-guide={!lesson ? undefined : reviewHit ? "hit" :
               lesson === "saveSteal" ? "runner" :
               ["strike", "saveStrike", "foul", "saveFoul", "ball", "steal", "reason", "catchFoul"].includes(lesson)
                 ? "pitches" : needsPlateConfirm ? "play" : undefined}>
@@ -1238,10 +1236,8 @@ export function App() {
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
       {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} reviewHit={reviewHit} onExit={leaveGame}
-        nextReady={reviewHit ? Boolean(state.game.runners.first) && !plateActionsLocked
-          : lesson !== "opponent" || state.opponentOrder[0].jerseyNumber === "7"}
-        onNext={reviewHit ? () => setHitReviewed(true)
-          : lesson === "roster" ? () => setOrderLesson("swap")
+        nextReady={lesson !== "opponent" || state.opponentOrder[0].jerseyNumber === "7"}
+        onNext={lesson === "roster" ? () => setOrderLesson("swap")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)

@@ -16,7 +16,6 @@ const steps = {
   foul: [".foul-zone-left", "三塁側へファウル", "2球目は三塁線の外に落ちました。グラウンド左側の「△」をタップすると、右上のマスに「△」が入ります。"],
   saveFoul: [confirm, "これで2ストライク", "右上のマスにファウルの「△」が入りました。誰も捕らなかったので、そのまま「確定」をタップ。"],
   center: [".pos-center", "センター前ヒット", "3球目はセンター前に落ちました。打球を取ったセンターの帽子「8」をタップ。"],
-  saveHit: [confirm, "ヒットを記録", "打球が一度地面に落ちたので「ノーキャッチ」のままです。「確定」をタップしましょう。"],
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球はボール。一塁ランナーが走りました。まず「ボール」をタップ。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁の赤いランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
@@ -58,7 +57,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: 
     case 0:
       if (!count) return pending ? "saveStrike" : "strike";
       if (count === 1) return pending ? "saveFoul" : "foul";
-      return pending ? "saveHit" : "center";
+      return "center";
     case 1:
       if (!count) {
         if (!pending) return "ball";
@@ -93,9 +92,8 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
   // Keep the first hit on step 10 until the learner has reviewed the result.
-  const displayStep = reviewHit ? "center" : step;
   const [selector,title,message,destination]: Instruction = reviewHit
-    ? [".score-cell", steps.center[1], "右上の「8」はセンター、赤い線はヒットで一塁まで進んだ記録です。確認したら「次へ」をタップしましょう。"]
+    ? [confirm, steps.center[1], "右上の「8」はセンター、赤い線はヒットで一塁まで進んだ記録です。確認したら「確定」をタップしましょう。"]
     : steps[step];
   const order = Object.keys(steps);
   const editing = step === "opponent";
@@ -125,7 +123,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
       if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
       // Illuminate the real decision panel, keeping input limited to the
       // requested control. A catch panel can appear after a field animation.
-      const panel = reviewHit ? null : el?.closest<HTMLElement>(".play-decision-bubble") ??
+      const panel = el?.closest<HTMLElement>(".play-decision-bubble") ??
         scoreView?.querySelector<HTMLElement>(step === "double" ? ".home-run-bubble" : ".play-decision-bubble[data-call]") ?? null;
       if (panel !== call) {
         clearCall();
@@ -221,7 +219,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
     const guard = (e: Event) => {
       const node = e.target as Element;
-      if (node.closest(".lesson-coach, .play-popup") || (!reviewHit && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup") || (step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -279,7 +277,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
       </g>
     </svg>}
     <aside className="lesson-coach" ref={box} aria-label="使い方">
-      <header><span>練習　{order.indexOf(displayStep)+1} / {order.length}</span>
+      <header><span>練習　{order.indexOf(step)+1} / {order.length}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
       {editing && <span className="lesson-prompt">背番号に「7」を入力</span>}
