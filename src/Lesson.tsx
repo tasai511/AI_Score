@@ -29,7 +29,7 @@ const steps = {
   toThird: [".runner-button.runner-second", "送球の間に三塁へ", "アウトを選んでも、まだ確定しません。二塁のランナーを三塁ベースまで動かして離しましょう。", "third"],
   saveGround: [confirm, "1アウト、ランナー三塁", "「6-3」はショートから一塁手への送球でアウトになった記録です。進塁もまとめて「確定」。"],
   first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
-  unassisted: [".base-first", "一塁手が自分で踏む", "今回は送球せず、一塁手がそのままベースを踏みました。白い一塁ベースをタップ。"],
+  unassisted: [".base-first", "一塁手が自分で踏む", "ゴロなので「ノーキャッチ」のままです。一塁手が自分で踏んだ白い一塁ベースをタップ。"],
   firstOut: [retire, "バッターはアウト", "一塁の吹き出しで「アウト」をタップ。三塁ランナーはホームに向かっています。"],
   home: [".runner-button.runner-third", "その間にホームへ", "三塁ランナーが生還しました。赤いランナーをホームベースまで動かして離しましょう。", "home"],
   saveRun: [confirm, "先制点を記録", "一塁手が自分で踏んだアウトは「3A」です。「確定」で2アウトになり、1点が入ります。"],
@@ -106,6 +106,11 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
     const viewport = editing ? window.visualViewport : null;
     const scoreView = document.querySelector<HTMLElement>(".score-view[data-guide]");
     let target: HTMLElement | null = null;
+    let call: HTMLElement | null = null;
+    function clearCall() {
+      call?.removeAttribute("data-lesson-call");
+      call?.style.removeProperty("translate");
+    }
     let frame = 0;
     let last = "";
     // Field animations can replace controls and unlock 確定 after a delay.
@@ -113,10 +118,30 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
       if (el !== target) {
         target = el;
-        if (el && el !== document.activeElement && !el.closest(".main-tabs, .is-dragging")) el.scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
+        if (el && el !== document.activeElement && !el.closest(".main-tabs, .is-dragging")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
       }
       // On short phones the field scrolls to the active control. Keep updated cells in view.
       if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
+      // Illuminate the real decision panel, keeping input limited to the
+      // requested control. A catch panel can appear after a field animation.
+      const panel = reviewHit ? null : el?.closest<HTMLElement>(".play-decision-bubble") ??
+        scoreView?.querySelector<HTMLElement>(step === "double" ? ".home-run-bubble" : ".play-decision-bubble[data-call]") ?? null;
+      if (panel !== call) {
+        clearCall();
+        call = panel;
+        call?.setAttribute("data-lesson-call", call.contains(el) ? "action" : "read");
+      }
+      if (call) {
+        // On a short phone the pinned batter cell can cover the call.
+        const cell = scoreView?.querySelector(".score-cell")?.getBoundingClientRect();
+        call.style.removeProperty("translate");
+        const b = call.getBoundingClientRect();
+        if (cell && b.top < cell.bottom + 10 && b.right > cell.left - 10) {
+          call.style.translate = cell.left > b.width + 18
+            ? (cell.left - 12 - b.right) + "px" : "0 " + (cell.bottom + 12 - b.top) + "px";
+        }
+      }
+      const decision = call?.getBoundingClientRect();
       const rect = el?.getBoundingClientRect();
       const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
       const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top) : rect;
@@ -127,7 +152,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
       const dy = -(anchor?.top ?? 0);
       const visibleTop = viewport?.offsetTop ?? 0;
       const visibleBottom = visibleTop + (viewport?.height ?? innerHeight);
-      const key = r ? [r.x,r.y,r.width,r.height,base?.x,base?.y,dy,visibleTop,visibleBottom,innerWidth,box.current?.offsetHeight].join() : "-";
+      const key = r ? [r.x,r.y,r.width,r.height,base?.x,base?.y,decision?.top,decision?.bottom,dy,visibleTop,visibleBottom,innerWidth,box.current?.offsetHeight].join() : "-";
       if (last !== key && ring.current && box.current) {
         last = key;
         ring.current.hidden = !r;
@@ -144,8 +169,9 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
             path.current.querySelector("g")!.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
             path.current.querySelector("line")!.setAttribute("x1", String(25-Math.hypot(dx,dy)));
           }
-          const top = Math.min(r.top,base?.top ?? r.top);
-          const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom);
+          const action = call?.contains(el);
+          const top = Math.min(r.top,base?.top ?? r.top, action && decision ? decision.top : r.top);
+          const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom, action && decision ? decision.bottom : r.bottom);
           let above = top-visibleTop > visibleBottom-bottom;
           // Keep both the scoreboard and the runner who just scored visible.
           const board = step === "saveRun" ? document.querySelector(".live-pitches")?.getBoundingClientRect() : null;
@@ -163,9 +189,23 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
               }
             }
           }
-          const y = board ? board.top-h-12 : above ? top-h-20 : bottom+20;
+          let y = board ? board.top-h-12 : above ? top-h-20 : bottom+20;
+          if (decision && !action && y < decision.bottom + 10 && y + h > decision.top - 10) {
+            const below = Math.max(bottom, decision.bottom) + 20;
+            if (below + h <= visibleBottom - 12) {
+              above = false;
+              y = below;
+            } else {
+              const limit = (scoreView?.querySelector(".score-cell")?.getBoundingClientRect().bottom ?? visibleTop) + 10;
+              if (decision.top - h - 14 < limit) {
+                box.current.setAttribute("data-compact", "");
+                h = box.current.offsetHeight;
+              }
+              y = Math.min(top, decision.top) - h - 14;
+            }
+          }
           box.current.style.top = (dy + Math.max(visibleTop+8,Math.min(y,visibleBottom-h-12)))+"px";
-          if (board) delete box.current.dataset.side;
+          if (board || (decision && y + h < top - 24)) delete box.current.dataset.side;
           else box.current.dataset.side = above ? "above" : "below";
           const offset = r.left+r.width/2-box.current.getBoundingClientRect().left;
           box.current.style.setProperty("--tip",Math.max(20,Math.min(offset,box.current.offsetWidth-20))+"px");
@@ -193,7 +233,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
     // scroller again once the mobile browser has applied that layout.
     const settle = requestAnimationFrame(() => {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
-      if (el?.closest(".score-view")) el.scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
+      if (el?.closest(".score-view")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
       place();
     });
     const observer = new MutationObserver(update);
@@ -208,6 +248,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
     window.addEventListener("keydown",keys,true);
     for (const name of ["click","pointerdown","focusin"]) window.addEventListener(name,guard,true);
     return () => {
+      clearCall();
       scoreView?.style.removeProperty("--lesson-score-offset");
       cancelAnimationFrame(settle);
       observer.disconnect();
