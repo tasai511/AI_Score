@@ -495,17 +495,45 @@ export function App() {
   }, [state.ownTeam.colorHex, state.opponentTeam.colorHex]);
 
   useEffect(() => {
-    const orientation = window.screen?.orientation as ScreenOrientation & { lock?: (orientation: string) => Promise<void> };
+    const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> };
     if (!orientation?.lock) return;
 
-    const lockPortrait = () => {
-      void orientation.lock?.("portrait")?.catch(() => undefined);
+    // Ask the platform only. Never resize or rotate the playing surface.
+    let pending = false;
+    let locked = false;
+    const lockPortrait = async () => {
+      if (pending || locked || document.hidden) return;
+      pending = true;
+      try {
+        try {
+          await orientation.lock!("portrait-primary");
+        } catch {
+          await orientation.lock!("portrait");
+        }
+        locked = true;
+      } catch {
+        // Some browsers require user activation or disallow orientation locks.
+      } finally {
+        pending = false;
+      }
     };
-
-    lockPortrait();
-    window.addEventListener("orientationchange", lockPortrait);
+    const resume = () => {
+      locked = false;
+      void lockPortrait();
+    };
+    const rotated = () => {
+      if (orientation.type?.startsWith("landscape")) resume();
+    };
+    void lockPortrait();
+    document.addEventListener("click", lockPortrait, { capture: true, once: true });
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", resume);
+    orientation.addEventListener("change", rotated);
     return () => {
-      window.removeEventListener("orientationchange", lockPortrait);
+      document.removeEventListener("click", lockPortrait, true);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", resume);
+      orientation.removeEventListener("change", rotated);
     };
   }, []);
 
@@ -1949,7 +1977,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v134</small>
+      <small className="app-version">v135</small>
     </main>
   );
 }
