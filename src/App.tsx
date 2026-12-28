@@ -258,7 +258,6 @@ export function App() {
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
   const [forceRegistration, setForceRegistration] = useState(false);
   const [selected, setSelected] = useState<{team: TeamKey; index: number} | null>(null);
-  const [draftOrder, setDraftOrder] = useState<Player[] | null>(null);
   const [dragging, setDragging] = useState<{ teamKey: TeamKey; rowId: string } | null>(null);
   const [fieldSelection, setFieldSelection] = useState<string | null>(null);
   const [needsPlateConfirm, setNeedsPlateConfirm] = useState(false);
@@ -369,7 +368,7 @@ export function App() {
     resetTransientInputState();
     clearPitchHistory();
     closeDialog();
-    endDrag(true);
+    setDragging(null);
     setSelected(null);
     setConfirmDialog(null);
     setState(initialState);
@@ -640,28 +639,14 @@ export function App() {
     } else change();
   }
 
-  function reorder(teamKey: TeamKey, fromRowId: string, toRowId: string) {
-    if (fromRowId === toRowId) return;
+  function reorder(teamKey: TeamKey, fromRowId: string, to: number) {
     if (practicing && (teamKey !== "own" || fromRowId !== initialState.ownOrder[1].rowId)) return;
-    const rows = draftOrder ?? (teamKey === "own" ? state.ownOrder : state.opponentOrder);
+    const rows = teamKey === "own" ? state.ownOrder : state.opponentOrder;
     const from = rows.findIndex(p => p.rowId === fromRowId);
-    const to = rows.findIndex(p => p.rowId === toRowId);
-    if (from < 0 || from >= 9 || to < 0 || to >= 9) return;
-    const moved = moveRow(rows,from,to);
-    if (state.game.gameStarted) setDraftOrder(moved);
-    else updateTeamOrder(teamKey, () => moved, false);
-  }
-
-  function endDrag(cancel = false) {
-    if (draftOrder && dragging && !cancel) {
-      const team = dragging.teamKey;
-      const original = team === "own" ? state.ownOrder : state.opponentOrder;
-      if (draftOrder.some((p,i) => p.rowId !== original[i].rowId)) {
-        requestConfirm("試合中です。これからの打順を変更しますか？", () => updateTeamOrder(team, () => draftOrder, false));
-      }
-    }
-    setDraftOrder(null);
-    setDragging(null);
+    if (from < 0 || from >= 9 || to < 0 || to >= 9 || from === to) return;
+    const apply = () => updateTeamOrder(teamKey, current => moveRow(current,from,to), false);
+    if (state.game.gameStarted) requestConfirm(`試合中です。${from+1}番の選手を${to+1}番に移動しますか？`, apply);
+    else apply();
   }
 
   function requestPitchInput(type: PitchType, origin: PitchInputOrigin = "button") {
@@ -1059,7 +1044,7 @@ export function App() {
             onClick={() => {
               if (key === activeTab) return;
               setSelected(null);
-              endDrag(true);
+              setDragging(null);
               if (needsPlateConfirm || pitchAdvanceRequest) {
                 requestConfirm("未確定のプレーを取り消して画面を移動しますか？", () => {
                   if (pitchAdvanceRequest) resetTransientInputState();
@@ -1090,8 +1075,6 @@ export function App() {
             opponentPositionDuplicates={opponentPositionDuplicates}
             selected={selected}
             selectOrderRow={selectOrderRow}
-            draftOrder={draftOrder}
-            endDrag={endDrag}
             setDragging={value => { setSelected(null); setDragging(value); }}
             reorder={reorder}
             updateOrderValue={updateOrderValue}
@@ -1282,11 +1265,10 @@ export function App() {
 type OrderActions = {
   selected: {team: TeamKey; index: number} | null;
   selectOrderRow: (team: TeamKey, index: number, position?: string) => void;
-  endDrag: (cancel?: boolean) => void;
 };
 
 function OrderView({
-  selected, selectOrderRow, draftOrder, endDrag,
+  selected, selectOrderRow,
   state,
   dragging,
   currentBattingTeam,
@@ -1298,7 +1280,6 @@ function OrderView({
   updateOrderValue,
   setState
 }: OrderActions & {
-  draftOrder: Player[] | null;
   state: AppState;
   dragging: { teamKey: TeamKey; rowId: string } | null;
   currentBattingTeam: TeamKey;
@@ -1306,7 +1287,7 @@ function OrderView({
   ownPositionDuplicates: Set<string>;
   opponentPositionDuplicates: Set<string>;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
-  reorder: (teamKey: TeamKey, fromRowId: string, toRowId: string) => void;
+  reorder: (teamKey: TeamKey, fromRowId: string, to: number) => void;
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
   setState: Dispatch<SetStateAction<AppState>>;
 }) {
@@ -1339,8 +1320,7 @@ function OrderView({
           teamKey="own"
           selected={selected}
           selectOrderRow={selectOrderRow}
-          endDrag={endDrag}
-          rows={dragging?.teamKey === "own" && draftOrder ? draftOrder : state.ownOrder}
+          rows={state.ownOrder}
           duplicates={ownPositionDuplicates}
           currentBattingTeam={currentBattingTeam}
           currentBattingIndex={currentBattingIndex}
@@ -1373,8 +1353,7 @@ function OrderView({
           teamKey="opponent"
           selected={selected}
           selectOrderRow={selectOrderRow}
-          endDrag={endDrag}
-          rows={dragging?.teamKey === "opponent" && draftOrder ? draftOrder : state.opponentOrder}
+          rows={state.opponentOrder}
           duplicates={opponentPositionDuplicates}
           currentBattingTeam={currentBattingTeam}
           currentBattingIndex={currentBattingIndex}
@@ -1403,7 +1382,7 @@ function OrderError({ duplicates }: { duplicates: Set<string> }) {
 }
 
 function OrderList({
-  selected, selectOrderRow, endDrag,
+  selected, selectOrderRow,
   teamKey,
   rows,
   duplicates,
@@ -1421,24 +1400,54 @@ function OrderList({
   currentBattingTeam: TeamKey;
   currentBattingIndex: number;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
-  reorder: (teamKey: TeamKey, fromRowId: string, toRowId: string) => void;
+  reorder: (teamKey: TeamKey, fromRowId: string, to: number) => void;
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
 }) {
+  // Capture on the stationary list; moving the player's DOM node must not end a drag.
+  const gesture = useRef<{ pointer: number; from: number; id: string } | null>(null);
+  const [target, setTarget] = useState<number | null>(null);
+  const preview = gesture.current && target !== null ? moveRow(rows, gesture.current.from, target) : rows;
+
+  function startDrag(event: PointerEvent<HTMLElement>, from: number) {
+    if (!event.isPrimary || event.button !== 0 || gesture.current) return;
+    const list = event.currentTarget.closest<HTMLElement>(".order-list");
+    if (!list) return;
+    event.preventDefault();
+    list.setPointerCapture(event.pointerId);
+    const id = rows[from].rowId;
+    gesture.current = {pointer: event.pointerId, from, id};
+    setDragging({teamKey, rowId: id});
+  }
+
+  function destination(event: PointerEvent<HTMLDivElement>) {
+    // Only the vertical coordinate matters, even if a finger slips off the handle.
+    const starters = event.currentTarget.querySelectorAll<HTMLElement>("[data-order-row]:not(.bench-row)");
+    for (let i = 0; i < starters.length; i++) {
+      if (event.clientY < starters[i].getBoundingClientRect().bottom) return i;
+    }
+    return starters.length - 1;
+  }
+
+  function finishDrag(event: PointerEvent<HTMLDivElement>, cancel = false) {
+    const drag = gesture.current;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    gesture.current = null;
+    setTarget(null);
+    setDragging(null);
+    // The last move may still be batched when a quick swipe ends.
+    if (!cancel) reorder(teamKey, drag.id, destination(event));
+  }
+
   return (
     <>
       <div className="order-instructions">出場選手<span>打順は上下にスライド　守備はタップ</span></div>
     <div className="order-list"
       onPointerMove={event => {
-        if (event.pointerType === "mouse" || dragging?.teamKey !== teamKey ||
-            !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-order-row]");
-        const toRowId = row?.dataset.orderRow;
-        if (row?.dataset.orderTeam === teamKey && toRowId && toRowId !== dragging.rowId) {
-          reorder(teamKey, dragging.rowId, toRowId);
-        }
+        if (gesture.current?.pointer === event.pointerId) setTarget(destination(event));
       }}
-      onPointerUp={() => endDrag()}
-      onPointerCancel={event => { if (event.pointerType !== "mouse") endDrag(true); }}
+      onPointerUp={event => finishDrag(event)}
+      onPointerCancel={event => finishDrag(event, true)}
+      onLostPointerCapture={event => { if (event.target === event.currentTarget) finishDrag(event, true); }}
     >
       <div className="order-row order-header">
         <span></span>
@@ -1448,7 +1457,7 @@ function OrderList({
         <span>名前</span>
         <span>背番号</span>
       </div>
-      {rows.map((player, index) => {
+      {preview.map((player, index) => {
         const active = selected?.team === teamKey && selected.index === index;
         const bench = index >= 9;
         const positionNumber = normalizeNumber(player.positionNumber);
@@ -1463,13 +1472,6 @@ function OrderList({
             data-order-team={teamKey}
             onClick={bench && teamKey === "own" ? () => selectOrderRow(teamKey,index) : undefined}
             className={`order-row${bench ? " bench-row" : ""}${active ? " is-selected" : ""}${isDragging ? " is-dragging" : ""}${isCurrentBatter ? " is-current-batter" : ""}`}
-            onDragOver={(event) => {
-              event.preventDefault();
-              if (dragging?.teamKey === teamKey) reorder(teamKey, dragging.rowId, player.rowId);
-            }}
-            onPointerEnter={() => {
-              if (dragging?.teamKey === teamKey) reorder(teamKey, dragging.rowId, player.rowId);
-            }}
           >
             {bench ? (
               <button type="button" className="bench-swap" aria-pressed={active}
@@ -1482,18 +1484,11 @@ function OrderList({
               type="button"
               className="order-drag-handle"
               aria-label="drag to reorder"
-              draggable
-              onDragStart={() => setDragging({ teamKey, rowId: player.rowId })}
-              onDragEnd={() => endDrag()}
-              onPointerDown={(event) => {
-                // Moving the row can detach its handle and release touch capture.
-                const list = event.currentTarget.closest<HTMLElement>(".order-list");
-                const capture = event.pointerType === "mouse" ? event.currentTarget : list;
-                capture?.setPointerCapture(event.pointerId);
-                setDragging({ teamKey, rowId: player.rowId });
-              }}
+              draggable={false}
+              onPointerDown={event => startDrag(event,index)}
             />
-            <span className="order-readonly order-batting">{index + 1}</span>
+            <span className="order-readonly order-batting"
+              onPointerDown={event => startDrag(event,index)}>{index + 1}</span>
             <button type="button" className={`order-input order-position${duplicates.has(positionNumber) ? " is-invalid" : ""}`}
               aria-label={`${index+1}番 ${position || "守備未設定"}`} aria-pressed={active}
               onClick={() => selectOrderRow(teamKey,index)}>

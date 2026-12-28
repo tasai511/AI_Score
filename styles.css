@@ -293,8 +293,14 @@ input {
   padding-inline: 4px;
 }
 
-.order-drag-handle {
+.order-drag-handle, .order-row .order-batting {
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+.order-drag-handle {
   display: grid;
   width: 28px;
   height: 29px;
@@ -302,8 +308,6 @@ input {
   border-radius: 6px;
   color: #7a8290;
   background: #edf1f6;
-  touch-action: none;
-  user-select: none;
 }
 
 .order-drag-handle::before {

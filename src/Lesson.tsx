@@ -13,7 +13,7 @@ const intro = {
 
 const steps = {
   roster: [".own-order .order-header", "ドリームの選手は登録済みです", "名前や背番号を入れ直す必要はありません。そのまま始めても、いつでも打順は変更できます。"],
-  swap: [`.own-order [data-order-row="${initialState.ownOrder[1].rowId}"] .order-drag-handle`, "2番の選手を1番にしよう", "黄色い枠の中の6つの点を押さえて、上下に動かしてみましょう。最後に1番の行で指を離すと、次に進みます。"],
+  swap: [`.own-order [data-order-row="${initialState.ownOrder[1].rowId}"] .order-drag-handle`, "2番の選手を1番にしよう", "6つの点か打順の数字を押さえて、上下に動かしてみましょう。最後に1番の行で指を離すと、次に進みます。"],
   reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
   opponent: [".opponent-order .order-jersey", "相手の1番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。打席が来たときに入力しても大丈夫です。練習では「7」と入れて「次へ」をタップしましょう。"],
   order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は空欄のままで大丈夫です。背番号がわかったときに設定すればいいです。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
@@ -246,6 +246,7 @@ export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, o
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
     const guard = (e: Event) => {
       const node = e.target as Element;
+      if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
       if (node.closest(".lesson-coach, .play-popup") || (!introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
