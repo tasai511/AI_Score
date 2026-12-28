@@ -44,7 +44,7 @@ export const initialState: AppState = {
   opponentOrder: Array.from({ length: maxOrderRows }, (_, index) => ({
     rowId: `opponent-${index + 1}`,
     battingOrder: "",
-    positionNumber: "",
+    positionNumber: index < 9 ? String(index + 1) : "",
     jerseyNumber: "",
     name: "",
     batterBox: "right"

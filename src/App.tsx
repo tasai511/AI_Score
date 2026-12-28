@@ -926,14 +926,8 @@ export function App() {
   function setOpponentBatter(jerseyNumber: string) {
     const battingIndex = getCurrentBattingIndex(state);
     const normalized = normalizeNumber(jerseyNumber);
-    setState((current) => ({
-      ...current,
-      opponentOrder: current.opponentOrder.map((player, index) => (index === battingIndex ? { ...player, jerseyNumber: normalized } : player)),
-      game: {
-        ...current.game,
-        currentOpponentBatterJerseyNumber: normalized
-      }
-    }));
+    updateTeamOrder("opponent", rows => rows.map((player, index) =>
+      index === battingIndex ? { ...player, jerseyNumber: normalized } : player));
     closeDialog();
   }
 
@@ -1090,8 +1084,6 @@ export function App() {
               ...state, [confirmDialog.lineup.team === "own" ? "ownOrder" : "opponentOrder"]: confirmDialog.lineup.rows
             } : state}
             dragging={dragging}
-            currentBattingTeam={battingTeamKey}
-            currentBattingIndex={state.game.gameStarted ? getCurrentBattingIndex(state) : -1}
             ownPositionDuplicates={ownPositionDuplicates}
             opponentPositionDuplicates={opponentPositionDuplicates}
             selected={selected}
@@ -1293,8 +1285,6 @@ function OrderView({
   selected, selectOrderRow,
   state,
   dragging,
-  currentBattingTeam,
-  currentBattingIndex,
   ownPositionDuplicates,
   opponentPositionDuplicates,
   setDragging,
@@ -1304,8 +1294,6 @@ function OrderView({
 }: OrderActions & {
   state: AppState;
   dragging: { teamKey: TeamKey; rowId: string } | null;
-  currentBattingTeam: TeamKey;
-  currentBattingIndex: number;
   ownPositionDuplicates: Set<string>;
   opponentPositionDuplicates: Set<string>;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
@@ -1344,8 +1332,6 @@ function OrderView({
           selectOrderRow={selectOrderRow}
           rows={state.ownOrder}
           duplicates={ownPositionDuplicates}
-          currentBattingTeam={currentBattingTeam}
-          currentBattingIndex={currentBattingIndex}
           dragging={dragging}
           setDragging={setDragging}
           reorder={reorder}
@@ -1377,8 +1363,6 @@ function OrderView({
           selectOrderRow={selectOrderRow}
           rows={state.opponentOrder}
           duplicates={opponentPositionDuplicates}
-          currentBattingTeam={currentBattingTeam}
-          currentBattingIndex={currentBattingIndex}
           dragging={dragging}
           setDragging={setDragging}
           reorder={reorder}
@@ -1409,8 +1393,6 @@ function OrderList({
   rows,
   duplicates,
   dragging,
-  currentBattingTeam,
-  currentBattingIndex,
   setDragging,
   reorder,
   updateOrderValue
@@ -1419,8 +1401,6 @@ function OrderList({
   rows: Player[];
   duplicates: Set<string>;
   dragging: { teamKey: TeamKey; rowId: string } | null;
-  currentBattingTeam: TeamKey;
-  currentBattingIndex: number;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
   reorder: (teamKey: TeamKey, fromRowId: string, to: number) => void;
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
@@ -1504,7 +1484,6 @@ function OrderList({
         const positionNumber = normalizeNumber(player.positionNumber);
         const position = positionName(positionNumber);
         const isDragging = dragging?.teamKey === teamKey && dragging.rowId === player.rowId;
-        const isCurrentBatter = teamKey === currentBattingTeam && !preview && index === currentBattingIndex;
         return (
           <Fragment key={player.rowId}>
           {index === 9 && <div className="order-instructions bench-title">控え選手<span>守備欄と控え選手をタップして交代</span></div>}
@@ -1513,7 +1492,7 @@ function OrderList({
             data-order-team={teamKey}
             style={shift ? { transform: `translate3d(0,${shift}px,0)` } : undefined}
             onClick={bench && teamKey === "own" ? () => selectOrderRow(teamKey,index) : undefined}
-            className={`order-row${bench ? " bench-row" : ""}${active ? " is-selected" : ""}${isDragging ? " is-dragging" : ""}${isCurrentBatter ? " is-current-batter" : ""}`}
+            className={`order-row${bench ? " bench-row" : ""}${active ? " is-selected" : ""}${isDragging ? " is-dragging" : ""}`}
           >
             {bench ? (
               <button type="button" className="bench-swap" aria-pressed={active}

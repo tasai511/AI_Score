@@ -1082,7 +1082,14 @@ function countPathCommand(path, command) {
   assert.deepEqual(history.players.map(p => [p.jerseyNumber, ...p.positions]), [["5","8","1"],["11","1"]]);
   assert.deepEqual(rules.exchangePlayers(original, 9, 0), rules.exchangePlayers(original, 0, 9));
   assert.equal(original[2].positionNumber, "1");
-  const first = rules.assignPosition(state.opponentOrder, 0, "6");
+  const opponent = state.opponentOrder;
+  assert.equal(opponent.slice(0,9).map(p => p.positionNumber).join(""), "123456789");
+  assert.ok(opponent.slice(9).every(p => !p.positionNumber));
+  const swapped = rules.exchangePlayers(opponent, 0, 5);
+  assert.equal(swapped.slice(0,9).map(p => p.positionNumber).join(""), "623451789");
+  assert.deepEqual(swapped.map(p => p.rowId), opponent.map(p => p.rowId));
+  // Saved games can still have empty fielding slots.
+  const first = rules.assignPosition(opponent.map(p => ({...p, positionNumber: ""})), 0, "6");
   const second = rules.assignPosition(first, 1, "6");
   assert.deepEqual(second.slice(0,2).map(p => p.positionNumber), ["","6"]);
   const pinch = rules.selectBenchBatter(state, original[9].rowId);

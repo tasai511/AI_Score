@@ -262,16 +262,6 @@ input {
   border-bottom: 1px solid #edf0f5;
 }
 
-.own-order .order-row.is-current-batter {
-  background: #fff1ee;
-  box-shadow: inset 3px 0 0 var(--own-team-color);
-}
-
-.opponent-order .order-row.is-current-batter {
-  background: #edf5ff;
-  box-shadow: inset 3px 0 0 var(--opponent-team-color);
-}
-
 .order-header {
   position: sticky;
   top: 0;
@@ -3103,15 +3093,6 @@ i.red {
 .order-row .order-batting {
   font: 700 16px/1 Arial, sans-serif;
   color: var(--paper-green);
-}
-.order-view .order-row.is-current-batter {
-  background: #fff0b4;
-  box-shadow: inset 3px 0 var(--club);
-}
-.order-row.is-current-batter .order-batting {
-  color: var(--club);
-  text-decoration: underline 2px;
-  text-underline-offset: 3px;
 }
 .order-team :is(.team-name-input, .batting-side-select, .order-input):not(.is-invalid) {
   border-color: #94b4a7;
