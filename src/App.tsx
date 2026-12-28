@@ -573,7 +573,7 @@ export function App() {
 
   useEffect(() => {
     if (!currentGameId || activeTab !== "score" || correctionActive) return;
-    // The lesson registers the opposing leadoff batter and ends before the next one.
+    // The lesson controls its own registration prompts.
     if (practicing || normalizeNumber(currentBatter?.jerseyNumber)) return;
 
     const key = getCurrentBatterPromptKey(state);
@@ -864,6 +864,12 @@ export function App() {
       promptedBatterKeys: endsAtBat ? [] : withFieldOuts.promptedBatterKeys
     };
 
+    if (practicing && endsAtBat && nextScoreLog.length === 4) {
+      // Continue the same half-inning without interrupting the field drills.
+      nextState.opponentOrder[1].jerseyNumber = "2";
+      nextState.opponentOrder[2].jerseyNumber = "3";
+      nextState.game.currentOpponentBatterJerseyNumber = "2";
+    }
     if (endsAtBat) {
       const startSnapshot = preAtBatSnapshotRef.current;
       if (finish) {
@@ -885,21 +891,6 @@ export function App() {
     setNeedsPlateConfirm(false);
     setFieldSelection(null);
     setFieldResetToken((token) => token + 1);
-  }
-
-  function finishPracticeDefense() {
-    if (!practicing || state.game.half !== "裏" || state.game.outs !== 1) return;
-    const starts: StateSnapshot[] = [];
-    let next = state;
-    for (let i = 0; i < 2; i++) {
-      starts.push(stripScoreLog(next));
-      for (let pitch = 0; pitch < 3; pitch++) next = applyPitch(next, "strike");
-      next = confirmPlateAppearance({ ...next, scoreLog: [...next.scoreLog, buildScoreLogEntry(next)] });
-    }
-    setPreAtBatSnapshots(current => [...current, ...starts]);
-    preAtBatSnapshotRef.current = stripScoreLog(next);
-    setState(next);
-    setFieldResetToken(token => token + 1);
   }
 
   function handleRestoreHistoryStep() {
@@ -976,10 +967,11 @@ export function App() {
   const reviewHit = lesson === "center" && needsPlateConfirm;
   const retryNoCatch = (reviewHit || lesson === "throw" || lesson === "unassisted") &&
     (pendingFieldOuts.some(out => out.flyOut) || pendingFieldErrors.length > 0);
+  const retryFoulCatch = lesson === "saveFoulFly" && pendingFieldOuts.length === 0;
   const lessonGuide = (() => {
     if (!lesson || showIntro || activeTab !== "score") return;
     if (lesson === "saveSteal") return "runner";
-    if (["saveStrike", "foul", "saveFoul", "steal", "reason", "catchFoul"].includes(lesson)) {
+    if (retryFoulCatch || ["saveStrike", "foul", "saveFoul", "steal", "reason", "catchFoul"].includes(lesson)) {
       return state.plate.pitches.some(Boolean) ? "pitches" : undefined;
     }
     if (!needsPlateConfirm) return;
@@ -1131,6 +1123,7 @@ export function App() {
               practiceDestination={lesson && lessonDestination(lesson)}
               previewRunnerChoices={lesson === "advanceTip"}
               practiceHomeThrow={lesson === "throwHome"}
+              practiceFoulCatch={lesson === "saveFoulFly"}
               state={state}
               pitchCount={pitchCount}
               displayOwnScore={scoreBoardState.game.ownScore}
@@ -1214,7 +1207,7 @@ export function App() {
                     </button>
                   )}
                   {needsPlateConfirm && (
-                    <button className="plate-confirm-button" type="button" disabled={retryNoCatch} onClick={() => handleConfirmPlate(lastCorrection)}>
+                    <button className="plate-confirm-button" type="button" disabled={retryNoCatch || retryFoulCatch} onClick={() => handleConfirmPlate(lastCorrection)}>
                       {correctionActive ? (lastCorrection ? "修正を確定" : endsPendingPlate ? "次へ" : "プレーを記録") : "確定"}
                     </button>
                   )}
@@ -1242,6 +1235,7 @@ export function App() {
           <PlayerDialog
             state={state}
             mode={dialogMode}
+            practicePinch={lesson === "pickPinch"}
             forceRegistration={forceRegistration}
             ownBatting={ownBatting}
             closeDialog={closeDialog}
@@ -1260,7 +1254,6 @@ export function App() {
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
-          : lesson === "nextInning" ? finishPracticeDefense
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={!retryNoCatch && ["throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
       {correctionConflict && (
@@ -2546,6 +2539,7 @@ function RunnerScoreStrip({
 function FieldStage({
   previewRunnerChoices,
   practiceHomeThrow,
+  practiceFoulCatch,
   practiceDestination,
   state,
   pitchCount,
@@ -2577,6 +2571,7 @@ function FieldStage({
   practiceDestination?: RunnerDestination | null;
   previewRunnerChoices: boolean;
   practiceHomeThrow: boolean;
+  practiceFoulCatch: boolean;
   pitchCount: number;
   displayOwnScore: number;
   displayOpponentScore: number;
@@ -5499,6 +5494,14 @@ function FieldStage({
     if (!node.decision) return;
     onFieldDecisionCleared(node.id, "safe");
     if (isFoulCatchNode(node)) {
+      if (practiceFoulCatch) {
+        // Keep the fielder and both calls available until the catch is confirmed.
+        setFieldPlay(current => ({
+          ...current, activeNodeId: node.id,
+          nodes: current.nodes.map(n => n.id === node.id ? { ...n, decision: undefined } : n)
+        }));
+        return;
+      }
       const foul = fieldPlay.nodes[0];
       setFieldPlay(current => ({
         ...current, nodes: [foul], segments: current.segments.slice(0, 1),
@@ -5962,6 +5965,7 @@ function FieldStage({
 
 function PlayerDialog({
   state,
+  practicePinch,
   mode,
   forceRegistration,
   ownBatting,
@@ -5973,6 +5977,7 @@ function PlayerDialog({
 }: {
   state: AppState;
   mode: DialogMode;
+  practicePinch: boolean;
   forceRegistration: boolean;
   ownBatting: boolean;
   closeDialog: () => void;
@@ -6018,14 +6023,14 @@ function PlayerDialog({
             className="opponent-batter-form"
             onSubmit={(event) => {
               event.preventDefault();
-              setOpponentBatter(jerseyNumber);
+              if (!practicePinch || jerseyNumber === "11") setOpponentBatter(jerseyNumber);
             }}
           >
             <label>
               背番号
               <input type="number" inputMode="numeric" min="0" value={jerseyNumber} autoFocus onChange={(event) => setJerseyNumber(event.target.value)} />
             </label>
-            <button type="submit">登録</button>
+            <button type="submit" disabled={practicePinch && jerseyNumber !== "11"}>登録</button>
           </form>
         )}
 

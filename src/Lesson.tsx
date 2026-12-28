@@ -52,15 +52,14 @@ const steps = {
   foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁側の「△」をタップしましょう。"],
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
-  nextInning: [".broadcast-board", "2回表に進もう", "このあと相手の2番と3番は続けて三振しました。「次へ」をタップすると、この2人の入力を省略してドリームの攻撃に移ります。"],
-  over: [".over-center", "2回表、4番はセンターオーバー", "4番の打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
+  over: [".over-center", "相手の2番がセンターオーバー", "打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
   double: [".runner-button.runner-first", "二塁まで走りました", "バッターは一塁を回って二塁まで走りました。一塁のランナーを二塁ベースまで動かして離しましょう。", "second"],
-  saveDouble: [confirm, "二塁打を記録", "4番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
-  pinch: [".batter-select", "5番に代打を出そう", "ピッチャー交代と同じように、今度はバッターの名前をタップしましょう。"],
-  pickPinch: ['.bench-player-button[data-player="own-11"]', "控えから代打を選ぼう", "背番号11の平木選手をタップ。5番の打順は変わりません。"],
-  left: [".pos-left", "代打の平木選手がレフトフライ", "左に上がった打球をレフトが捕りました。帽子の「7」をタップ。"],
+  saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
+  pinch: [".batter-select", "相手の3番に代打です", "背番号3の選手に代わって、背番号11の選手が打席に入ります。画面上の「3番」をタップしましょう。"],
+  pickPinch: [".opponent-batter-form", "代打の背番号を登録しよう", "背番号に「11」と入れて「登録」をタップしましょう。ドリームの代打は、控えの選手から選べます。"],
+  left: [".pos-left", "代打の選手がレフトフライ", "背番号11の選手が打ったフライをレフトが捕りました。帽子の「7」をタップ。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので「キャッチ」をタップします。これでバッターはアウトです。"],
-  saveFly: [confirm, "レフトフライで1アウト", "代打の平木選手はアウト。ランナーは二塁に残りました。「確定」をタップしましょう。"],
+  saveFly: [confirm, "レフトフライで2アウト", "代打の選手はアウト。ランナーは二塁に残りました。「確定」をタップしましょう。"],
   output: ['[data-tab="output"]', "スコアを見てみよう", "1回表のダブルプレーを振り返ります。「スコア出力」をタップしましょう。"],
   note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "何が起きたのかよくわからなかったときは、ここに見たままを書き残せます。"],
   explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の走塁を振り返ろう", "1番のマスをタップすると、ヒットで出塁してからホームでアウトになるまでの流れが読めます。「修正」で記録も直せます。今回は解説を読んだら「閉じる」をタップしましょう。"],
@@ -107,13 +106,13 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
     case 3:
       if (state.game.currentPitcherJerseyNumber !== "5") return dialog === "pitcher" ? "pickPitcher" : "pitcher";
       if (state.ownOrder[8].rowId !== "own-8") return "openLineup";
-      return out ? "saveFoulFly" : pending ? "catchFoul" : "foulFly";
-    case 4: return "nextInning";
-    case 6:
+      if (!pending) return "foulFly";
+      return out || selection === "position-3" ? "saveFoulFly" : "catchFoul";
+    case 4:
       if (!pending) return "over";
       return runners.second ? "saveDouble" : "double";
-    case 7:
-      if (!state.plate.pinchHit) return dialog === "batter" ? "pickPinch" : "pinch";
+    case 5:
+      if (state.opponentOrder[2].jerseyNumber !== "11") return dialog === "batter" ? "pickPinch" : "pinch";
       return out ? "saveFly" : pending ? "flyOut" : "left";
     default: return "output";
   }
@@ -132,7 +131,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     ? [confirm, steps.center[1], "打球が一度地面に落ちたので「ノーキャッチ」です。今回は一塁でセーフ！このまま「確定」をタップすると、バッターが一塁に進んだことが記録されます。"]
     : steps[step];
   const order = Object.keys(steps);
-  const editing = step === "opponent";
+  const editing = step === "opponent" || step === "pickPinch";
   const origin = useRef<HTMLDivElement>(null);
   const path = useRef<SVGSVGElement>(null);
   const ring = useRef<HTMLDivElement>(null);
@@ -257,7 +256,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
           (reviewHit || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
-      if (node.closest(".lesson-coach, .play-popup") || (!retryNoCatch && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "nextInning" && step !== "note" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup") || (!retryNoCatch && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -318,7 +317,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
-      {editing && <span className="lesson-prompt">背番号に「7」を入力</span>}
+      {editing && <span className="lesson-prompt">{step === "pickPinch" ? "背番号に「11」を入れて登録" : "背番号に「7」を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>{introTab === "output" ? "練習を始める" : "次へ"}</button>}
     </aside>
