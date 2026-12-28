@@ -269,7 +269,7 @@ export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, o
       place();
     });
     const observer = new MutationObserver(update);
-    observer.observe(document.querySelector("main")!,{childList:true,subtree:true,attributes:true,attributeFilter:["class","disabled"]});
+    observer.observe(document.querySelector("main")!,{childList:true,subtree:true,attributes:true,attributeFilter:step === "swap" ? ["class","disabled","style"] : ["class","disabled"]});
     const resize = new ResizeObserver(update);
     resize.observe(box.current!);
     if (target) resize.observe(target);

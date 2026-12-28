@@ -252,7 +252,7 @@ export function App() {
   const [gameIndex, setGameIndex] = useState<GameSummary[]>(() => loadGameIndex());
   const [preAtBatSnapshots, setPreAtBatSnapshots] = useState<StateSnapshot[]>([]);
   const preAtBatSnapshotRef = useRef<StateSnapshot>(stripScoreLog(initialState));
-  const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void; lineup?: { team: TeamKey; rows: Player[] } } | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("score");
   const [outputTeamKey, setOutputTeamKey] = useState<TeamKey | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
@@ -645,7 +645,11 @@ export function App() {
     const from = rows.findIndex(p => p.rowId === fromRowId);
     if (from < 0 || from >= 9 || to < 0 || to >= 9 || from === to) return;
     const apply = () => updateTeamOrder(teamKey, current => moveRow(current,from,to), false);
-    if (state.game.gameStarted) requestConfirm(`試合中です。${from+1}番の選手を${to+1}番に移動しますか？`, apply);
+    if (state.game.gameStarted) setConfirmDialog({
+      message: `試合中です。${from+1}番の選手を${to+1}番に移動しますか？`,
+      lineup: { team: teamKey, rows: moveRow(rows,from,to) },
+      onConfirm: apply
+    });
     else apply();
   }
 
@@ -1067,7 +1071,9 @@ export function App() {
       <main className={`phone-shell${activeTab === "score" ? " score-shell" : ""}`} aria-label="ドリームスコア 試合入力画面">
         {activeTab === "order" && (
           <OrderView
-            state={state}
+            state={confirmDialog?.lineup ? {
+              ...state, [confirmDialog.lineup.team === "own" ? "ownOrder" : "opponentOrder"]: confirmDialog.lineup.rows
+            } : state}
             dragging={dragging}
             currentBattingTeam={battingTeamKey}
             currentBattingIndex={getCurrentBattingIndex(state)}
@@ -1403,10 +1409,12 @@ function OrderList({
   reorder: (teamKey: TeamKey, fromRowId: string, to: number) => void;
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
 }) {
-  // Capture on the stationary list; moving the player's DOM node must not end a drag.
-  const gesture = useRef<{ pointer: number; from: number; id: string } | null>(null);
-  const [target, setTarget] = useState<number | null>(null);
-  const preview = gesture.current && target !== null ? moveRow(rows, gesture.current.from, target) : rows;
+  // Keep each player's DOM subtree intact until drop. Measure untransformed
+  // slots once so the dragged row never becomes its own hit-test target.
+  const gesture = useRef<{
+    pointer: number; from: number; id: string; startY: number; tops: number[];
+  } | null>(null);
+  const [preview, setPreview] = useState<{ from: number; to: number; dy: number; tops: number[] } | null>(null);
 
   function startDrag(event: PointerEvent<HTMLElement>, from: number) {
     if (!event.isPrimary || event.button !== 0 || gesture.current) return;
@@ -1415,27 +1423,40 @@ function OrderList({
     event.preventDefault();
     list.setPointerCapture(event.pointerId);
     const id = rows[from].rowId;
-    gesture.current = {pointer: event.pointerId, from, id};
+    const tops = Array.from(list.querySelectorAll<HTMLElement>("[data-order-row]:not(.bench-row)"),
+      row => row.getBoundingClientRect().top);
+    gesture.current = {pointer: event.pointerId, from, id, startY: event.clientY, tops};
+    setPreview({from, to: from, dy: 0, tops});
     setDragging({teamKey, rowId: id});
   }
 
-  function destination(event: PointerEvent<HTMLDivElement>) {
-    // Only the vertical coordinate matters, even if a finger slips off the handle.
-    const starters = event.currentTarget.querySelectorAll<HTMLElement>("[data-order-row]:not(.bench-row)");
-    for (let i = 0; i < starters.length; i++) {
-      if (event.clientY < starters[i].getBoundingClientRect().bottom) return i;
-    }
-    return starters.length - 1;
+  function dragPosition(event: PointerEvent<HTMLDivElement>) {
+    const drag = gesture.current;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const {from, tops, startY} = drag;
+    const y = Math.max(tops[0], Math.min(tops[tops.length - 1], tops[from] + event.clientY - startY));
+    const to = tops.reduce((closest, top, i) =>
+      Math.abs(top - y) < Math.abs(tops[closest] - y) ? i : closest, from);
+    return {from, to, dy: y - tops[from], tops};
   }
 
   function finishDrag(event: PointerEvent<HTMLDivElement>, cancel = false) {
     const drag = gesture.current;
-    if (!drag || drag.pointer !== event.pointerId) return;
+    const drop = dragPosition(event);
+    if (!drag || !drop) return;
     gesture.current = null;
-    setTarget(null);
+    setPreview(null);
     setDragging(null);
-    // The last move may still be batched when a quick swipe ends.
-    if (!cancel) reorder(teamKey, drag.id, destination(event));
+    if (!cancel) reorder(teamKey, drag.id, drop.to);
+  }
+
+  function slotFor(index: number) {
+    if (!preview) return index;
+    const { from, to } = preview;
+    if (index === from) return to;
+    if (index > from && index <= to) return index - 1;
+    if (index < from && index >= to) return index + 1;
+    return index;
   }
 
   return (
@@ -1443,7 +1464,8 @@ function OrderList({
       <div className="order-instructions">出場選手<span>打順は上下にスライド　守備はタップ</span></div>
     <div className="order-list"
       onPointerMove={event => {
-        if (gesture.current?.pointer === event.pointerId) setTarget(destination(event));
+        const position = dragPosition(event);
+        if (position) setPreview(position);
       }}
       onPointerUp={event => finishDrag(event)}
       onPointerCancel={event => finishDrag(event, true)}
@@ -1457,19 +1479,23 @@ function OrderList({
         <span>名前</span>
         <span>背番号</span>
       </div>
-      {preview.map((player, index) => {
+      {rows.map((player, index) => {
+        const slot = slotFor(index);
+        const shift = !preview || index >= 9 ? 0 : index === preview.from ? preview.dy
+          : preview.tops[slot] - preview.tops[index];
         const active = selected?.team === teamKey && selected.index === index;
         const bench = index >= 9;
         const positionNumber = normalizeNumber(player.positionNumber);
         const position = positionName(positionNumber);
         const isDragging = dragging?.teamKey === teamKey && dragging.rowId === player.rowId;
-        const isCurrentBatter = teamKey === currentBattingTeam && index === currentBattingIndex;
+        const isCurrentBatter = teamKey === currentBattingTeam && !preview && index === currentBattingIndex;
         return (
           <Fragment key={player.rowId}>
           {index === 9 && <div className="order-instructions bench-title">控え選手<span>守備欄と控え選手をタップして交代</span></div>}
           <div
             data-order-row={player.rowId}
             data-order-team={teamKey}
+            style={shift ? { transform: `translate3d(0,${shift}px,0)` } : undefined}
             onClick={bench && teamKey === "own" ? () => selectOrderRow(teamKey,index) : undefined}
             className={`order-row${bench ? " bench-row" : ""}${active ? " is-selected" : ""}${isDragging ? " is-dragging" : ""}${isCurrentBatter ? " is-current-batter" : ""}`}
           >
@@ -1488,9 +1514,9 @@ function OrderList({
               onPointerDown={event => startDrag(event,index)}
             />
             <span className="order-readonly order-batting"
-              onPointerDown={event => startDrag(event,index)}>{index + 1}</span>
+              onPointerDown={event => startDrag(event,index)}>{slot + 1}</span>
             <button type="button" className={`order-input order-position${duplicates.has(positionNumber) ? " is-invalid" : ""}`}
-              aria-label={`${index+1}番 ${position || "守備未設定"}`} aria-pressed={active}
+              aria-label={`${slot+1}番 ${position || "守備未設定"}`} aria-pressed={active}
               onClick={() => selectOrderRow(teamKey,index)}>
               {position ? positionNumber + " " + position[0] : "＋"}
             </button>
