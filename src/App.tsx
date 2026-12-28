@@ -1766,8 +1766,7 @@ function TitleScreen({
                 <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
                   <rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 9h16"/>
                 </svg>
-                {game.date ? game.date.replace(/-/g, "/") : "日時未設定"}
-                {game.date && game.time && <span>{game.time}</span>}
+                {game.date ? game.date.replace(/-/g, "/") : "日付未設定"}
               </span>
               <GameResult game={game} />
             </button>
@@ -1898,13 +1897,51 @@ function Pencil() {
   </svg>;
 }
 
+// Measure the actual controls so textarea wrapping, explicit breaks and the
+// handwriting font are all accounted for. Batch reads and writes per pass.
+function fitSheetText(sheet: HTMLElement) {
+  const fields = sheet.querySelectorAll<HTMLElement>([
+    '.game-details input[type="text"]', 'textarea', '.sheet-name span', '.pitching h3 span',
+    '.score-team', '.inning-stats td:not(:has(.score-team))', '.output-grid td:not(.output-cell):not(:has(textarea, svg, button))'
+  ].join(','));
+  for (const field of fields) field.style.removeProperty("font-size");
+  const fits = (field: HTMLElement) => field.scrollWidth <= field.clientWidth &&
+    (!(field instanceof HTMLTextAreaElement) || field.scrollHeight <= field.clientHeight);
+  const crowded = Array.from(fields).filter(field => field.clientWidth && !fits(field))
+    .map(field => ({ field, low: 0, high: parseFloat(getComputedStyle(field).fontSize) }));
+  if (!crowded.length) return;
+  for (let pass = 0; pass < 8; pass++) {
+    for (const { field, low, high } of crowded) field.style.fontSize = (low + high) / 2 + "px";
+    for (const item of crowded) {
+      const mid = (item.low + item.high) / 2;
+      if (fits(item.field)) item.low = mid;
+      else item.high = mid;
+    }
+  }
+  for (const { field, low } of crowded) {
+    field.style.fontSize = Math.max(1, low) + "px";
+    field.scrollLeft = field.scrollTop = 0;
+  }
+}
+
 function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) => void }) {
   const { state, teamKey, setTeamKey, notes } = props;
   const teams: TeamKey[] = state.ownTeam.battingSide === "top" ? ["own", "opponent"] : ["opponent", "own"];
   const root = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const sheet = root.current!.querySelector<HTMLElement>('.score-paper[aria-hidden="false"]')!;
+    const fit = () => fitSheetText(sheet);
+    fit();
+    window.addEventListener("resize", fit);
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      document.fonts.removeEventListener("loadingdone", fit);
+    };
+  }, [teamKey, notes, state]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const inningCount = Math.max(7, state.game.inning, ...state.scoreLog.map(e => e.inning));
+  const inningCount = Math.max(9, state.game.inning, ...state.scoreLog.map(e => e.inning));
   const pitching = useMemo(() => ({
     own: pitchingTotals(state, "opponent"),
     opponent: pitchingTotals(state, "own")
@@ -1942,12 +1979,8 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
         inert={key !== teamKey || busy}>
         {i === 0 && <>
           <div className="game-details">
-            <div className="game-datetime">
-              <label>試合日<Pencil /><input type="date" value={notes.date ?? ""}
-                onChange={e => props.onNote("date", e.currentTarget.value)} /></label>
-              <label>時刻<Pencil /><input type="time" value={notes.time ?? ""}
-                onChange={e => props.onNote("time", e.currentTarget.value)} /></label>
-            </div>
+            <label>試合日<Pencil /><input type="date" value={notes.date ?? ""}
+              onChange={e => props.onNote("date", e.currentTarget.value)} /></label>
             {([["event","大会名"], ["place","場所"]] as const).map(([field, label]) =>
               <label key={field}>{label}<Pencil /><input onBlur={e => { e.currentTarget.scrollLeft = 0; }} type="text" value={notes[field] ?? ""}
                 onChange={e => props.onNote(field, e.currentTarget.value)} /></label>)}
@@ -2025,11 +2058,15 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, canRedo, inning
   const entryByKey = new Map(entries.map((record) => [getScoreLogKey(record.entry), record]));
   const battingOrderSlots = Array.from({ length: 9 }, (_, index) => index + 1);
 
-  const columns = getScorebookColumns(records, inningCount).map(({ inning, column }) => {
-    const parts = battingOrderSlots.map(battingOrder =>
-      doublePlays.get(getScoreLogKey({teamKey, inning, battingOrder, inningPlateIndex: column * 9})));
-    return { inning, column, parts, paperWidth: parts.some(Boolean) ? dpWidth : matrixWidth };
-  });
+  // Extra trips through the order use the next printed column on this side only.
+  const usedThrough = Math.max(state.game.inning, ...records.map(entry => entry.inning));
+  const columns = getScorebookColumns(records, inningCount)
+    .filter(({ inning }, index) => index < 9 || inning <= usedThrough)
+    .map(({ inning, column }) => {
+      const parts = battingOrderSlots.map(battingOrder =>
+        doublePlays.get(getScoreLogKey({teamKey, inning, battingOrder, inningPlateIndex: column * 9})));
+      return { inning, column, parts, paperWidth: parts.some(Boolean) ? dpWidth : matrixWidth };
+    });
 
   function getEntry(battingOrder: number, inning: number, column: number) {
     return entryByKey.get(getScoreLogKey({ teamKey, inning, battingOrder, inningPlateIndex: column * 9 }));
@@ -2089,9 +2126,12 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, canRedo, inning
               </th>
               <th className="output-col-box">左右</th>
               <th className="output-col-number">#</th>
-              {columns.map(({ inning, column, paperWidth }) => (
+              {columns.map(({ inning, column, paperWidth }, index) => (
                 <th key={`${inning}-${column}`} className="output-col-inning" data-width={paperWidth} style={{ minWidth: outputColumnWidth(paperWidth) }} aria-label={`${inning}回 ${column + 1}巡目`}>
-                  {column === 0 ? inning : `${inning} (${column + 1})`}
+                  {index >= 9 ? <span className="written-inning">{inning}</span> :
+                    index + 1 !== inning && inning <= usedThrough ?
+                      <><s className="printed-inning">{index + 1}</s><span className="written-inning">{inning}</span></> :
+                      index + 1}
                 </th>
               ))}
               {battingColumns.map(([key, label]) => <th className="bat-stat" key={key}>{label}</th>)}

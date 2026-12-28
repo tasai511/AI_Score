@@ -57,7 +57,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   const board = sheet.querySelector<HTMLTableElement>('[aria-label="回別得点"]');
   const side = page === 0 ? "先攻" : "後攻";
   const title = sheet.dataset.name || "";
-  const cell = (x: number, y: number, w: number, h: number, value: string, printed = false, size = 16, left = false, clipText = false) => {
+  const cell = (x: number, y: number, w: number, h: number, value: string, printed = false, size = 16, left = false) => {
     ctx.strokeStyle = green;
     ctx.lineWidth = 0.95;
     ctx.strokeRect(x, y, w, h);
@@ -66,18 +66,14 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
     ctx.fillStyle = printed ? green : "#111";
     ctx.textAlign = left ? "left" : "center";
     ctx.textBaseline = "middle";
-    if (clipText) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x+4,y+1,w-8,h-2);
-      ctx.clip();
-      const chars = Array.from(value).slice(0, Math.ceil(w));
-      while (chars.length && ctx.measureText(chars.join("")).width > w-10) chars.pop();
-      ctx.fillText(chars.join(""), x+5, y+h/2);
-      ctx.restore();
-      return;
-    }
-    ctx.fillText(value, x + (left ? 5 : w / 2), y + h / 2, Math.max(1,w - 5));
+    const available = Math.max(1, w - (left ? 10 : 5));
+    const measured = ctx.measureText(value).width;
+    const scale = Math.min(1, available / (measured || 1), (h-2)/size);
+    ctx.save();
+    ctx.translate(x + (left ? 5 : w / 2), y + h / 2);
+    ctx.scale(scale, scale);
+    ctx.fillText(value, 0, 0);
+    ctx.restore();
   };
 
   function smallTable(table: HTMLTableElement, x: number, y: number, w: number, h: number, rowCount: number) {
@@ -89,7 +85,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
       for (let j = 0; j < table.rows[0].cells.length; j++) {
         const td = row?.cells[j];
         cell(x + (j ? first + (j-1)*col : 0), y + r*rowHeight, j ? col : first, rowHeight,
-          td?.textContent ?? "", td?.tagName === "TH", Math.min(rowHeight*.78, td?.tagName === "TH" ? 14 : 18), !j, !j);
+          td?.textContent ?? "", td?.tagName === "TH", Math.min(rowHeight*.78, td?.tagName === "TH" ? 14 : 18), !j);
       }
     }
   }
@@ -97,21 +93,31 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   function drawNote(value: string, x: number, y: number, w: number, boxHeight: number, initialSize: number) {
     // Reflow the full value, including text scrolled out of the textarea.
     let size = initialSize;
-    let lines: string[];
-    do {
-      ctx.font = "400 " + size + "px " + pen;
-      lines = [];
+
+    let low = 0, high = initialSize;
+    const wrap = (fontSize: number) => {
+      ctx.font = "400 " + fontSize + "px " + pen;
+      const result: string[] = [];
       for (const para of value.split("\n")) {
         let line = "";
         for (const c of para) {
-          if (ctx.measureText(line+c).width > w-10) { lines.push(line); line = ""; }
+          if (line && ctx.measureText(line+c).width > w-10) { result.push(line); line = ""; }
           line += c;
         }
-        lines.push(line);
+        result.push(line);
       }
-      if (lines.length*size*1.12 <= boxHeight-3) break;
-      size--;
-    } while (size >= 6);
+      return result;
+    };
+    let lines = wrap(size);
+    if (lines.length*size*1.12 > boxHeight-3) {
+      for (let pass = 0; pass < 10; pass++) {
+        const mid = (low+high)/2;
+        if (wrap(mid).length*mid*1.12 <= boxHeight-3) low = mid;
+        else high = mid;
+      }
+      size = Math.max(.1,low);
+      lines = wrap(size);
+    }
     ctx.fillStyle="#111";
     ctx.textAlign="left";
     ctx.textBaseline="middle";
@@ -149,7 +155,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
     const meta = [["試合日", notes.date?.replace(/-/g," / ")], ["大会名", notes.event], ["場所", notes.place]];
     meta.forEach(([key,value],i) => {
       cell(margin, y + 30*i, 78, 30, key, true, 14);
-      cell(margin + 78, y + 30*i, infoWidth - 78, 30, value || "", false, 18, true, true);
+      cell(margin + 78, y + 30*i, infoWidth - 78, 30, value || "", false, 18, true);
     });
   } else {
     cell(margin, y, 78, 90, "試合メモ", true, 14);
@@ -160,7 +166,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   smallTable(summary, margin + infoWidth + 14, y, inner - infoWidth - 14, 90, 3);
   y += 100;
   cell(margin, y, 76, 38, side, true);
-  cell(margin+76, y, inner - 152, 38, title, false, 23, true, true);
+  cell(margin+76, y, inner - 152, 38, title, false, 23, true);
   cell(width-margin-76, y, 76, 38, (page+1)+" / 2", true, 15);
   y += 38;
 
@@ -176,8 +182,29 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
       const matrix = td.querySelector(".score-matrix");
       const input = td.querySelector("textarea");
       const printed = td.tagName === "TH" || col === 0;
-      cell(x,y,w,boxHeight,matrix || input ? "" : td.textContent || "", printed,
+      const correction = td.querySelector(".written-inning");
+      const original = td.querySelector(".printed-inning");
+      const label = correction ? original?.textContent : td.textContent;
+      cell(x,y,w,boxHeight,matrix || input ? "" : label || "", printed,
         printed ? (td.rowSpan > 1 ? 18 : 14) : Math.min(h*.82,17), col === 1);
+      if (correction) {
+        ctx.save();
+        ctx.translate(x + w/2, y + h/2);
+        ctx.strokeStyle = ctx.fillStyle = "#111";
+        if (original) {
+          ctx.beginPath();
+          for (const offset of [-1.5, 1.5]) {
+            ctx.moveTo(-8, offset+1.7);
+            ctx.lineTo(8, offset-1.7);
+          }
+          ctx.stroke();
+        }
+        ctx.font = "400 20px " + pen;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(correction.textContent || "", original ? w/4 : 0, 0, w/2-4);
+        ctx.restore();
+      }
       if (matrix) {
         if (weights[col - 7] > matrixEnd) {
           const edge = x + matrixEnd * unitWidth;

@@ -975,7 +975,7 @@ thead .output-col-inning {
   font-variant-numeric: tabular-nums;
   border-bottom: 1px solid #aac3ae;
 }
-.title-game-meta span { font-weight: 500; }
+
 .title-game-teams {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
@@ -1016,12 +1016,7 @@ thead .output-col-inning {
   color: #59766e;
 }
 .title-game-delete:active { color: var(--paper-red); }
-.game-datetime { display: grid; grid-template-columns: 1.22fr 1fr; }
-.game-details .game-datetime label { min-width: 0; }
-.game-details .game-datetime input { padding-inline: 3px; font-family: system-ui,sans-serif; font-size: 14px; }
-@media (max-width: 384px) {
-  .game-datetime { grid-template-columns: 1fr; }
-}
+.game-details input[type="date"] { font-family: system-ui,sans-serif; font-size: 14px; }
 
 .confirm-overlay {
   position: fixed;
@@ -3176,8 +3171,8 @@ i.red {
 }
 
 .output-grid :is(.output-col-supplement, td.output-cell-supplement) {
-  width: clamp(150px, 100vw - 166px, 264px);
-  min-width: clamp(150px, 100vw - 166px, 264px);
+  width: clamp(110px, 100vw - 248px, 160px);
+  min-width: clamp(110px, 100vw - 248px, 160px);
   background: white;
 }
 .output-cell-supplement textarea {
@@ -3329,7 +3324,7 @@ i.red {
 }
 .output-grid tfoot th { height: 26px; color: var(--scorebook-green); }
 .output-grid tfoot td.output-cell-supplement { position: relative; }
-.output-grid tfoot textarea { line-height: 21px; }
+
 .game-tables.pitching { gap: 2px; }
 .phone-shell:has(.output-view) { overflow: clip; }
 .sheet-toolbar {
@@ -3378,7 +3373,7 @@ i.red {
   resize: none;
   padding: 5px 7px;
   color: #111;
-  font: 400 16px/20px var(--score-pen);
+  font: 400 16px/1.25 var(--score-pen);
   border: 0;
   border-left: 1px solid var(--scorebook-green);
   border-radius: 0;
@@ -3428,12 +3423,12 @@ i.red {
 /* Reserve the team column even when extra innings extend the table. */
 .game-details + .game-tables .stat-scroll { container-type: inline-size; }
 .game-details + .game-tables .inning-stats {
-  --score-column: clamp(21px, 6vw, 25px);
+  --score-column: clamp(19px, 5.2vw, 25px);
   table-layout: fixed;
 }
 .game-details + .game-tables .inning-stats tr > :first-child {
-  width: calc(100% - 9 * var(--score-column) - 1px);
-  width: calc(100cqw - 9 * var(--score-column) - 1px);
+  width: calc(100% - 11 * var(--score-column) - 1px);
+  width: calc(100cqw - 11 * var(--score-column) - 1px);
 }
 .game-details + .game-tables .inning-stats :is(th,td):not(:first-child) {
   width: var(--score-column);
@@ -3512,3 +3507,24 @@ body:has(.play-popup[open]) { overflow: hidden; }
 }
 .play-content button + button { background: #ffd267; }
 .play-content .sheet-pencil { color: inherit; }
+
+.printed-inning { position: relative; text-decoration: none; }
+.printed-inning::after {
+  content: "";
+  position: absolute;
+  inset: 50% -4px auto;
+  height: 2px;
+  border-block: 1px solid #111;
+  transform: translateY(-50%) rotate(-12deg);
+}
+.written-inning { font: 400 20px/1 var(--score-pen); color: #111; }
+.printed-inning + .written-inning { position: absolute; margin-left: 9px; }
+
+.score-paper textarea { overflow-wrap: anywhere; overflow: hidden; }
+.score-paper .sheet-name span { line-height: 25px; }
+.pitching h3 { display: flex; align-items: center; }
+.pitching h3 span { min-width: 0; overflow: hidden; }
+.score-paper :is(.sheet-name span, .pitching h3 span, .score-team, .game-details input, .output-col-name, .inning-stats td) {
+  text-overflow: clip;
+  white-space: nowrap;
+}
