@@ -1,4 +1,4 @@
-﻿import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+﻿import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, Dispatch, KeyboardEvent, PointerEvent, SetStateAction } from "react";
 import type {
   AdvanceReason,
@@ -24,7 +24,7 @@ import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
-  addDelivery, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
+  addDelivery, explainAtBat, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
   advanceRunner,
   applyFieldOut,
@@ -1155,7 +1155,7 @@ export function App() {
             notes={notes}
             onNote={(key, value) => setNotes(current => ({ ...current, [key]: value }))}
             onRedoAtBat={handleStartCorrection}
-            onRequestConfirm={requestConfirm}
+            canRedo={index => Boolean(preAtBatSnapshots[index])}
           />
         )}
 
@@ -1888,7 +1888,7 @@ interface SheetProps {
   notes: Record<string, string>;
   onNote: (key: string, value: string) => void;
   onRedoAtBat: (index: number) => void;
-  onRequestConfirm: (message: string, onConfirm: () => void) => void;
+  canRedo: (index: number) => boolean;
 }
 
 function Pencil() {
@@ -1968,7 +1968,55 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
   </section>;
 }
 
-function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfirm, inningCount }: SheetProps & {inningCount: number}) {
+function PlayPopup({ anchor, entry, half, rbi, onClose, onEdit }: {
+  anchor: HTMLElement; entry: ScoreLogEntry; half: string; rbi: number;
+  onClose: () => void; onEdit?: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const { pitchText, play, moves, finish } = explainAtBat(entry, rbi);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    const place = () => {
+      const cell = anchor.getBoundingClientRect();
+      const center = cell.left + cell.width / 2;
+      const left = Math.max(10, Math.min(center - dialog.offsetWidth / 2, window.innerWidth - dialog.offsetWidth - 10));
+      const above = cell.top > window.innerHeight - cell.bottom;
+      const space = above ? cell.top : window.innerHeight - cell.bottom;
+      const floating = space >= 230;
+      dialog.style.maxHeight = (floating ? space - 26 : window.innerHeight - 40) + "px";
+      dialog.style.left = left + "px";
+      dialog.style.top = (floating ? above ? cell.top - dialog.offsetHeight - 12 : cell.bottom + 12 :
+        (window.innerHeight - dialog.offsetHeight) / 2) + "px";
+      dialog.dataset.side = floating ? above ? "above" : "below" : "center";
+      dialog.style.setProperty("--tip", Math.max(22, Math.min(dialog.offsetWidth - 24, center - left)) + "px");
+    };
+    dialog.showModal();
+    place();
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("resize", place); dialog.close(); };
+  }, [anchor]);
+  return <dialog ref={ref} className="play-popup" aria-label="打席の解説"
+    onCancel={onClose} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="play-content">
+      <header>{entry.inning}回{half}　{entry.battingOrder}番　{entry.pinchHitFor && "代打 "}
+        {entry.playerName || (entry.jerseyNumber ? "#" + entry.jerseyNumber : "")}</header>
+      <div className="play-body">
+        {play && <strong>{play}</strong>}
+        {pitchText && <p className="play-pitches">投球　{pitchText}</p>}
+        {moves.map((move, i) => <p key={i}>{move}</p>)}
+        {finish && <p className="play-finish">{finish}</p>}
+        {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
+        {!onEdit && <p>打席開始時の記録がないため修正できません。</p>}
+      </div>
+      <footer>
+        <button type="button" onClick={onClose}>閉じる</button>
+        {onEdit && <button type="button" onClick={onEdit}><Pencil />修正</button>}
+      </footer>
+    </div>
+  </dialog>;
+}
+
+function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
   const order = teamKey === "own" ? state.ownOrder : state.opponentOrder;
   const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
   const records = entries.map(({entry}) => entry);
@@ -2021,11 +2069,15 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfir
     return battingColumns.map(([key]) => <td key={key} className="bat-stat">{group.length || total ? stats[key] : ""}</td>);
   }
 
-  function handleCellClick(index: number) {
-    onRequestConfirm("この打席から修正します。続けて直すときは「次へ」、最後の打席は画面上の「確定」でまとめて保存します。「取消」で修正前に戻ります。", () => onRedoAtBat(index));
-  }
-
+  const [selected, setSelected] = useState<{ anchor: HTMLElement; index: number } | null>(null);
+  const current = selected && state.scoreLog[selected.index];
   return (
+    <>
+      {selected && current && <PlayPopup anchor={selected.anchor} entry={current}
+        half={(state.ownTeam.battingSide === "top") === (teamKey === "own") ? "表" : "裏"}
+        rbi={credits.get(getScoreLogKey(current)) ?? 0}
+        onClose={() => setSelected(null)}
+        onEdit={canRedo(selected.index) ? () => { setSelected(null); onRedoAtBat(selected.index); } : undefined} />}
       <div className="output-grid-scroll">
         <table className={columns[0]?.paperWidth === dpWidth ? "output-grid first-has-dp" : "output-grid"}>
           <thead>
@@ -2075,13 +2127,14 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfir
                             <button
                               type="button"
                               className={found.entry.showInningEndSlash ? "output-cell-button inning-end" : "output-cell-button"}
-                              aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席をやり直す`}
+                              aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席の解説`}
                               aria-description={[
                                 dp && dp !== "middle" && dp !== "through" ? "併殺 DP" : "",
                                 found.entry.hitType === "two-base" ? "二塁打" : found.entry.hitType === "three-base" ? "三塁打" : ""
                               ].filter(Boolean).join(" ") || undefined}
                               title={changed ? (found.entry.pinchHitFor ? "代打 " : "打者変更 ") + (found.entry.playerName || formatJerseyNumber(found.entry.jerseyNumber)) : undefined}
-                              onClick={() => handleCellClick(found.index)}
+                              aria-haspopup="dialog"
+                              onClick={event => setSelected({ anchor: event.currentTarget, index: found.index })}
                             >
                               {changed && (
                                 <svg className="batter-change-wave" viewBox="0 0 60 1025" preserveAspectRatio="none" aria-hidden="true">
@@ -2129,6 +2182,7 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfir
         </table>
       </div>
 
+    </>
   );
 }
 

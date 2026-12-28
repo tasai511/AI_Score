@@ -2022,3 +2022,87 @@ export function battingTotals(entries: ScoreLogEntry[], credits = runsBattedIn(e
 export function sameBatter(a: BatterRecord, b: BatterRecord) {
   return batterKey(a) === batterKey(b);
 }
+
+// Interpret only recorded marks. A runner's cell can include several later plays.
+export function explainAtBat(entry: ScoreLogEntry, rbi = 0) {
+  const { marks } = entry;
+  const positions = ["", "ピッチャー", "キャッチャー", "ファースト", "セカンド", "サード", "ショート", "レフト", "センター", "ライト"];
+  const bases = { first: "一塁", second: "二塁", third: "三塁", home: "本塁" };
+  const reasons: Record<string,string> = {
+    S: "盗塁", DS: "重盗", TS: "三重盗", P: "捕逸", BK: "ボーク", OB: "走塁妨害",
+    IF: "捕手の打撃妨害", B: "四球", HP: "死球"
+  };
+  const pitchNames: Record<string,string> = { "✕": "ストライク", "×": "ストライク", "●": "ボール", "○": "ボール", "△": "ファウル" };
+  const pitches = marks.filter(m => m.kind === "pitch").map(m => pitchNames[m.text] || m.text);
+  const count = entry.pitchOwners?.length;
+  const out = marks.find(m => m.kind === "out");
+  const score = marks.find(m => m.kind === "score");
+  const hit = getScoreHitType(marks, entry.hitType);
+  const location = marks.find(m => m.kind === "hitLocation");
+  const fielders = (s: string) => (s.match(/[1-9]/g) ?? []).map(n => positions[Number(n)]).join(" → ");
+  const error = (s: string) => s === "E" ? "エラー" : "エラー（" + s + "）";
+  const first = marks.some(m => m.kind === "advance" && m.area === "first");
+  const result = marks.find(m => m.kind === "result" || (m.kind === "fielderOut" && m.area === "first" && !first));
+  const code = result?.text ?? "";
+  // Contact and a hit-by-pitch consume a delivery without adding a pitch symbol.
+  if (count === pitches.length + 1) {
+    if (code === "HP") pitches.push("死球");
+    else if (hit || location || isErrorResult(code) || isFielderChoiceResult(code) ||
+        (result?.kind === "fielderOut" && !code.startsWith("K"))) pitches.push("打球");
+  }
+  const sequence = pitches.join(" → ");
+  const pitchText = count && count !== pitches.length
+    ? count + "球" + (sequence ? "（記号分のみ　" + sequence + "）" : "")
+    : [count ? count + "球" : "", sequence].filter(Boolean).join("　");
+  let play = "";
+  if (code === "K 2-3") play = "振り逃げを試み、捕手から一塁への送球でアウト";
+  else if (code === "K") play = first ? "振り逃げで出塁" : "三振";
+  else if (reasons[code]) play = reasons[code] + "で出塁";
+  else if (isErrorResult(code)) play = error(code) + "で出塁";
+  else if (isFielderChoiceResult(code)) play = "野手選択で出塁";
+  else if (result?.flyOut || (result?.flyOut === undefined && isBatterCaughtOutResult(code))) {
+    play = fielders(code) + (code.startsWith("F") ? "へのファウルフライ" : "フライ");
+  } else if (result?.kind === "fielderOut" && !isCaughtStealingResult(code)) {
+    play = [fielders(code), "一塁でアウト"].filter(Boolean).join("、");
+  } else if (hit || location) {
+    const direction = location && fielders(location.text);
+    const label = { "": "ヒット", single: "単打", "two-base": "二塁打", "three-base": "三塁打", "home-run": "ホームラン" }[hit];
+    play = (direction ? direction + (location?.over ? "オーバーの" : "への") : "") + label;
+  } else if (first) play = "一塁に出塁";
+  else if (code) play = code;
+  else if (!out && entry.showInningEndSlash) play = "打席の途中でイニング終了";
+  if (rbi) play += "（" + rbi + "打点）";
+
+  const moves: string[] = [];
+  const paths = marks.filter(m => m.kind === "advance" && m.area !== "pitch");
+  for (const area of ["first","second","third","home"] as const) {
+    const notes = marks.filter(m => m.kind === "note" && m.area === area).map(m => m.text);
+    const path = paths.find(m => m.area === area);
+    const source = notes.find(s => /^\([1-9]\)$/.test(s) || (area === "home" && /^[1-9①-⑨]$/.test(s)));
+    const order = source && (/^[①-⑨]$/.test(source) ? source.charCodeAt(0)-0x245f : Number(source.replace(/[()]/g,"")));
+    const note = notes.find(s => reasons[s] || isErrorResult(s));
+    const why = note ? reasons[note] || error(note) : "";
+    const samePlay = path?.playGroup !== undefined && paths.some(m => m.area && m.area in bases &&
+      m.playGroup === path.playGroup && runnerProgressRank[m.area as RunnerDestination] > runnerProgressRank[area]);
+    if (area === "home" && score && hit !== "home-run") {
+      moves.push((why ? why + "で" : order ? order + "番の打席で" : "") + "生還");
+    } else if (area !== "first" && area !== "home" && !samePlay && (path?.arrow || why || order)) {
+      moves.push((why ? why + "で" : order ? order + "番の打席で" : "") + bases[area] + "へ進塁");
+    }
+    const retired = marks.find(m => m.kind === "fielderOut" && m.area === area && (m !== result || isCaughtStealingResult(m.text)));
+    if (retired && out) {
+      const chain = fielders(retired.text);
+      const action = isCaughtStealingResult(retired.text) ? "盗塁失敗" : retired.text.includes("T.O") ? "タッチアウト" : "アウト";
+      moves.push(bases[area] + "で" + action + (chain ? "（" + chain + "）" : ""));
+    }
+  }
+  const finish: string[] = [];
+  if (out) {
+    const n = outSymbols.indexOf(out.text);
+    finish.push(n > 0 ? n + "アウト目" : "アウト");
+    if (String(out.playGroup).startsWith("dp:")) finish.push("併殺");
+  }
+  if (marks.some(m => m.kind === "note" && m.text === "l")) finish.push("残塁");
+  if (entry.showInningEndSlash && !play.includes("イニング終了")) finish.push("イニング終了");
+  return { pitchText, play, moves, finish: finish.join("・") };
+}
