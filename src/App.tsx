@@ -1726,12 +1726,32 @@ function TitleScreen({
 }) {
   const ordered = [...games].sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   return (
-    <main className="phone-shell title-shell" aria-label="AIスコア 試合一覧">
+    <main className="phone-shell title-shell" aria-label="試合一覧">
       <header className="title-header">
-        <h1><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true">
-          <circle cx="16" cy="16" r="14" fill="var(--paper-card)" />
-          <path d="M5 8Q18 10 13 29M19 3Q14 22 27 24" fill="none" stroke="#cf4934" strokeWidth="2" />
-        </svg>AIスコア</h1>
+        <h1>
+          <svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true">
+            <defs>
+              <radialGradient id="ball-leather" cx="33%" cy="25%" r="78%">
+                <stop offset="0" stopColor="#fff" />
+                <stop offset=".68" stopColor="#fff9e8" />
+                <stop offset="1" stopColor="#d1cbaf" />
+              </radialGradient>
+              <clipPath id="ball-edge"><circle cx="32" cy="32" r="29" /></clipPath>
+            </defs>
+            <circle cx="32" cy="34" r="30" fill="#082e2c" />
+            <circle cx="32" cy="32" r="29" fill="url(#ball-leather)" stroke="#fff8e2" strokeWidth="1.5" />
+            <g clipPath="url(#ball-edge)" transform="rotate(-30 32 32)" fill="none" strokeLinecap="round" strokeLinejoin="round">
+              {[0, 180].map(angle => (
+                <g key={angle} transform={`rotate(${angle} 32 32)`}>
+                  <path d="M4 6 Q38 32 4 58" stroke="#a43824" strokeWidth="1.5" />
+                  <path d="M7 14l5-1 1-5 M12 19l5-1 2-4 M16 24l4 1 3-4 M17 30l4 2 4-3 M17 36l3 3 5-2 M15 42l2 4 5-1 M10 48l1 4 5 1"
+                    stroke="#d53925" strokeWidth="2.4" />
+                </g>
+              ))}
+            </g>
+          </svg>
+          試合一覧
+        </h1>
         <button type="button" className="title-new-game-button" onClick={onNewGame}>＋ 新規試合</button>
       </header>
       <section className="title-game-list" aria-label="試合一覧">
