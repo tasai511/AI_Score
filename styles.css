@@ -2360,6 +2360,9 @@ i.red {
   @media (pointer: coarse) {
     :root { --edge-gap: 20px; }
   }
+  @media (display-mode: standalone) {
+    :root { --edge-gap: 28px; }
+  }
 }
 
 .player-row {
