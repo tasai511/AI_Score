@@ -3612,7 +3612,11 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 /* Only the decision being taught rises above the lesson shade. */
 .field-anchor-layer:has([data-lesson-call]),
 .field-bubble-layer:has([data-lesson-call]) { z-index: auto; }
-.score-shell .play-decision-bubble[data-lesson-call] {
+.advance-bubble[data-lesson-call] {
+  transform: translate(-50%, calc(-100% - 49px));
+}
+.advance-bubble[data-lesson-call] button:disabled { opacity: 1; }
+.score-shell :is(.play-decision-bubble, .advance-bubble)[data-lesson-call] {
   z-index: 3001 !important;
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 5px #ffcf4f;
 }

@@ -21,7 +21,7 @@ const steps = {
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁の赤いランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
   saveSteal: [confirm, "盗塁成功", "二塁でセーフ！二塁のマスの「S」は盗塁の記録です。「確定」で投球と盗塁を一緒に記録しましょう。"],
-  advanceTip: [".runner-button.runner-second", "進んだ理由がわからないとき", "盗塁のほかに、キャッチャーがボールをそらして進むこともあります。迷ったら、まずアウトかセーフだけ記録しましょう。あとで「スコア出力」で補足を書いたり、マスをタップして修正できます。"],
+  advanceTip: [".runner-button.runner-second", "盗塁以外の進塁", "キャッチャーがボールをそらして進む「捕逸」もあります。進んだ理由に迷ったら、まずアウトかセーフだけ記録しましょう。あとで「スコア出力」で補足や修正ができます。ここでは選ばず「次へ」をタップ。"],
   short: [".pos-short", "ショートゴロ", "2番がショートにゴロを打ちました。最初に打球を取った「6」をタップ。"],
   throw: [".pos-first", "一塁手へ送球", "ゴロは「ノーキャッチ」のままです。送球を受けた一塁手の帽子「3」をタップ。"],
   cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
@@ -172,7 +172,12 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
           const action = call?.contains(el);
           const top = Math.min(r.top,base?.top ?? r.top, action && decision ? decision.top : r.top);
           const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom, action && decision ? decision.bottom : r.bottom);
-          let above = top-visibleTop > visibleBottom-bottom;
+          let above = step !== "advanceTip" && top-visibleTop > visibleBottom-bottom;
+          // The runner menu sits above second base. Keep the coach below it.
+          if (step === "advanceTip" && bottom + 20 + h > visibleBottom - 12) {
+            box.current.setAttribute("data-compact", "");
+            h = box.current.offsetHeight;
+          }
           // Keep both the scoreboard and the runner who just scored visible.
           const board = step === "saveRun" ? document.querySelector(".live-pitches")?.getBoundingClientRect() : null;
           // Leave the updated score visible even on short screens. Prefer

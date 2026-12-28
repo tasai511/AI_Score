@@ -1115,6 +1115,7 @@ export function App() {
 
             <FieldStage
               practiceDestination={lesson && lessonDestination(lesson)}
+              previewRunnerChoices={lesson === "advanceTip"}
               state={state}
               pitchCount={pitchCount}
               displayOwnScore={scoreBoardState.game.ownScore}
@@ -2469,6 +2470,7 @@ function RunnerScoreStrip({
 }
 
 function FieldStage({
+  previewRunnerChoices,
   practiceDestination,
   state,
   pitchCount,
@@ -2497,6 +2499,7 @@ function FieldStage({
 }: {
   state: AppState;
   practiceDestination?: RunnerDestination | null;
+  previewRunnerChoices: boolean;
   pitchCount: number;
   displayOwnScore: number;
   displayOpponentScore: number;
@@ -5293,6 +5296,13 @@ function FieldStage({
     return "三塁走者";
   }
 
+  const runnerChoices: AdvanceChoice[] = (["steal", "passed-ball", "balk", "runner-interference"] as const)
+    .map(reason => ({ reason, label: advanceReasonLabels[reason] }));
+  // Practice shows the real menu without starting another advance or changing the steal.
+  const menu = previewRunnerChoices
+    ? { title: getAdvanceTitle("second", "third"), choices: runnerChoices, style: getFieldAnchorStyle("runner-slot-second") }
+    : advanceTarget && { ...advanceTarget, style: { left: advanceTarget.point.x, top: advanceTarget.point.y } };
+
   function openAdvanceTarget(source: RunnerSource, destination: RunnerDestination, point: FieldPoint, title: string) {
     const choices: AdvanceChoice[] =
       source === "batter"
@@ -5302,12 +5312,7 @@ function FieldStage({
               : []),
             { reason: "catcher-interference", label: advanceReasonLabels["catcher-interference"] }
           ]
-        : [
-            { reason: "steal", label: advanceReasonLabels.steal },
-            { reason: "passed-ball", label: advanceReasonLabels["passed-ball"] },
-            { reason: "balk", label: advanceReasonLabels.balk },
-            { reason: "runner-interference", label: advanceReasonLabels["runner-interference"] }
-          ];
+        : runnerChoices;
 
     if (advanceTargetTimerRef.current) {
       window.clearTimeout(advanceTargetTimerRef.current);
@@ -5822,12 +5827,12 @@ function FieldStage({
           );
         })}
 
-        {advanceTarget && (
-          <div className="advance-bubble" style={{ left: `${advanceTarget.point.x}px`, top: `${advanceTarget.point.y}px` }}>
-            <div className="advance-bubble-title">{advanceTarget.title}</div>
+        {menu && (
+          <div className="advance-bubble" style={menu.style} data-lesson-call={previewRunnerChoices ? "read" : undefined}>
+            <div className="advance-bubble-title">{menu.title}</div>
             <div className="advance-actions">
-              {advanceTarget.choices.map((choice) => (
-                <button type="button" key={choice.reason} data-advance={choice.reason} onClick={() => chooseAdvance(choice.reason)}>
+              {menu.choices.map((choice) => (
+                <button type="button" key={choice.reason} data-advance={choice.reason} disabled={previewRunnerChoices} onClick={() => chooseAdvance(choice.reason)}>
                   {choice.label}
                 </button>
               ))}
