@@ -1345,4 +1345,32 @@ function countPathCommand(path, command) {
   assert.equal(rules.battingTotals([rules.buildScoreLogEntry(s)]).strikeouts, 1);
   assert.equal(rules.advanceRunner(s, "batter", "dropped-third-strike").plate.pitchOwners.length, 3);
 }
+// Mid-count walk, inherited runner and a two-run homer by the next batter.
+{
+  let s = clone(data.initialState);
+  s.game.currentOpponentPitcherJerseyNumber = "11";
+  s = applyPitches(s, ["ball", "strike", "ball"]);
+  s.game.currentOpponentPitcherJerseyNumber = "22";
+  s = confirmLoggedPlate(applyPitches(s, ["ball", "ball"]));
+  const walked = clone(s);
+  s.plate = rules.addDelivery(s);
+  s = confirmLoggedPlate(rules.applyHomeRun(s, "8"));
+  s = confirmLoggedPlate(applyPitches(s, ["strike", "strike", "strike"]));
+  const {rows, sum} = rules.pitchingTotals(s, "own");
+  const starter = rows.get("11"), relief = rows.get("22");
+  assert.deepEqual([starter.total, starter.walks, starter.runs, starter.earned], [3,1,1,1]);
+  assert.deepEqual([relief.total, relief.batters, relief.hits, relief.homeRuns, relief.runs,
+    relief.earned, relief.strikeouts, relief.outs], [6,2,1,1,1,1,1,1]);
+  assert.deepEqual([sum.total, sum.runs, sum.earned], [9,2,2]);
+  walked.plate = rules.addDelivery(walked);
+  const dp = confirmLoggedPlate(rules.applyFieldOut(rules.applyFieldOut(walked, "first", "6-4", "second"),
+    "batter", "4-3", "first", false));
+  assert.equal(rules.pitchingTotals(dp, "own").rows.get("22").outs, 2);
+  assert.deepEqual([1,2,3,5].map(rules.formatInnings), ["0 1/3","0 2/3","1","1 2/3"]);
+  const picked = rules.confirmPlateAppearance(rules.applyFieldOut(
+    {...walked,plate:{pitches:[],result:"",outNumber:0}}, "first", "1-3 T.O", "first"));
+  const pick = rules.pitchingTotals(picked, "own");
+  assert.equal(pick.rows.get("22").outs, 1);
+  assert.equal(pick.sum.batters, 1);
+}
 console.log("scoreRules covered tests passed");

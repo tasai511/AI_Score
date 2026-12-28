@@ -1746,6 +1746,16 @@ export function confirmPlateAppearance(state: AppState, hasFieldError = false): 
   const plateCompleted = isCurrentBatterPlateAppearanceComplete(next);
   const inningEnded = next.game.outs >= 3;
 
+  // A runner out is written back to an earlier cell, possibly after a pitching change.
+  const outKeys = new Set(next.plate.runnerOutKeys);
+  if (plateCompleted) outKeys.add(getCurrentScoreLogKey(next));
+  if (outKeys.size) {
+    for (const { entry } of getLatestScoreLogEntries(next.scoreLog)) {
+      if (!outKeys.has(getScoreLogKey(entry))) continue;
+      const out = entry.marks.find(m => m.kind === "out");
+      if (out) out.outPitcher = pitcherNumber(next);
+    }
+  }
   recordDoublePlay(next, hasFieldError);
   delete next.plate.runnerOutKeys;
   settleEarnedRuns(next);
@@ -1886,28 +1896,86 @@ function legacyDeliveries(entry: ScoreLogEntry) {
   return Array<string>(pitches.length + Number((contact || !!entry.hitType) && !foulCatch)).fill("");
 }
 
+export function formatInnings(outs: number) {
+  const whole = Math.floor(outs / 3);
+  return outs % 3 ? whole + " " + (outs % 3) + "/3" : String(whole);
+}
+
+// Rule 9.16(h). Pitch counts stay with the thrower even when a walk
+// and the resulting runner belong to a pitcher who left mid-appearance.
+function platePitcher(entry: ScoreLogEntry, walk: boolean) {
+  const owners = entry.pitchOwners ?? [];
+  if (!walk) return owners[owners.length - 1] ?? "";
+  const pitches = entry.marks.filter(m => m.kind === "pitch");
+  let balls = 0, strikes = 0, owner = owners[0] ?? "";
+  owners.forEach((number, i) => {
+    if (i && number !== owners[i - 1] && !(balls === 3 || (balls === 2 && strikes < 2))) owner = number;
+    if (pitches[i]?.text === "●") balls++;
+    else strikes = Math.min(2, strikes + 1);
+  });
+  return owner;
+}
+
+function emptyPitching() {
+  return { total: 0, innings: {} as Record<number, number>, outs: 0, batters: 0,
+    hits: 0, homeRuns: 0, strikeouts: 0, walks: 0, hbp: 0, runs: 0, earned: 0 };
+}
+
 export function pitchingTotals(state: AppState, batting: TeamKey, correction = false) {
-  const rows = new Map<string, { total: number; innings: Record<number, number> }>();
+  const rows = new Map<string, ReturnType<typeof emptyPitching>>();
+  const sum = emptyPitching();
   let estimated = false;
+  function row(number: string) {
+    if (!rows.has(number)) rows.set(number, emptyPitching());
+    return rows.get(number)!;
+  }
+  const byInning = new Map<number, Set<string>>();
   const add = (inning: number, numbers: string[]) => {
     for (const number of numbers) {
-      const row = rows.get(number) ?? { total: 0, innings: {} as Record<number, number> };
-      row.total++;
-      row.innings[inning] = (row.innings[inning] ?? 0) + 1;
-      rows.set(number, row);
+      if (!byInning.has(inning)) byInning.set(inning, new Set());
+      byInning.get(inning)!.add(number);
+      const stats = row(number);
+      stats.total++;
+      stats.innings[inning] = (stats.innings[inning] ?? 0) + 1;
+      sum.innings[inning] = (sum.innings[inning] ?? 0) + 1;
     }
   };
+  const oldOuts: number[] = [];
   for (const { entry } of getLatestScoreLogEntries(state.scoreLog)) {
     if (entry.teamKey !== batting) continue;
     if (correction && (entry.inning > state.game.inning ||
       (entry.inning === state.game.inning && (entry.inningPlateIndex ?? 0) >= (state.game.inningPlateIndex ?? 0)))) continue;
     if (!entry.pitchOwners) estimated = true;
     add(entry.inning, entry.pitchOwners ?? legacyDeliveries(entry));
+    const out = entry.marks.find(m => m.kind === "out");
+    if (out?.outPitcher !== undefined) row(out.outPitcher).outs++;
+    else if (out) oldOuts.push(entry.inning);
+    const battingStats = battingTotals([entry]);
+    if (!battingStats.appearances) continue;
+    const stats = row(platePitcher(entry, !!battingStats.walks));
+    stats.batters++;
+    stats.hits += battingStats.hits;
+    stats.homeRuns += Number(entry.hitType === "home-run");
+    stats.walks += battingStats.walks;
+    stats.hbp += battingStats.hbp;
+    stats.strikeouts += battingStats.strikeouts;
+    // Runs are marked on the original runner's cell, including inherited runners.
+    stats.runs += battingStats.runs;
+    stats.earned += Number(entry.marks.some(m => m.kind === "score" && m.text === "E"));
   }
   if (getBattingTeamKey(state) === batting) {
     add(state.game.inning, state.plate.pitchOwners ?? state.plate.pitches.map(() => ""));
   }
-  return { rows, estimated };
+  for (const inning of oldOuts) {
+    const owners = byInning.get(inning);
+    row(owners?.size === 1 ? [...owners][0] : "").outs++;
+  }
+  for (const stats of rows.values()) {
+    for (const key of Object.keys(sum) as (keyof typeof sum)[]) {
+      if (key !== "innings") sum[key] += stats[key];
+    }
+  }
+  return { rows, estimated, sum, legacyOuts: oldOuts.length > 0 };
 }
 
 export function battingTotals(entries: ScoreLogEntry[]) {

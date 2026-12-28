@@ -134,8 +134,8 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
 
   const weights = [...grid.querySelectorAll<HTMLElement>("thead .output-col-inning")].map(th => Number(th.dataset.width));
   const innings = weights.length;
-  const unitWidth = (inner - 278 - 6*38 - 152) / weights.reduce((sum, weight) => sum + weight, 0);
-  const sizes = [38,110,26,26,26,26,26,...weights.map(weight => weight * unitWidth),...Array<number>(6).fill(38),152];
+  const unitWidth = (inner - 248 - 6*34 - 130) / weights.reduce((sum, weight) => sum + weight, 0);
+  const sizes = [34,94,24,24,24,24,24,...weights.map(weight => weight * unitWidth),...Array<number>(6).fill(34),130];
   const rows = [...grid.tBodies[0].rows];
   const pitchRows = pitchers.rows.length;
   const pitchHeight = Math.min(248, pitchRows * 24);
@@ -178,10 +178,25 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   paintRow(grid.tFoot!.rows[0],26);
   marks.forEach(draw=>draw());
   y += 12;
-  cell(margin,y,116,30,"投球数",true,15);
-  const estimate = sheet.querySelector(".pitching p")?.textContent || "";
-  cell(margin+116,y,inner-116,30,title + (estimate ? "　 "+estimate : ""),false,16,true);
-  smallTable(pitchers,margin,y+30,inner,pitchHeight,pitchRows);
+  const split = pitchers.rows[0].querySelector<HTMLTableCellElement>("[data-inning]")!.cellIndex;
+  const leftWidth = Math.round(inner * .625);
+  const rightWidth = inner - leftWidth - 10;
+  const rightX = margin + leftWidth + 10;
+  cell(margin,y,116,30,"投手成績",true,15);
+  cell(margin+116,y,leftWidth-116,30,sheet.querySelector(".pitching p")?.textContent || "",true,13,true);
+  cell(rightX,y,rightWidth,30,"回別投球数",true,15);
+  const h = pitchHeight / pitchRows;
+  for (const row of pitchers.rows) {
+    let x = margin;
+    for (const td of row.cells) {
+      const i = td.cellIndex;
+      if (i === split) x = rightX;
+      const w = i === 0 ? 164 : i < split ? (leftWidth-164)/(split-1) : rightWidth/(row.cells.length-split);
+      const printed = td.tagName === "TH";
+      cell(x,y+30+row.rowIndex*h,w,h,td.textContent || "",printed,Math.min(h*.78,printed ? 14 : 17),i===0);
+      x += w;
+    }
+  }
 }
 
 export async function downloadSheets(sheets: HTMLElement[], notes: Record<string,string>) {

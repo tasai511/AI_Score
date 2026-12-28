@@ -24,7 +24,7 @@ import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { buildGameSummary, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
-  addDelivery, battingTotals, pitcherNumber, pitchingTotals, sameBatter,
+  addDelivery, battingTotals, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
   advanceRunner,
   applyFieldOut,
@@ -1834,32 +1834,43 @@ function PitchTable({ state, defense, inningCount, totals, slots }: {
 }) {
   const batting = defense === "own" ? "opponent" : "own";
   const innings = Array.from({ length: inningCount }, (_, i) => i + 1);
-  const inningHeaders = innings.map(i => <th key={i}>{i}</th>);
   const played = (i: number) => i < state.game.inning || (i === state.game.inning &&
     (state.game.half === "裏" || getBattingTeamKey(state) === batting));
   const name = defense === "own" ? state.ownTeam.shortName || state.ownTeam.name || "自チーム" : getOpponentName(state);
   const { rows, estimated } = totals;
   const order = defense === "own" ? state.ownOrder : state.opponentOrder;
   const pitchers = [...rows.entries()];
+  const columns = [
+    ["total","投球数"], ["outs","投球回"], ["batters","打者"], ["hits","被安打"],
+    ["homeRuns","被本塁打"], ["strikeouts","奪三振"], ["walks","四球"], ["hbp","死球"],
+    ["runs","失点"], ["earned","自責点"]
+  ] as const;
+  function cells(row?: typeof totals.sum, sum = false) {
+    return <>
+      {columns.map(([key]) => <td key={key}>{row && (key === "outs" ? formatInnings(row.outs) : row[key])}</td>)}
+      {innings.map(i => <td key={i}>{row?.innings[i] ?? (sum && played(i) ? 0 : "")}</td>)}
+    </>;
+  }
   return <section className="game-tables pitching">
-    <h3>投球数　<span>{name}</span></h3>
+    <h3>投手成績・回別投球数　<span>{name}</span></h3>
     <div className="stat-scroll">
-      <table className="inning-stats" aria-label={name + "の投球数"}>
-        <thead><tr><th>投手</th><th>計</th>{inningHeaders}</tr></thead>
+      <table className="inning-stats" aria-label={name + "の投手成績と回別投球数"}>
+        <thead><tr><th>投手</th>{columns.map(([key,label]) => <th key={key}>{label}</th>)}
+          {innings.map(i => <th key={i} data-inning={i}>{i}回</th>)}</tr></thead>
         <tbody>{pitchers.map(([number, row]) => (
           <tr key={number}><td>{number ? formatPlayerLabel(order.find(p => p.jerseyNumber === number), number) : "投手不明"}</td>
-            <td>{row.total}</td>{innings.map(i => <td key={i}>{row.innings[i]}</td>)}</tr>
+            {cells(row)}</tr>
         ))}
         {Array.from({ length: slots - pitchers.length }, (_, i) => (
-          <tr key={"blank-" + i} aria-hidden="true"><td /><td />{innings.map(inning => <td key={inning} />)}</tr>
+          <tr key={"blank-" + i} aria-hidden="true"><td />{cells()}</tr>
         ))}</tbody>
-        <tfoot><tr><th>合計</th><td>{pitchers.reduce((sum, [, r]) => sum + r.total, 0)}</td>
-          {innings.map(i => <td key={i}>{pitchers.reduce((sum, [, r]) => sum + (r.innings[i] ?? 0), 0) || (played(i) ? 0 : "")}</td>)}</tr></tfoot>
+        <tfoot><tr><th>合計</th>{cells(totals.sum, true)}</tr></tfoot>
       </table>
     </div>
-    {estimated && <p>旧記録の球数は概算です。投手不明に含めています。</p>}
+    <p>失点・自責点は参考値です。{estimated && "旧記録の球数は概算です。"}{totals.legacyOuts && "旧記録で投手を特定できないアウトは投手不明に含めます。"}</p>
   </section>;
 }
+
 
 interface SheetProps {
   state: AppState;
@@ -1876,7 +1887,7 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
   const root = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const inningCount = Math.max(9, state.game.inning, ...state.scoreLog.map(e => e.inning));
+  const inningCount = Math.max(12, state.game.inning, ...state.scoreLog.map(e => e.inning));
   const pitching = useMemo(() => ({
     own: pitchingTotals(state, "opponent"),
     opponent: pitchingTotals(state, "own")

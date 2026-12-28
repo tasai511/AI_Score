@@ -70,6 +70,7 @@ export interface RunnerState {
 }
 
 export type ScoreCellMark = {
+  outPitcher?: string;
   kind: "pitch" | "result" | "out" | "note" | "advance" | "fielderOut" | "hitLocation" | "score";
   text: string;
   area?: "pitch" | "center" | "result" | "first" | "second" | "third" | "home";
