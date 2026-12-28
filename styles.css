@@ -3558,6 +3558,7 @@ body:has(.play-popup[open]) { overflow: hidden; }
 .main-tabs { inset-inline: 0; margin-inline: auto; transform: none; }
 button { touch-action: manipulation; }
 .lesson-link {
+  -webkit-tap-highlight-color: transparent;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3665,11 +3666,20 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-coach strong { font-size:17px; }
 .lesson-coach p { margin:4px 0 0; }
 body:has(.play-popup[open]) :is(.lesson-coach, .lesson-ring) { visibility: hidden; }
-.lesson-coach.lesson-finish { inset: 0; border: 0; padding: 20px; pointer-events: auto; }
-.lesson-finish::backdrop { background: #062621a6; }
+.lesson-intro ol { padding: 0; margin: 4px 0 8px; list-style: none; }
+.lesson-intro li { display: flex; align-items: baseline; gap: 12px; padding: 12px 0; }
+.lesson-intro li + li { border-top: 1px solid #d1e2d6; }
+.lesson-intro li > span {
+  flex: none; padding: 3px 8px; border-radius: 6px; font-size: 13px;
+  color: #155e48; background: #def0e3; font-weight: 700;
+}
+.lesson-intro li b { font-size: 16px; }
+.lesson-intro li p { color: #36554e; }
+.lesson-coach:is(.lesson-intro, .lesson-finish) { inset: 0; border: 0; padding: 20px; pointer-events: auto; }
+:is(.lesson-intro, .lesson-finish)::backdrop { background: #062621a6; }
 .lesson-finish header { margin-bottom: 10px; }
 .lesson-finish p { margin: 8px 0 14px; }
-.lesson-finish .lesson-next { width: 100%; min-height: 44px; }
+:is(.lesson-intro, .lesson-finish) .lesson-next { width: 100%; min-height: 44px; }
 .save-warning { top: var(--app-top-offset); color:white; background:#a32520; }
 .lesson-path {
   position: fixed;

@@ -1795,6 +1795,7 @@ function TitleScreen({
   onDeleteGame: (id: string) => void;
   onRequestConfirm: (message: string, onConfirm: () => void) => void;
 }) {
+  const intro = useRef<HTMLDialogElement>(null);
   const ordered = [...games].sort((a, b) => Number(a.id === sampleId) - Number(b.id === sampleId) || b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   return (
     <main className="phone-shell title-shell" aria-label="試合一覧">
@@ -1825,7 +1826,7 @@ function TitleScreen({
         </h1>
         <button type="button" className="title-new-game-button" onClick={onNewGame}>＋ 新規試合</button>
       </header>
-      <button type="button" className={"lesson-link" + (hint ? " first-visit" : "")} onClick={onLesson}>
+      <button type="button" className={"lesson-link" + (hint ? " first-visit" : "")} onClick={() => intro.current?.showModal()} aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/>
           <path d="M5 9L9 10M5 13L9 14M15 10L19 9M15 14L19 13"/>
@@ -1834,6 +1835,21 @@ function TitleScreen({
           {hint && <small>タップして練習。記録は残りません。</small>}</span>
         <span aria-hidden="true">›</span>
       </button>
+      <dialog ref={intro} className="lesson-coach lesson-intro" aria-labelledby="intro-heading">
+        <header>
+          <strong id="intro-heading">スコアのつけ方</strong>
+          <button type="button" onClick={() => intro.current?.close()}>閉じる</button>
+        </header>
+        <ol>
+          <li><span>試合前</span><div><b>オーダー</b>
+            <p>打順や守備位置を決めます。試合が始まってからでも入力できます。</p></div></li>
+          <li><span>試合中</span><div><b>スコア入力</b>
+            <p>投球や打球、走者の動きを見たまま記録します。</p></div></li>
+          <li><span>試合後</span><div><b>スコア出力</b>
+            <p>スコアを確認します。直したいプレーは、マスをタップして修正できます。</p></div></li>
+        </ol>
+        <button type="button" className="lesson-next" onClick={() => { intro.current?.close(); onLesson(); }}>次へ</button>
+      </dialog>
       <section className="title-game-list" aria-label="試合一覧">
         {games.length === 0 && <div className="title-empty">
           <img alt="" src="assets/school-field.svg" />
