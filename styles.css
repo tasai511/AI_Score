@@ -2935,8 +2935,8 @@ i.red {
 /* Keep the score legible against both the mint field and the dirt. */
 .score-shell .broadcast-board {
   bottom: 11px;
-  left: auto;
-  right: 8px;
+  left: 8px;
+  right: auto;
   background: var(--paper-green);
   border: 1.5px solid var(--paper-ink);
   box-shadow: 1px 2px var(--paper-ink);

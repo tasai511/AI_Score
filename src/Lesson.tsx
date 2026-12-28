@@ -18,6 +18,7 @@ const steps = {
   saveHit: [confirm, "ヒットを記録", "バッターが一塁へ。セーフならそのまま「確定」をタップします。"],
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球はボール。一塁ランナーが走りました。まず「ボール」をタップ。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁の赤いランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
+  advanceTip: [".advance-actions", "進んだ理由がわからないとき", "盗塁のほかに、キャッチャーがボールをそらして進むこともあります。迷ったら、まずアウトかセーフだけ記録しましょう。あとで「スコア出力」で補足を書いたり、マスをタップして修正できます。"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
   saveSteal: [confirm, "盗塁成功", "二塁でセーフ！「確定」で投球と盗塁を一緒に記録します。打席は引き続き2番です。"],
   short: [".pos-short", "ショートゴロ", "2番がショートにゴロを打ちました。最初に打球を取った「6」をタップ。"],
@@ -31,16 +32,19 @@ const steps = {
   firstOut: [retire, "バッターはアウト", "一塁の吹き出しで「アウト」をタップ。三塁ランナーはホームに向かっています。"],
   home: [".runner-button.runner-third", "その間にホームへ", "三塁ランナーが生還しました。赤いランナーをホームベースまで動かして離しましょう。", "home"],
   saveRun: [confirm, "先制点を記録", "一塁手が自分で踏んだアウトは「3A」です。「確定」で2アウトになり、1点が入ります。"],
-  left: [".pos-left", "4番はレフトフライ", "左に上がった打球をレフトが捕りました。帽子の「7」をタップ。"],
+  over: [".over-center", "4番はセンターオーバー", "打球が外野手の頭を越えたら、帽子の奥にあるボールのマークを使います。今回は「8」の上のマークをタップしましょう。"],
+  double: [".runner-button.runner-first", "二塁まで走りました", "今回はホームランではありません。一塁のランナーを指で二塁まで動かして離しましょう。", "second"],
+  saveDouble: [confirm, "二塁打を記録", "二塁にランナーがいることを確認して「確定」をタップしましょう。"],
+  left: [".pos-left", "5番はレフトフライ", "左に上がった打球をレフトが捕りました。帽子の「7」をタップ。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の吹き出しで「アウト」をタップします。"],
   saveFly: [confirm, "3アウトで交代", "「確定」をタップすると、攻守が入れ替わって1回裏に進みます。"],
-  output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。今の4打席が用紙にどう書かれたか確認します。"],
+  output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。今の5打席が用紙にどう書かれたか確認します。"],
   note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "よくわからないプレーは無理に記号で書かず、見たままを補足欄に書きましょう。1番の欄に好きな言葉を入力して「次へ」をタップ。"],
   explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップ。ヒットから盗塁、ホームに帰るまでの解説が読めます。"]
 } satisfies Record<string, Instruction>;
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, noteDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order"): keyof typeof steps {
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, noteDone: boolean, tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order"): keyof typeof steps {
   if (tab === "order") return orderStep;
   if (tab === "output") return noteDone ? "explain" : "note";
   const count = state.plate.confirmedPlayCount ?? 0;
@@ -54,7 +58,8 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: 
       if (!count) {
         if (!pending) return "ball";
         if (runners.second) return "saveSteal";
-        return selection === "base-second" ? "reason" : "steal";
+        if (selection !== "base-second") return "steal";
+        return tipDone ? "reason" : "advanceTip";
       }
       if (!pending) return "short";
       if (out) return runners.third ? "saveGround" : "toThird";
@@ -65,6 +70,9 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: 
       if (out) return runners.third ? "home" : "saveRun";
       return selection === "base-first" ? "firstOut" : "unassisted";
     case 3:
+      if (!pending) return "over";
+      return runners.second ? "saveDouble" : "double";
+    case 4:
       return out ? "saveFly" : pending ? "flyOut" : "left";
     default: return "output";
   }
@@ -115,9 +123,12 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
           const top = Math.min(r.top,base?.top ?? r.top);
           const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom);
           const above = top > innerHeight-bottom;
-          const y = above ? top-h-20 : bottom+20;
+          // Keep both the scoreboard and the runner who just scored visible.
+          const board = step === "saveRun" ? document.querySelector(".live-pitches")?.getBoundingClientRect() : null;
+          const y = board ? board.top-h-12 : above ? top-h-20 : bottom+20;
           box.current.style.top = Math.max(8,Math.min(y,innerHeight-h-12))+"px";
-          box.current.dataset.side = above ? "above" : "below";
+          if (board) delete box.current.dataset.side;
+          else box.current.dataset.side = above ? "above" : "below";
           const offset = r.left+r.width/2-box.current.getBoundingClientRect().left;
           box.current.style.setProperty("--tip",Math.max(20,Math.min(offset,box.current.offsetWidth-20))+"px");
         }
@@ -126,7 +137,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
     const guard = (e: Event) => {
       const node = e.target as Element;
-      if (node.closest(".lesson-coach, .play-popup") || (step !== "reviewOrder" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup") || (step !== "reviewOrder" && step !== "advanceTip" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };

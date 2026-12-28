@@ -272,6 +272,7 @@ export function App() {
   const historyStackRef = useRef<AppState[]>([]);
   const playSnapshotTaken = useRef(false);
   const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
+  const [advanceTipDone, setAdvanceTipDone] = useState(false);
   const [lessonNoteDone, setLessonNoteDone] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionActive, setCorrectionActive] = useState(false);
@@ -357,6 +358,7 @@ export function App() {
     closeDialog();
     setDragging(null);
     setState(initialState);
+    setAdvanceTipDone(false);
     setLessonNoteDone(false);
     setNotes({});
     setPreAtBatSnapshots([]);
@@ -979,7 +981,7 @@ export function App() {
 
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection,
-    lessonNoteDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson) : null;
+    lessonNoteDone, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson) : null;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">
@@ -1244,8 +1246,9 @@ export function App() {
         onNext={lesson === "roster" ? () => setOrderLesson("swap")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
+          : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
           : lesson === "note" ? () => setLessonNoteDone(true) : undefined}
-        waiting={["saveHit","throw","unassisted"].includes(lesson) && !state.game.runners.first} />}
+        waiting={["saveHit","throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
       {confirmDialogElement}
     </>
   );
@@ -2116,7 +2119,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
         {moves.length > 0 && <p>{moves.join("")}</p>}
         {finish && <p className="play-finish">{finish}</p>}
         {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
-        {lesson && <p className="lesson-finish">練習完了！ 今の4打席は保存されません。次は「新規試合」から始められます。</p>}
+        {lesson && <p className="lesson-finish">練習完了！ 今の5打席は保存されません。次は「新規試合」から始められます。</p>}
         {!lesson && !onEdit && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
       <footer>
