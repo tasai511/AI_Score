@@ -15,6 +15,7 @@ export interface GameSummary {
   updatedAt: number;
   date: string;
   time: string;
+  battingSide: AppState["ownTeam"]["battingSide"];
   ownTeamName: string;
   opponentTeamName: string;
   ownScore: number;
@@ -54,15 +55,20 @@ export function loadGameIndex(): GameSummary[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    // Earlier indexes only stored the save timestamp. Read the original
-    // game date once, without changing the score or inventing a start time.
+    // Older indexes omitted batting order and stored only the short name.
     return parsed.map((entry: GameSummary) => {
-      if (typeof entry.date === "string") return entry;
+      if (entry.battingSide && typeof entry.date === "string") return entry;
       try {
-        const notes = JSON.parse(storage.getItem(GAME_KEY_PREFIX + entry.id) || "{}").notes;
-        return { ...entry, date: notes?.date || "", time: notes?.time || "" };
+        const { state, notes } = JSON.parse(storage.getItem(GAME_KEY_PREFIX + entry.id) || "{}");
+        return {
+          ...entry,
+          battingSide: state?.ownTeam?.battingSide ?? "top",
+          ownTeamName: state?.ownTeam?.name || entry.ownTeamName,
+          date: notes?.date ?? entry.date ?? "",
+          time: notes?.time ?? entry.time ?? ""
+        };
       } catch {
-        return { ...entry, date: "", time: "" };
+        return { ...entry, battingSide: "top", date: entry.date ?? "", time: entry.time ?? "" };
       }
     });
   } catch {
@@ -86,7 +92,8 @@ export function buildGameSummary(id: string, state: AppState, notes: Record<stri
     updatedAt: Date.now(),
     date: notes.date || "",
     time: notes.time || "",
-    ownTeamName: state.ownTeam.shortName || state.ownTeam.name || "自チーム",
+    battingSide: state.ownTeam.battingSide,
+    ownTeamName: state.ownTeam.name || state.ownTeam.shortName || "自チーム",
     opponentTeamName: state.opponentTeam.name || "相手チーム",
     ownScore: state.game.ownScore,
     opponentScore: state.game.opponentScore,

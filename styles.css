@@ -986,9 +986,10 @@ thead .output-col-inning {
   font-weight: 700;
 }
 .title-game-teams > span:not(.title-game-score) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  align-self: start;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font-size: clamp(12px, 4vw - 1px, 14px);
 }
 .title-game-teams img { display: block; width: 36px; margin: 0 auto 2px; }
 .title-game-score {

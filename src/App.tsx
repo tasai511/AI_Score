@@ -1698,6 +1698,19 @@ function ScoreMatrixGraphic({
   );
 }
 
+function GameResult({ game }: { game: GameSummary }) {
+  const own = { name: game.ownTeamName, score: game.ownScore, cap: "assets/cap-red.svg" };
+  const opponent = { name: game.opponentTeamName, score: game.opponentScore, cap: "assets/cap-blue.svg" };
+  const [first, second] = game.battingSide === "bottom" ? [opponent, own] : [own, opponent];
+  return (
+    <span className="title-game-teams">
+      <span><img src={first.cap} alt="" />{first.name}</span>
+      <span className="title-game-score"><b>{first.score}</b>–<b>{second.score}</b></span>
+      <span><img src={second.cap} alt="" />{second.name}</span>
+    </span>
+  );
+}
+
 function TitleScreen({
   games,
   onNewGame,
@@ -1736,11 +1749,7 @@ function TitleScreen({
                 {game.date ? game.date.replace(/-/g, "/") : "日時未設定"}
                 {game.date && game.time && <span>{game.time}</span>}
               </span>
-              <span className="title-game-teams">
-                <span><img src="assets/cap-red.svg" alt="" />{game.ownTeamName}</span>
-                <span className="title-game-score"><b>{game.ownScore}</b>–<b>{game.opponentScore}</b></span>
-                <span><img src="assets/cap-blue.svg" alt="" />{game.opponentTeamName}</span>
-              </span>
+              <GameResult game={game} />
             </button>
             <button type="button" className="title-game-delete" aria-label="この試合を削除"
               onClick={() => onRequestConfirm("この試合の記録を削除しますか？", () => onDeleteGame(game.id))}>
