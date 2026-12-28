@@ -1638,7 +1638,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
       data-kind={mark.kind}
       data-mark={mark.text}
       transform={`translate(${x} ${y}) scale(${scale})`}
-      aria-label={mark.text}
+      aria-label={mark.text === "振逃" ? "振り逃げ" : mark.text}
       key={key}
     >
       {decoration === "score" && (
@@ -1664,7 +1664,14 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
         <path className="matrix-hit-home-run-arc" d="M -72 -96 Q 0 -208 72 -96" transform="translate(0 35)"
           fill="none" stroke="#e83b2e" strokeWidth="16" strokeLinecap="round" />
       )}
-      {lines.map((line, index) => (
+      {lines.map((line, index) => line.reversedK ? (
+        <g key={index} className="matrix-reversed-k" transform={`translate(0 ${line.y})`}>
+          <g transform={mark.text === "振逃" ? "translate(-22 0) scale(-1 1)" : "scale(-1 1)"}>
+            <ScoreInk className={textClass} text="K" size={line.fontSize * inkScale} outline={line.strokeWidth} />
+          </g>
+          {mark.text === "振逃" && <path d="M91 -98 Q91 -76 74 -59" fill="none" stroke="#111" strokeWidth="15" strokeLinecap="round" />}
+        </g>
+      ) : (
         <ScoreInk key={index} className={textClass} text={line.text} y={line.y}
           size={line.fontSize * inkScale} color={textFill} outline={line.strokeWidth}
           width={line.textLength ? line.textLength * 1.04 : undefined} />
@@ -5817,6 +5824,11 @@ function FieldStage({
           </button>
         );
       })}
+
+      {needsPlateConfirm && state.plate.result === advanceReasonLabels["dropped-third-strike"] &&
+        isScorebookCurrentBatterRunner(state, state.game.runners.first) && (
+          <div role="status" className="dropped-strike-call" style={getFieldAnchorStyle("runner-slot-first")}>振り逃げ</div>
+        )}
 
       {basePlayRunnerNodes.map((node) => {
         if (!node.decision && node.runnerSource && animatingRunnerSources.has(node.runnerSource)) return null;

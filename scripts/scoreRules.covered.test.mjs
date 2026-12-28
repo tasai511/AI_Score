@@ -416,7 +416,9 @@ for (const outResult of ["K", "\u30a2\u30a6\u30c8", "1", "F9", "4-3"]) {
   for (const marks of [currentMarks, runnerMarks]) {
     assert.equal(visibleAdvanceMarks(marks).length, 1);
     assert(visibleAdvanceMarks(marks)[0].nonHit);
-    assert(marks.some(m => m.kind === "result" && m.text === "振逃"));
+    const reached = marks.find(m => m.kind === "result" && m.text === "振逃");
+    assert(reached);
+    assert.equal(geometry.getScoreMarkVisual(reached).lines[0].reversedK, true);
     assert(!marks.some(m => m.kind === "out" || m.text === "K 2-3"));
   }
   const thrown = rules.buildCurrentScoreCellMarks(next, [{source:"batter", destination:"first", resultLabel:"2-3"}]);

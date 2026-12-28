@@ -129,7 +129,7 @@ export function isNonHitAdvance(mark: ScoreCellMark, marks: ScoreCellMark[]) {
 // an own-base diagonal or rounded continuation also reserves its stroke area.
 export type ScoreMarkArea = RunnerDestination | "center";
 
-export type ScoreMarkLine = { text: string; y: number; fontSize: number; textLength?: number; strokeWidth?: number };
+export type ScoreMarkLine = { text: string; y: number; fontSize: number; textLength?: number; strokeWidth?: number; reversedK?: boolean };
 export type ScoreMarkVisual = {
   mark: ScoreCellMark;
   area: ScoreMarkArea;
@@ -199,7 +199,8 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
   }
   if (!mark.text) return undefined;
 
-  if (mark.text === "振逃") return make([{ text: mark.text, y: 0, fontSize: 147, textLength: 266 }], 144);
+  // Keep the saved result code stable. A reversed K with a tick denotes reaching first.
+  if (mark.text === "振逃") return make([{ text: "K", reversedK: true, y: 0, fontSize: 205 }], 230, 232);
   // Fit the ink height and a fixed SVG advance width into the diagonal wedge.
   if (/^[1-9](?:E-[1-9]|-[1-9]A?E)$/.test(mark.text)) {
     const long = mark.text.length > 4;
@@ -213,7 +214,7 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
       return make([{ text: mark.text, y: 35, fontSize: 186, strokeWidth: 12 }], 270, mark.text.startsWith("F") ? 268 : 184, "fly");
     }
     if (mark.text === "K 2-3") {
-      return make([{ text: "K", y: -66, fontSize: 208, strokeWidth: 12 }, { text: "2-3", y: 91, fontSize: 116, strokeWidth: 9 }], 335);
+      return make([{ text: "K", reversedK: true, y: -66, fontSize: 208, strokeWidth: 12 }, { text: "2-3", y: 91, fontSize: 116, strokeWidth: 9 }], 335);
     }
     if (/^CS(?: [1-9](?:-[1-9])+)?$/.test(mark.text)) {
       const chain = mark.text.startsWith("CS ") ? mark.text.slice(3) : "";
