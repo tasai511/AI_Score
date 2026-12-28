@@ -5,7 +5,10 @@ const confirm = ".plate-confirm-button";
 const retire = '[data-play-key="base-first"] .danger-text';
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination];
 const steps = {
-  order: ['[data-tab="score"]', "オーダーの事前入力は不要です", "東村山ドリームの選手は登録済みです。打順は各行の左端を押さえて上下に動かすと変えられます。試合中に「バッター」欄で選手を指定してもOKです。今回は先攻です。上の「スコア入力」をタップしましょう。"],
+  roster: [".own-order .order-header", "ドリームの選手は登録済みです", "名前や背番号を入れ直す必要はありません。打順が決まっていなくても、試合を始められます。"],
+  swap: [".own-order [data-order-row]:nth-child(3) .order-drag-handle", "2番の選手を1番にしよう", "2番の左にある6つの点を指で押さえたまま、1番の行まで上に動かして離しましょう。"],
+  opponent: [".opponent-order .order-jersey", "相手の1番バッターを登録しよう", "背番号は、打席が来たときに入れても大丈夫です。練習では今、背番号の欄に「7」と入れて「次へ」をタップしましょう。"],
+  order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は空欄のままで大丈夫です。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
   strike: [".pitch-buttons .strike", "最初の1球", "1番バッターへの初球はストライク。下の「ストライク」をタップ。"],
   saveStrike: [confirm, "1球ずつ確定", "S が 1 になりました。「確定」で記録します。間違えたときは「キャンセル」で戻せます。"],
   foul: [".foul-zone-left", "三塁側へファウル", "2球目は三塁線の外に落ちました。グラウンド左側の「△」をタップ。"],
@@ -36,8 +39,8 @@ const steps = {
 } satisfies Record<string, Instruction>;
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, noteDone: boolean): keyof typeof steps {
-  if (tab === "order") return "order";
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, noteDone: boolean, orderStep: "roster" | "swap" | "opponent" | "order"): keyof typeof steps {
+  if (tab === "order") return orderStep;
   if (tab === "output") return noteDone ? "explain" : "note";
   const count = state.plate.confirmedPlayCount ?? 0;
   const runners = state.game.runners;
@@ -70,8 +73,8 @@ export function lessonDestination(step: keyof typeof steps) {
   return steps[step][3];
 }
 
-export function Lesson({step, waiting, onExit, noteReady, onNoteDone}: {
-  noteReady: boolean; onNoteDone: () => void;
+export function Lesson({step, waiting, onExit, nextReady, onNext}: {
+  nextReady: boolean; onNext?: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
   const [selector,title,message,destination] = steps[step];
@@ -174,8 +177,8 @@ export function Lesson({step, waiting, onExit, noteReady, onNoteDone}: {
       <header><span>練習　{order.indexOf(step)+1} / {order.length}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
-      {step === "note" && <button className="lesson-next" type="button" disabled={!noteReady}
-        onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNoteDone(); }}>次へ</button>}
+      {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
+        onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>次へ</button>}
     </aside>
   </>;
 }
