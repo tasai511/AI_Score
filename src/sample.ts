@@ -97,12 +97,12 @@ export function createSample(): GameRecord {
   // Each item is one plate appearance. A slash joins a runner play to
   // the rest of that same appearance. The asterisk introduces a pinch hitter.
   const halves = [
-    ["8 S/PB/7 13 2B HP B HR F7 K 6-3", "B DP K"],
+    ["3B 7 S/8 9 F9 K 5-3", "B DP K"],
     ["E 2B 7 8 F8 K 4-3", "8 S/9 3B 5-3 K F9"],
     ["B DP F9", "TE BK/8 F6 6-3 K"],
     ["K+ CS/7 FC K", "7 8 DS/9 2B B 8 HR F8 K 4-3"],
     ["9 13 F8 6-3 K", "HP DP F7"],
-    ["3B *7 S/8 9 F9 K 5-3", "CI PO/K E RI/F4"],
+    ["8 *S/PB/7 13 2B HP B HR F7 K 6-3", "CI PO/K E RI/F4"],
     ["6-3 B 8 HR F7 K", "2B F9 4-3 K"]
   ];
   for (const [i,pair] of halves.entries()) {
@@ -131,8 +131,8 @@ export function createSample(): GameRecord {
     state:s, preAtBatSnapshots:snapshots, currentAtBatStartSnapshot:snapshot(),
     notes:{
       date:"2026-04-12", event:"サンプル試合　春の交流戦", place:"青空グラウンド",
-      "own-1":"初回は盗塁と捕逸で三塁へ。", "own-runs":"初回に打者一巡。",
-      memo:"マスをタップすると打席の解説が読めます。\n1回裏は併殺、4回裏はダブルスチールと打者一巡。6回表には代打が登場します。"
+      "own-1":"1回、センターが日差しで打球を見失い、三塁打に。", "own-runs":"6回表に打者一巡。",
+      memo:"マスをタップすると打席の解説が読めます。\n1回裏は併殺、4回裏はダブルスチールと打者一巡。6回表は代打が登場し、打者一巡します。"
     }
   };
 }

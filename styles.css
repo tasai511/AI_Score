@@ -3603,6 +3603,12 @@ button { touch-action: manipulation; }
   pointer-events:auto; background:transparent; color:#39594f; font-size:12px;
   min-height:38px; padding:0 8px; margin-right:-8px; text-decoration:underline;
 }
+.lesson-coach .lesson-next {
+  display: block; margin: 8px 0 0 auto; padding: 0 20px;
+  background: #186749; color: white; border-radius: 10px;
+  font-size: 14px; font-weight: bold; text-decoration: none;
+}
+.lesson-next:disabled { opacity: .45; }
 .lesson-coach strong { font-size:17px; }
 .lesson-coach p { margin:4px 0 0; }
 .lesson-finish { color: #1b604f; background: #e6f3dc; padding: 9px; border-radius: 9px; }

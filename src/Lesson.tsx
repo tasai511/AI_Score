@@ -31,13 +31,14 @@ const steps = {
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の吹き出しで「アウト」をタップします。"],
   saveFly: [confirm, "3アウトで交代", "「確定」をタップすると、攻守が入れ替わって1回裏に進みます。"],
   output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。今の4打席が用紙にどう書かれたか確認します。"],
+  note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "よくわからないプレーは無理に記号で書かず、見たままを補足欄に書きましょう。1番の欄に好きな言葉を入力して「次へ」をタップ。"],
   explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップ。ヒットから盗塁、ホームに帰るまでの解説が読めます。"]
 } satisfies Record<string, Instruction>;
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null): keyof typeof steps {
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, noteDone: boolean): keyof typeof steps {
   if (tab === "order") return "order";
-  if (tab === "output") return "explain";
+  if (tab === "output") return noteDone ? "explain" : "note";
   const count = state.plate.confirmedPlayCount ?? 0;
   const runners = state.game.runners;
   switch (state.scoreLog.length) {
@@ -69,7 +70,8 @@ export function lessonDestination(step: keyof typeof steps) {
   return steps[step][3];
 }
 
-export function Lesson({step, waiting, onExit}: {
+export function Lesson({step, waiting, onExit, noteReady, onNoteDone}: {
+  noteReady: boolean; onNoteDone: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
   const [selector,title,message,destination] = steps[step];
@@ -86,7 +88,7 @@ export function Lesson({step, waiting, onExit}: {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
       if (el !== target) {
         target = el;
-        if (el && !el.closest(".main-tabs")) el.scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
+        if (el && !el.closest(".main-tabs")) el.scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
       }
       const r = el?.getBoundingClientRect();
       const base = destination ? document.querySelector(".base-" + destination)?.getBoundingClientRect() : null;
@@ -127,7 +129,7 @@ export function Lesson({step, waiting, onExit}: {
       if (e.key === "Escape") onExit();
       if (e.key === "Tab") {
         e.preventDefault();
-        const exit = box.current?.querySelector("button");
+        const exit = box.current?.querySelector<HTMLButtonElement>("button.lesson-next:enabled") ?? box.current?.querySelector("button");
         (document.activeElement === target ? exit : target ?? exit)?.focus({preventScroll:true});
       } else guard(e);
     };
@@ -172,6 +174,8 @@ export function Lesson({step, waiting, onExit}: {
       <header><span>練習　{order.indexOf(step)+1} / {order.length}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
+      {step === "note" && <button className="lesson-next" type="button" disabled={!noteReady}
+        onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNoteDone(); }}>次へ</button>}
     </aside>
   </>;
 }

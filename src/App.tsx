@@ -271,6 +271,7 @@ export function App() {
   const [historyDepth, setHistoryDepth] = useState(0);
   const historyStackRef = useRef<AppState[]>([]);
   const playSnapshotTaken = useRef(false);
+  const [lessonNoteDone, setLessonNoteDone] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionActive, setCorrectionActive] = useState(false);
   const correctionRef = useRef<CorrectionSession | null>(null);
@@ -350,6 +351,7 @@ export function App() {
     closeDialog();
     setDragging(null);
     setState(initialState);
+    setLessonNoteDone(false);
     setNotes({});
     setPreAtBatSnapshots([]);
     preAtBatSnapshotRef.current = stripScoreLog(initialState);
@@ -968,7 +970,7 @@ export function App() {
     ? formatPlayerLabel(opponentPitcher, state.game.currentOpponentPitcherJerseyNumber) || "?"
     : formatPlayerLabel(currentPitcher, state.game.currentPitcherJerseyNumber) || "?";
 
-  const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection) : null;
+  const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection, lessonNoteDone) : null;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">
@@ -1228,6 +1230,7 @@ export function App() {
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
       {lesson && <Lesson step={lesson} onExit={leaveGame}
+        noteReady={Boolean(notes["own-1"]?.trim())} onNoteDone={() => setLessonNoteDone(true)}
         waiting={["saveHit","throw","unassisted"].includes(lesson) && !state.game.runners.first} />}
       {confirmDialogElement}
     </>

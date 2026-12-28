@@ -1465,7 +1465,9 @@ function countPathCommand(path, command) {
     }
     assert.deepEqual(rules.recountScoresFromLog(log), {own:12,opponent:9});
     assert.equal(rules.getDoublePlayParts(log).size,6);
-    assert.ok(log.some(e=>e.pinchHitFor));
+    assert.ok(log.some(e=>e.pinchHitFor && e.inning===6));
+    assert.deepEqual(log.filter(e=>e.teamKey==="own" && e.inningPlateIndex===9).map(e=>e.inning),[6]);
+    assert.ok(game.notes["own-1"].includes("三塁打"));
     for (const team of ["own","opponent"]) {
       const entries = log.filter(e=>e.teamKey===team);
       assert.equal(entries.filter(e=>e.showInningEndSlash).length,7);
