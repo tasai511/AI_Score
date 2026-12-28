@@ -19,7 +19,7 @@ import type {
 import { startCorrection, mergeCorrection } from "./correction";
 import { downloadSheets } from "./scorePdf";
 import { ScoreInk } from "./ScoreInk";
-import { Lesson, LessonFinish, lessonStep, lessonDestination } from "./Lesson";
+import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState } from "./data";
 import { buildLaterAdvancePathD, getFlyOutArcPath, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
@@ -275,7 +275,8 @@ export function App() {
   const [showIntro, setShowIntro] = useState(false);
   const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
   const [advanceTipDone, setAdvanceTipDone] = useState(false);
-  const [outputLesson, setOutputLesson] = useState<"note" | "explain" | "finish">("note");
+  const [pdfLessonError, setPdfLessonError] = useState("");
+  const [outputLesson, setOutputLesson] = useState<OutputLesson>("note");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionConflict, setCorrectionConflict] = useState("");
   const [correctionActive, setCorrectionActive] = useState(false);
@@ -379,6 +380,7 @@ export function App() {
     setShowIntro(false);
     setAdvanceTipDone(false);
     setOutputLesson("note");
+    setPdfLessonError("");
     setNotes({});
     setPreAtBatSnapshots([]);
     preAtBatSnapshotRef.current = stripScoreLog(initialState);
@@ -1227,7 +1229,9 @@ export function App() {
             setTeamKey={setOutputTeamKey}
             notes={practicing && !showIntro ? { ...notes, "own-1": "妨害とのことだったけどよくわからなかった" } : notes}
             onNote={(key, value) => setNotes(current => ({ ...current, [key]: value }))}
-            onExplanationClose={practicing ? () => setOutputLesson("finish") : undefined}
+            onExplanationClose={practicing ? () => setOutputLesson("pdf") : undefined}
+            onPdfError={lesson === "pdf" ? setPdfLessonError : undefined}
+            onPdfExported={lesson === "pdf" ? () => setOutputLesson("finish") : undefined}
             onRedoAtBat={handleStartCorrection}
             canRedo={index => Boolean(preAtBatSnapshots[index])}
           />
@@ -1249,7 +1253,7 @@ export function App() {
         )}
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
-      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryNoCatch={retryNoCatch} onExit={leaveGame}
+      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryNoCatch={retryNoCatch} onExit={leaveGame}
         nextReady={lesson !== "opponent" || state.opponentOrder[2].jerseyNumber === "3"}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("swap")
@@ -1948,7 +1952,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v146</small>
+      <small className="app-version">v147</small>
     </main>
   );
 }
@@ -2101,7 +2105,7 @@ function fitSheetText(sheet: HTMLElement) {
   }
 }
 
-function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) => void }) {
+function ScoreOutputView(props: SheetProps & { onPdfError?: (error: string) => void; onPdfExported?: () => void; setTeamKey: (teamKey: TeamKey) => void }) {
   const { state, teamKey, setTeamKey, notes } = props;
   const teams: TeamKey[] = state.ownTeam.battingSide === "top" ? ["own", "opponent"] : ["opponent", "own"];
   const root = useRef<HTMLElement>(null);
@@ -2127,12 +2131,14 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
   async function exportPdf() {
     if (!root.current || busy) return;
     setBusy(true);
-    setError("");
+    const reportError = props.onPdfError ?? setError;
+    reportError("");
     try {
-      await downloadSheets([...root.current.querySelectorAll<HTMLElement>(".score-paper")], notes);
+      await downloadSheets([...root.current.querySelectorAll<HTMLElement>(".score-paper")], notes, Boolean(props.onPdfExported));
+      if (root.current) props.onPdfExported?.();
     } catch (err) {
       console.error(err);
-      setError("PDFを作成できませんでした。もう一度お試しください。");
+      if (root.current) reportError("PDFを作成できませんでした。もう一度「PDF出力」をタップしてください。");
     } finally {
       setBusy(false);
     }

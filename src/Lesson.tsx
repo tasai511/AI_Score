@@ -64,11 +64,14 @@ const steps = {
   output: ['[data-tab="output"]', "スコアを見てみよう", "ここまでのスコアを確認しましょう。「スコア出力」をタップしましょう。"],
   note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "何が起きたのかよくわからなかったときは、ここに見たままを書き残せます。"],
   explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の走塁を振り返ろう", "1番のマスをタップすると、ヒットで出塁してからホームでアウトになるまでの流れが読めます。「修正」で記録も直せます。今回は解説を読んだら「閉じる」をタップしましょう。"],
+  pdf: [".sheet-export", "スコアをPDFにしよう", "「PDF出力」をタップしましょう。先攻と後攻のスコアをまとめた2ページのPDFがダウンロードされます。"],
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。"]
 } satisfies Record<string, Instruction>;
 
+export type OutputLesson = "note" | "explain" | "pdf" | "finish";
+
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: "note" | "explain" | "finish", tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: OutputLesson, tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
   dialog: string | null, selected: number | undefined, confirming: boolean): keyof typeof steps {
   // A catch tried on a ground ball is not the out at first.
   const baseOuts = pendingOuts.filter(out => !out.flyOut).length;
@@ -124,8 +127,8 @@ export function lessonDestination(step: keyof typeof steps) {
   return steps[step][3];
 }
 
-export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit, nextReady, onNext}: {
-  introTab?: TabKey; reviewHit: boolean; retryNoCatch: boolean; nextReady: boolean; onNext?: () => void;
+export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiting, onExit, nextReady, onNext}: {
+  pdfError: string; introTab?: TabKey; reviewHit: boolean; retryNoCatch: boolean; nextReady: boolean; onNext?: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
   // Keep the first hit on step 10 until the learner has reviewed the result.
@@ -157,7 +160,8 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
       if (el !== target || centerTarget) {
         target = el;
-        if (el && (centerTarget || el !== document.activeElement) && !el.closest(".main-tabs, .is-dragging")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
+        if (step === "pdf") window.scrollTo({ top: 0, behavior: "instant" });
+        else if (el && (centerTarget || el !== document.activeElement) && !el.closest(".main-tabs, .is-dragging")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
       }
       centerTarget = false;
       // On short phones the field scrolls to the active control. Keep updated cells in view.
@@ -295,6 +299,9 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     };
     const guard = (e: Event) => {
       const node = e.target as Element;
+      // The PDF exporter clicks a temporary download link outside the highlighted button.
+      if (step === "pdf" && e.type === "click" && node instanceof HTMLAnchorElement &&
+          node.download.endsWith(".pdf") && node.protocol === "blob:") return;
       // Only the current call can be explored. The next action remains guarded.
       if (call?.contains(node) && node.closest(".play-decision-actions button") &&
           (reviewHit || step === "throw" || step === "unassisted" || step === "saveFly" ||
@@ -366,7 +373,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     <aside className="lesson-coach" ref={box} aria-label="使い方">
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
-      <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
+      <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : pdfError || message}</p></div>
       {editing && <span className="lesson-prompt">{step === "registerSecond" ? "背番号「2」を入力して「登録」をタップ" : "3番の背番号に「3」を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onPointerDown={event => { if (editing) event.preventDefault(); }}

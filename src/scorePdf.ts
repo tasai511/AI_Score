@@ -251,10 +251,10 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   }
 }
 
-export async function downloadSheets(sheets: HTMLElement[], notes: Record<string,string>) {
+export async function downloadSheets(sheets: HTMLElement[], notes: Record<string,string>, practice = false) {
   if (sheets.length !== 2) throw new Error("Expected two score sheets");
   const names = sheets.map(s=>s.dataset.name).join("対");
-  const title = [notes.date, names].filter(Boolean).join("_").replace(/[\\/:*?"<>|]/g,"_");
+  const title = [practice && "練習", notes.date, names].filter(Boolean).join("_").replace(/[\\/:*?"<>|]/g,"_");
   const letters = names + Object.values(notes).join("") + sheets.map(s => s.textContent).join("") + "0123456789KDP";
   await document.fonts.load("16px Yomogi", letters);
   await document.fonts.ready;
@@ -279,6 +279,7 @@ export async function downloadSheets(sheets: HTMLElement[], notes: Record<string
     canvas.width = canvas.height = 0;
   }
   const blob = new Blob([new Uint8Array(await pdf.save())], { type:"application/pdf" });
+  if (practice && !sheets[0].isConnected) return;
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = title + ".pdf";
