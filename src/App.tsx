@@ -630,7 +630,7 @@ export function App() {
       const fromIndex = rows.findIndex((row) => row.rowId === fromRowId);
       const toIndex = rows.findIndex((row) => row.rowId === toRowId);
       if (fromIndex < 0 || toIndex < 0) return rows;
-      if (practicing && (teamKey !== "own" || fromIndex !== 1 || toIndex !== 0)) return rows;
+      if (practicing && (teamKey !== "own" || fromRowId !== initialState.ownOrder[1].rowId)) return rows;
       return moveRow(rows, fromIndex, toIndex);
     });
   }
@@ -1366,7 +1366,19 @@ function OrderList({
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
 }) {
   return (
-    <div className="order-list">
+    <div className="order-list"
+      onPointerMove={event => {
+        if (event.pointerType === "mouse" || dragging?.teamKey !== teamKey ||
+            !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-order-row]");
+        const toRowId = row?.dataset.orderRow;
+        if (row?.dataset.orderTeam === teamKey && toRowId && toRowId !== dragging.rowId) {
+          reorder(teamKey, dragging.rowId, toRowId);
+        }
+      }}
+      onPointerUp={() => setDragging(null)}
+      onPointerCancel={() => setDragging(null)}
+    >
       <div className="order-row order-header">
         <span></span>
         <span>打順</span>
@@ -1401,21 +1413,12 @@ function OrderList({
               onDragStart={() => setDragging({ teamKey, rowId: player.rowId })}
               onDragEnd={() => setDragging(null)}
               onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
+                // Moving the row can detach its handle and release touch capture.
+                const list = event.currentTarget.closest<HTMLElement>(".order-list");
+                const capture = event.pointerType === "mouse" ? event.currentTarget : list;
+                capture?.setPointerCapture(event.pointerId);
                 setDragging({ teamKey, rowId: player.rowId });
               }}
-              onPointerMove={(event) => {
-                // Touch pointers stay captured by the handle, so rows never get
-                // pointerenter -- hit-test the row under the finger instead.
-                if (event.pointerType === "mouse") return;
-                const under = document.elementFromPoint(event.clientX, event.clientY);
-                const row = under?.closest<HTMLElement>("[data-order-row]");
-                if (!row || row.dataset.orderTeam !== teamKey) return;
-                const toRowId = row.dataset.orderRow;
-                if (toRowId && toRowId !== player.rowId) reorder(teamKey, player.rowId, toRowId);
-              }}
-              onPointerUp={() => setDragging(null)}
-              onPointerCancel={() => setDragging(null)}
             />
             <span className="order-readonly order-batting">{index + 1}</span>
             <input

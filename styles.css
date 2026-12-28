@@ -3586,6 +3586,7 @@ button { touch-action: manipulation; }
   pointer-events: none;
   z-index: 3000;
 }
+main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-origin { position: absolute; top: 0; left: 0; pointer-events: none; }
 .lesson-origin ~ :is(.lesson-ring, .lesson-coach) { position: absolute; }
 .lesson-ring {
