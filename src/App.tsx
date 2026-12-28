@@ -1623,6 +1623,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
   const { mark, decoration, lines, x, y, scale, area } = placement;
   // Yomogi has generous internal whitespace. Enlarge only the lettering,
   // leaving the placement, circles, dots and base paths fixed.
+  const leftOnBase = mark.kind === "note" && mark.text === "l";
   const reachedOnStrike = mark.text === "振逃" && mark.kind === "result";
   const inkScale = decoration || mark.kind === "out" || lines.length > 1 ? 1.08 : 1.13;
   const arcPath = decoration === "fly" ? getFlyOutArcPath(mark) : undefined;
@@ -1639,7 +1640,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
       data-kind={mark.kind}
       data-mark={mark.text}
       transform={`translate(${x} ${y}) scale(${scale})`}
-      aria-label={mark.text === "振逃" ? "振り逃げ" : mark.text}
+      aria-label={leftOnBase ? "残塁" : mark.text === "振逃" ? "振り逃げ" : mark.text}
       key={key}
     >
       {decoration === "score" && (
@@ -1665,7 +1666,10 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
         <path className="matrix-hit-home-run-arc" d="M -72 -96 Q 0 -208 72 -96" transform="translate(0 35)"
           fill="none" stroke="#e83b2e" strokeWidth="16" strokeLinecap="round" />
       )}
-      {lines.map((line, index) => line.reversedK ? (
+      {leftOnBase ? (
+        <path d="M-55 44 C-12 14 52 -40 41 -75 C29 -108 -26 -39 -31 22 C-37 87 -3 101 52 46"
+          fill="none" stroke="#111" strokeWidth="15" strokeLinecap="round" />
+      ) : lines.map((line, index) => line.reversedK ? (
         <g key={index} className="matrix-reversed-k" transform={`translate(0 ${line.y})`}>
           <g transform={reachedOnStrike ? "translate(-22 0) scale(-1 1)" : "scale(-1 1)"}>
             <ScoreInk className={textClass} text="K" size={line.fontSize * inkScale} outline={line.strokeWidth} />
@@ -1944,7 +1948,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v145</small>
+      <small className="app-version">v146</small>
     </main>
   );
 }
