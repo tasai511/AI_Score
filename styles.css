@@ -917,6 +917,7 @@ thead .output-col-inning {
 .title-empty { text-align: center; color: var(--paper-green); font-size: 14px; }
 .title-empty img { width: 70%; margin: 8vh auto 0; }
 .title-game-card {
+  min-width: 0;
   position: relative;
   background: var(--paper-card);
   border: 1.5px solid var(--paper-ink);
@@ -940,6 +941,17 @@ thead .output-col-inning {
   color: var(--paper-green);
   font-variant-numeric: tabular-nums;
   border-bottom: 1px solid #aac3ae;
+}
+
+.title-game-meta:has(+ .title-game-event) { height: 34px; border-bottom: none; }
+.title-game-event {
+  display: block;
+  margin: 0 13px;
+  padding: 0 0 7px;
+  border-bottom: 1px solid #aac3ae;
+  text-align: left;
+  font: 700 14px/1.4 system-ui, sans-serif;
+  overflow-wrap: anywhere;
 }
 
 .title-game-teams {

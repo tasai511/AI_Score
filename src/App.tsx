@@ -1941,6 +1941,7 @@ function TitleScreen({
                 {game.id === sampleId && <span className="sample-tag">サンプル</span>}
                 {game.date ? game.date.replace(/-/g, "/") : "日付未設定"}
               </span>
+              {game.event && <span className="title-game-event">{game.event}</span>}
               <GameResult game={game} />
             </button>
             <button type="button" className="title-game-delete" aria-label="この試合を削除"
@@ -1952,7 +1953,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v147</small>
+      <small className="app-version">v148</small>
     </main>
   );
 }

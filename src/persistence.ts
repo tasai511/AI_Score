@@ -1,4 +1,4 @@
-import { createSample, sampleId, practiceId } from "./sample";
+import { createSample, sampleEvent, sampleId, practiceId } from "./sample";
 import type { AppState } from "./types";
 import { upgradeLegacyScoreLogRecord } from "./scoreRules";
 
@@ -15,6 +15,7 @@ export interface GameSummary {
   id: string;
   updatedAt: number;
   date: string;
+  event: string;
   time: string;
   battingSide: AppState["ownTeam"]["battingSide"];
   ownTeamName: string;
@@ -76,6 +77,10 @@ export function loadGameIndex(): GameSummary[] {
   return games;
 }
 
+function upgradeSampleEvent(id: string, event: string) {
+  return id === sampleId && event === "サンプル試合　交流戦" ? sampleEvent : event;
+}
+
 function savedGames(): GameSummary[] {
   const storage = getStorage();
   if (!storage) return [];
@@ -84,20 +89,21 @@ function savedGames(): GameSummary[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    // Older indexes omitted batting order and stored only the short name.
+    // Older summaries need the event from the saved score sheet.
     return parsed.map((entry: GameSummary) => {
-      if (entry.battingSide && typeof entry.date === "string") return { ...entry, time: entry.time ?? "" };
+      if (entry.battingSide && typeof entry.date === "string" && typeof entry.event === "string") return { ...entry, time: entry.time ?? "" };
       try {
         const { state, notes } = JSON.parse(storage.getItem(GAME_KEY_PREFIX + entry.id) || "{}");
         return {
           ...entry,
-          battingSide: state?.ownTeam?.battingSide ?? "top",
+          battingSide: state?.ownTeam?.battingSide ?? entry.battingSide ?? "top",
+          event: upgradeSampleEvent(entry.id, notes?.event ?? entry.event ?? "").trim(),
           ownTeamName: state?.ownTeam?.name || entry.ownTeamName,
           date: notes?.date ?? entry.date ?? "",
           time: notes?.time ?? entry.time ?? ""
         };
       } catch {
-        return { ...entry, battingSide: "top", date: entry.date ?? "", time: entry.time ?? "" };
+        return { ...entry, event: entry.event ?? "", battingSide: entry.battingSide ?? "top", date: entry.date ?? "", time: entry.time ?? "" };
       }
     });
   } catch {
@@ -117,6 +123,7 @@ export function buildGameSummary(id: string, state: AppState, notes: Record<stri
     id,
     updatedAt: Date.now(),
     date: notes.date || "",
+    event: notes.event?.trim() ?? "",
     time: notes.time || "",
     battingSide: state.ownTeam.battingSide,
     ownTeamName: state.ownTeam.name || state.ownTeam.shortName || "自チーム",
@@ -143,6 +150,7 @@ export function loadGame(id: string): GameRecord | null {
       currentAtBatStartSnapshot: parsed.currentAtBatStartSnapshot ?? stripScoreLog(parsed.state as AppState)
     });
     const notes = parsed.notes ?? {};
+    if (id === sampleId) notes.event = upgradeSampleEvent(id, notes.event ?? "");
     if (id === sampleId && typeof notes.memo === "string" && notes.memo.startsWith(legacySampleIntro)) {
       notes.memo = notes.memo.slice(legacySampleIntro.length);
     }

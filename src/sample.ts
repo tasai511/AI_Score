@@ -9,6 +9,7 @@ import {
 } from "./scoreRules";
 
 export const sampleId = "sample";
+export const sampleEvent = "ドリームカップ　決勝戦";
 // Starting nine, 2026-06-04 (no DH). Plays below are fictional.
 // https://npb.jp/scores/2026/0604/t-l-02/box.html
 // https://npb.jp/bis/teams/rst_l.html
@@ -146,7 +147,7 @@ export function createSample(): GameRecord {
   return {
     state:s, preAtBatSnapshots:snapshots, currentAtBatStartSnapshot:snapshot(),
     notes:{
-      date:"2026-06-04", event:"サンプル試合　交流戦", place:"青空グラウンド",
+      date:"2026-06-04", event:sampleEvent, place:"青空グラウンド",
       "own-1":"1回、センターが日差しで打球を見失い、三塁打に。", "own-runs":"6回表に打者一巡。",
       memo:"1回裏は併殺、4回裏はダブルスチールと打者一巡。6回表は代打が登場し、打者一巡します。"
     }
