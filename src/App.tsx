@@ -542,7 +542,10 @@ export function App() {
     html.style.overflow = "hidden";
     html.style.overscrollBehavior = "none";
     body.style.overflow = "hidden";
-    body.style.position = "fixed";
+    // Keep the lesson controls and overlay in normal document coordinates.
+    // The score view already has its own scroll container.
+    if (practicing) window.scrollTo(0, 0);
+    else body.style.position = "fixed";
     body.style.inset = "0";
     body.style.top = "0";
     body.style.left = "0";
@@ -561,7 +564,7 @@ export function App() {
       body.style.height = previousBodyHeight;
       window.scrollTo(scrollPosition.x, scrollPosition.y);
     };
-  }, [currentGameId, activeTab]);
+  }, [currentGameId, activeTab, practicing]);
 
   useEffect(() => {
     if (!currentGameId || activeTab !== "score" || correctionActive) return;
@@ -1160,7 +1163,8 @@ export function App() {
                 className="strike"
                 type="button"
                 disabled={Boolean(state.plate.result) || needsPlateConfirm || Boolean(pitchAdvanceRequest)}
-                onPointerDown={(event) => handlePitchPointer("strike", event)}
+                onClick={practicing ? () => handlePitch("strike") : undefined}
+                onPointerDown={practicing ? undefined : (event) => handlePitchPointer("strike", event)}
                 onKeyDown={(event) => handlePitchKey("strike", event)}
               >
                 <ScoreMarkIcon type="strike" />
@@ -1180,7 +1184,8 @@ export function App() {
                 className="ball"
                 type="button"
                 disabled={Boolean(state.plate.result) || needsPlateConfirm || Boolean(pitchAdvanceRequest)}
-                onPointerDown={(event) => handlePitchPointer("ball", event)}
+                onClick={practicing ? () => handlePitch("ball") : undefined}
+                onPointerDown={practicing ? undefined : (event) => handlePitchPointer("ball", event)}
                 onKeyDown={(event) => handlePitchKey("ball", event)}
               >
                 <ScoreMarkIcon type="ball" />
@@ -1414,6 +1419,21 @@ function OrderList({
     pointer: number; from: number; id: string; startY: number; tops: number[];
   } | null>(null);
   const [preview, setPreview] = useState<{ from: number; to: number; dy: number; tops: number[] } | null>(null);
+
+  useEffect(() => {
+    if (!dragging || dragging.teamKey !== teamKey) return;
+    const cancel = () => {
+      gesture.current = null;
+      setPreview(null);
+      setDragging(null);
+    };
+    window.addEventListener("orientationchange", cancel);
+    window.addEventListener("resize", cancel);
+    return () => {
+      window.removeEventListener("orientationchange", cancel);
+      window.removeEventListener("resize", cancel);
+    };
+  }, [dragging, teamKey, setDragging]);
 
   function startDrag(event: PointerEvent<HTMLElement>, from: number) {
     if (!event.isPrimary || event.button !== 0 || gesture.current) return;
@@ -1953,7 +1973,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v148</small>
+      <small className="app-version">v149</small>
     </main>
   );
 }
@@ -2955,8 +2975,10 @@ function FieldStage({
     html.style.overflow = "hidden";
     html.style.overscrollBehavior = "none";
     body.style.overflow = "hidden";
-    body.style.position = "fixed";
-    body.style.top = `-${scrollPosition.y}px`;
+    if (!practiceDestination) {
+      body.style.position = "fixed";
+      body.style.top = `-${scrollPosition.y}px`;
+    }
     body.style.left = "0";
     body.style.width = "100%";
     body.style.touchAction = "none";
@@ -2990,7 +3012,7 @@ function FieldStage({
       if (lockedScroll) window.scrollTo(lockedScroll.x, lockedScroll.y);
       dragLockScrollRef.current = null;
     };
-  }, [runnerDrag]);
+  }, [runnerDrag, practiceDestination]);
 
   useEffect(() => {
     if (!runnerDrag) return;
@@ -3078,10 +3100,14 @@ function FieldStage({
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp, { once: true });
     window.addEventListener("pointercancel", cancelDrag);
+    window.addEventListener("orientationchange", cancelDrag);
+    window.addEventListener("resize", cancelDrag);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", cancelDrag);
+      window.removeEventListener("orientationchange", cancelDrag);
+      window.removeEventListener("resize", cancelDrag);
     };
   }, [fieldPlay.segments, runnerDrag, state.game.hitType, practiceDestination, canRunOnThirdStrike]);
 

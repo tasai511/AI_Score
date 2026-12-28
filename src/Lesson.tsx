@@ -40,14 +40,14 @@ const steps = {
   throwHome: [".pos-catcher", "一塁からホームへ送球", "まだ確定しません。一塁手がホームへ投げました。ボールを受けたキャッチャーの帽子「2」をタップしましょう。"],
   tagHome: ['[data-play-key="base-home"] .danger-text', "ホームでタッグアウト", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
   saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
-  pitcher: [".pitcher-select", "1回裏、ピッチャー交代", "高市選手から小山選手に交代します。今のピッチャーの名前をタップしましょう。"],
-  pickPitcher: ['.bench-player-button[data-player="own-5"]', "小山選手に交代しよう", "背番号5の小山選手をタップ。センターの小山選手が投げ、高市選手がセンターに移ります。"],
-  openLineup: ['[data-tab="order"]', "守備と選手を入れ替えよう", "ピッチャーが小山選手に変わりました。ほかの守備も変えるので「オーダー」をタップしましょう。"],
+  pitcher: [".pitcher-select", "1回裏、ピッチャー交代", "ピッチャーとセンターを入れ替えます。画面上の「ピッチャー」をタップしましょう。"],
+  pickPitcher: ['.bench-player-button[data-player="own-5"]', "新しいピッチャーを選ぼう", "背番号「5」をタップしましょう。センターがピッチャーになり、今までのピッチャーはセンターに移ります。"],
+  openLineup: ['[data-tab="order"]', "守備と選手を入れ替えよう", "ピッチャーが交代しました。ほかの守備も変えるので「オーダー」をタップしましょう。"],
   selectLeft: ['.own-order [data-order-row="own-9"] .order-position', "レフトとライトを入れ替えよう", "まず、7番の守備欄「7 左」をタップ。もう一度同じところを押すと選択を取り消せます。"],
   selectRight: ['.own-order [data-order-row="own-7"] .order-position', "次にライトを選ぼう", "9番の「9 右」をタップすると、打順はそのままで守備だけが入れ替わります。"],
-  selectStarter: ['.own-order [data-order-row="own-7"] .order-position', "控え選手と交代しよう", "9番の望月選手がレフトに移りました。今度はこの「7 左」をタップしましょう。"],
-  selectBench: ['.own-order [data-order-row="own-8"] .bench-swap', "控えの橋本選手を選ぼう", "橋本選手の「交代」をタップ。控え選手を先に選んでから守備欄をタップしても交代できます。"],
-  confirmSub: [".confirm-ok", "交代を確定しよう", "選手を確認して「実行」をタップ。橋本選手が9番、レフトに入ります。"],
+  selectStarter: ['.own-order [data-order-row="own-7"] .order-position', "控え選手と交代しよう", "9番の選手がレフトに移りました。今度はこの「7 左」をタップしましょう。"],
+  selectBench: ['.own-order [data-order-row="own-8"] .bench-swap', "控えから選ぼう", "背番号「8」の横にある「交代」をタップしましょう。控え選手を先に選んでから守備欄をタップしても交代できます。"],
+  confirmSub: [".confirm-ok", "交代を確定しよう", "選手を確認して「実行」をタップ。背番号「8」の選手が9番、レフトに入ります。"],
   resume: ['[data-tab="score"]', "交代できました", "「スコア入力」をタップして、1回裏の記録に戻りましょう。"],
   foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁側の「△」をタップしましょう。"],
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
@@ -288,6 +288,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
       update();
     };
     const onRotate = () => {
+      resetTap();
       layoutWidth = innerWidth;
       reflow();
       clearTimeout(settleRotation);
@@ -296,6 +297,64 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
     const onResize = () => {
       if (innerWidth !== layoutWidth) onRotate();
       else update();
+    };
+    // WebKit may hit-test the previous layout or omit the compatibility click
+    // after rotating. Resolve a single tap against the visible lesson controls.
+    let pendingTap: { button: HTMLButtonElement; x: number; y: number; id: number } | null = null;
+    const buttonAt = (touch: Touch) => {
+      // Both overlays live directly under the root, outside inner scrollers.
+      // Match page coordinates without reusing a stale visual viewport offset.
+      const inside = (el: HTMLElement) => {
+        let x = touch.pageX, y = touch.pageY;
+        for (let n: HTMLElement | null = el; n; n = n.offsetParent as HTMLElement | null) {
+          x -= n.offsetLeft;
+          y -= n.offsetTop;
+        }
+        return x >= 0 && x < el.offsetWidth && y >= 0 && y < el.offsetHeight;
+      };
+      for (const button of box.current!.querySelectorAll<HTMLButtonElement>("button:enabled")) {
+        if (inside(button)) return button;
+      }
+      if (inside(box.current!)) return;
+      // Descendants of panels can be transformed or scrolled. Measure them
+      // relative to the same origin as the ring, including on short screens.
+      const anchor = origin.current!;
+      const rect = anchor.getBoundingClientRect();
+      const parent = anchor.offsetParent as HTMLElement;
+      const x = touch.pageX - parent.offsetLeft + rect.left;
+      const y = touch.pageY - parent.offsetTop + rect.top;
+      const panel = step === "registerSecond" ? target : call;
+      for (const button of panel?.querySelectorAll<HTMLButtonElement>("button:enabled") ?? []) {
+        const b = button.getBoundingClientRect();
+        if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) return button;
+      }
+      if (introTab || retryNoCatch || waiting || destination || step === "advanceTip" ||
+          step === "swap" || step === "reviewOrder" || !ring.current || ring.current.hidden) return;
+      if (target instanceof HTMLButtonElement && target.isConnected && !target.disabled &&
+          inside(ring.current)) return target;
+    };
+    const resetTap = () => { pendingTap = null; };
+    const startTap = (e: TouchEvent) => {
+      resetTap();
+      if (e.touches.length !== 1 || document.querySelector("dialog[open]")) return;
+      const touch = e.touches[0];
+      const button = buttonAt(touch);
+      if (!button) return;
+      pendingTap = {button, x: touch.clientX, y: touch.clientY, id: touch.identifier};
+    };
+    const moveTap = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (pendingTap && (!t || Math.hypot(t.clientX-pendingTap.x, t.clientY-pendingTap.y) > 9)) resetTap();
+    };
+    const endTap = (e: TouchEvent) => {
+      const tap = pendingTap;
+      resetTap();
+      const touch = e.changedTouches[0];
+      if (!tap || !touch || !e.cancelable || touch.identifier !== tap.id ||
+          Math.hypot(touch.clientX - tap.x, touch.clientY - tap.y) > 9 ||
+          buttonAt(touch) !== tap.button) return;
+      e.preventDefault();
+      tap.button.click();
     };
     const guard = (e: Event) => {
       const node = e.target as Element;
@@ -336,6 +395,10 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
     if (target) resize.observe(target);
     const field = document.querySelector(".score-view .field-stage");
     if (field) resize.observe(field);
+    window.addEventListener("touchstart", startTap, {capture:true, passive:true});
+    window.addEventListener("touchmove", moveTap, {capture:true, passive:true});
+    window.addEventListener("touchend", endTap, {capture:true, passive:false});
+    window.addEventListener("touchcancel", resetTap, true);
     window.addEventListener("orientationchange",onRotate);
     viewport?.addEventListener("resize",onResize);
     viewport?.addEventListener("scroll",update);
@@ -351,6 +414,10 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
       resize.disconnect();
       cancelAnimationFrame(frame);
       clearTimeout(settleRotation);
+      window.removeEventListener("touchstart", startTap, true);
+      window.removeEventListener("touchmove", moveTap, true);
+      window.removeEventListener("touchend", endTap, true);
+      window.removeEventListener("touchcancel", resetTap, true);
       window.removeEventListener("orientationchange",onRotate);
       viewport?.removeEventListener("resize",onResize);
       viewport?.removeEventListener("scroll",update);
