@@ -887,6 +887,21 @@ export function App() {
     setFieldResetToken((token) => token + 1);
   }
 
+  function finishPracticeDefense() {
+    if (!practicing || state.game.half !== "裏" || state.game.outs !== 1) return;
+    const starts: StateSnapshot[] = [];
+    let next = state;
+    for (let i = 0; i < 2; i++) {
+      starts.push(stripScoreLog(next));
+      for (let pitch = 0; pitch < 3; pitch++) next = applyPitch(next, "strike");
+      next = confirmPlateAppearance({ ...next, scoreLog: [...next.scoreLog, buildScoreLogEntry(next)] });
+    }
+    setPreAtBatSnapshots(current => [...current, ...starts]);
+    preAtBatSnapshotRef.current = stripScoreLog(next);
+    setState(next);
+    setFieldResetToken(token => token + 1);
+  }
+
   function handleRestoreHistoryStep() {
     const stack = historyStackRef.current;
     if (stack.length === 0) return;
@@ -961,7 +976,7 @@ export function App() {
     : formatPlayerLabel(currentPitcher, state.game.currentPitcherJerseyNumber) || "?";
 
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
-  const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection,
+  const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length, fieldSelection,
     outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson,
     dialogMode, selected?.index, !!confirmDialog) : null;
   const reviewHit = lesson === "center" && needsPlateConfirm;
@@ -1076,7 +1091,7 @@ export function App() {
             } : state}
             dragging={dragging}
             currentBattingTeam={battingTeamKey}
-            currentBattingIndex={getCurrentBattingIndex(state)}
+            currentBattingIndex={state.game.gameStarted ? getCurrentBattingIndex(state) : -1}
             ownPositionDuplicates={ownPositionDuplicates}
             opponentPositionDuplicates={opponentPositionDuplicates}
             selected={selected}
@@ -1249,6 +1264,7 @@ export function App() {
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
+          : lesson === "nextInning" ? finishPracticeDefense
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={["throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
       {correctionConflict && (

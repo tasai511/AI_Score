@@ -36,17 +36,11 @@ const steps = {
   first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
   unassisted: [".base-first", "一塁手が自分で踏む", "一塁手はゴロを拾って、そのまま自分で一塁を踏みました。「ノーキャッチ」のまま、白い一塁ベースをタップしましょう。"],
   firstOut: [retire, "バッターはアウト", "一塁の吹き出しで「アウト」をタップ。三塁ランナーはホームに向かっています。"],
-  home: [".runner-button.runner-third", "その間にホームへ", "三塁ランナーが生還しました。赤いランナーをホームベースまで動かして離しましょう。", "home"],
-  saveRun: [confirm, "先制点を記録", "バッターは一塁でアウト。その間に三塁ランナーがホームに帰り、ドリームが1点先制です。「確定」をタップしましょう。"],
-  over: [".over-center", "4番はセンターオーバー", "4番の打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
-  double: [".runner-button.runner-first", "二塁まで走りました", "バッターは一塁を回って二塁まで走りました。一塁のランナーを二塁ベースまで動かして離しましょう。", "second"],
-  saveDouble: [confirm, "二塁打を記録", "4番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
-  pinch: [".batter-select", "5番に代打を出そう", "スコア入力で、今のバッターの名前をタップしましょう。"],
-  pickPinch: ['.bench-player-button[data-player="own-11"]', "控えから代打を選ぼう", "背番号11の平木選手をタップ。5番の打順は変わりません。"],
-  left: [".pos-left", "代打の平木選手がレフトフライ", "左に上がった打球をレフトが捕りました。帽子の「7」をタップ。"],
-  flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので「キャッチ」をタップします。これでバッターはアウトです。"],
-  saveFly: [confirm, "3アウトで交代", "レフトがフライを捕って3アウトです。「確定」をタップすると、1回裏のドリームの守備に移ります。"],
-  pitcher: [".pitcher-select", "1回裏、ピッチャー交代", "代打と同じように、今度はピッチャーの名前をタップしましょう。"],
+  throwHome: [".pos-catcher", "一塁からホームへ送球", "一塁手がベースを踏んで2アウト。続けてホームへ投げました。送球を受けたキャッチャーの帽子「2」をタップしましょう。"],
+  home: [".runner-button.runner-third", "三塁ランナーがホームへ", "今回はホームでタッグアウトです。三塁の赤いランナーをホームまで動かしましょう。", "home"],
+  tagHome: ['[data-play-key="base-home"] .danger-text', "キャッチャーがタッチ！", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
+  saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
+  pitcher: [".pitcher-select", "1回裏、ピッチャー交代", "高市選手から小山選手に交代します。今のピッチャーの名前をタップしましょう。"],
   pickPitcher: ['.bench-player-button[data-player="own-5"]', "小山選手に交代しよう", "背番号5の小山選手をタップ。センターの小山選手が投げ、高市選手がセンターに移ります。"],
   openLineup: ['[data-tab="order"]', "守備と選手を入れ替えよう", "ピッチャーが小山選手に変わりました。ほかの守備も変えるので「オーダー」をタップしましょう。"],
   selectLeft: ['.own-order [data-order-row="own-9"] .order-position', "レフトとライトを入れ替えよう", "まず、7番の守備欄「7 左」をタップ。もう一度同じところを押すと選択を取り消せます。"],
@@ -58,16 +52,26 @@ const steps = {
   foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁側の「△」をタップしましょう。"],
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
-  output: ['[data-tab="output"]', "スコアを見てみよう", "ドリームは1回表にどうやって1点を取ったのでしょうか。「スコア出力」をタップして振り返りましょう。"],
+  nextInning: [".broadcast-board", "2回表に進もう", "このあと相手の2番と3番は続けて三振しました。「次へ」をタップすると、この2人の入力を省略してドリームの攻撃に移ります。"],
+  over: [".over-center", "2回表、4番はセンターオーバー", "4番の打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
+  double: [".runner-button.runner-first", "二塁まで走りました", "バッターは一塁を回って二塁まで走りました。一塁のランナーを二塁ベースまで動かして離しましょう。", "second"],
+  saveDouble: [confirm, "二塁打を記録", "4番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
+  pinch: [".batter-select", "5番に代打を出そう", "ピッチャー交代と同じように、今度はバッターの名前をタップしましょう。"],
+  pickPinch: ['.bench-player-button[data-player="own-11"]', "控えから代打を選ぼう", "背番号11の平木選手をタップ。5番の打順は変わりません。"],
+  left: [".pos-left", "代打の平木選手がレフトフライ", "左に上がった打球をレフトが捕りました。帽子の「7」をタップ。"],
+  flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので「キャッチ」をタップします。これでバッターはアウトです。"],
+  saveFly: [confirm, "レフトフライで1アウト", "代打の平木選手はアウト。ランナーは二塁に残りました。「確定」をタップしましょう。"],
+  output: ['[data-tab="output"]', "スコアを見てみよう", "1回表のダブルプレーを振り返ります。「スコア出力」をタップしましょう。"],
   note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "何が起きたのかよくわからなかったときは、ここに見たままを書き残せます。"],
-  explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップすると、得点までの流れが読めます。「修正」で記録も直せます。今回は解説を読んだら「閉じる」をタップしましょう。"],
+  explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の走塁を振り返ろう", "1番のマスをタップすると、ヒットで出塁してからホームでアウトになるまでの流れが読めます。「修正」で記録も直せます。今回は解説を読んだら「閉じる」をタップしましょう。"],
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。よくわからない事が起きた時はスルーして後で修正、補足できます。"]
 } satisfies Record<string, Instruction>;
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null, outputStep: "note" | "explain" | "finish", tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: number, selection: string | null, outputStep: "note" | "explain" | "finish", tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
   dialog: string | null, selected: number | undefined, confirming: boolean): keyof typeof steps {
-  if (state.scoreLog.length === 5 && tab === "order") {
+  const out = pendingOuts > 0;
+  if (state.scoreLog.length === 3 && tab === "order") {
     if (confirming) return "confirmSub";
     if (state.ownOrder[8].rowId === "own-8") return "resume";
     if (state.ownOrder[6].positionNumber === "7") return selected === 6 ? "selectRight" : "selectLeft";
@@ -94,18 +98,21 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: 
       return selection === "position-3" ? "cover" : "throw";
     case 2:
       if (!pending) return "first";
-      if (out) return runners.third ? "home" : "saveRun";
+      if (pendingOuts === 2) return "saveTag";
+      if (out && selection === "base-home") return "tagHome";
+      if (out) return selection === "base-first" ? "throwHome" : "home";
       return selection === "base-first" ? "firstOut" : "unassisted";
     case 3:
-      if (!pending) return "over";
-      return runners.second ? "saveDouble" : "double";
-    case 4:
-      if (!state.plate.pinchHit) return dialog === "batter" ? "pickPinch" : "pinch";
-      return out ? "saveFly" : pending ? "flyOut" : "left";
-    case 5:
       if (state.game.currentPitcherJerseyNumber !== "5") return dialog === "pitcher" ? "pickPitcher" : "pitcher";
       if (state.ownOrder[8].rowId !== "own-8") return "openLineup";
       return out ? "saveFoulFly" : pending ? "catchFoul" : "foulFly";
+    case 4: return "nextInning";
+    case 6:
+      if (!pending) return "over";
+      return runners.second ? "saveDouble" : "double";
+    case 7:
+      if (!state.plate.pinchHit) return dialog === "batter" ? "pickPinch" : "pinch";
+      return out ? "saveFly" : pending ? "flyOut" : "left";
     default: return "output";
   }
 }
@@ -204,23 +211,21 @@ export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, o
             box.current.setAttribute("data-compact", "");
             h = box.current.offsetHeight;
           }
-          // Keep both the scoreboard and the runner who just scored visible.
-          const board = step === "saveRun" ? document.querySelector(".live-pitches")?.getBoundingClientRect() : null;
           // Leave the updated score visible even on short screens. Prefer
           // moving the coach below the target before shortening the card.
-          if (scoreView && (above || board)) {
+          if (scoreView && above) {
             const cells = scoreView.querySelectorAll(".score-cell, [data-updated] .runner-score-matrix");
             const limit = Math.max(...Array.from(cells, cell => cell.getBoundingClientRect().bottom)) + 8;
-            const room = (board ? board.top - 12 : top - 20) - limit;
+            const room = top - 20 - limit;
             if (room < h) {
-              if (!board && bottom + 20 + h <= visibleBottom - 12) above = false;
+              if (bottom + 20 + h <= visibleBottom - 12) above = false;
               else {
                 box.current.setAttribute("data-compact", "");
                 h = box.current.offsetHeight;
               }
             }
           }
-          let y = board ? board.top-h-12 : above ? top-h-20 : bottom+20;
+          let y = above ? top-h-20 : bottom+20;
           if (decision && !action && y < decision.bottom + 10 && y + h > decision.top - 10) {
             const below = Math.max(bottom, decision.bottom) + 20;
             if (below + h <= visibleBottom - 12) {
@@ -236,7 +241,7 @@ export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, o
             }
           }
           box.current.style.top = (dy + Math.max(visibleTop+8,Math.min(y,visibleBottom-h-12)))+"px";
-          if (board || (decision && y + h < top - 24)) delete box.current.dataset.side;
+          if (decision && y + h < top - 24) delete box.current.dataset.side;
           else box.current.dataset.side = above ? "above" : "below";
           const offset = r.left+r.width/2-box.current.getBoundingClientRect().left;
           box.current.style.setProperty("--tip",Math.max(20,Math.min(offset,box.current.offsetWidth-20))+"px");
@@ -247,7 +252,7 @@ export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, o
     const guard = (e: Event) => {
       const node = e.target as Element;
       if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
-      if (node.closest(".lesson-coach, .play-popup") || (!introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup") || (!introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "nextInning" && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
