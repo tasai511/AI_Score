@@ -563,7 +563,7 @@ export function App() {
 
   useEffect(() => {
     if (!currentGameId || activeTab !== "score" || correctionActive) return;
-    if (practicing && (battingTeamKey !== "opponent" || state.scoreLog.length !== 5)) return;
+    if (practicing && (battingTeamKey !== "opponent" || state.scoreLog.length !== 4)) return;
     if (normalizeNumber(currentBatter?.jerseyNumber)) return;
 
     const key = getCurrentBatterPromptKey(state);
@@ -1237,7 +1237,7 @@ export function App() {
           <PlayerDialog
             state={state}
             mode={dialogMode}
-            practiceJersey={lesson === "registerThird" ? "3" : undefined}
+            practiceJersey={lesson === "registerSecond" ? "7" : undefined}
             forceRegistration={forceRegistration}
             ownBatting={ownBatting}
             closeDialog={closeDialog}
@@ -1250,7 +1250,7 @@ export function App() {
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
       {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryNoCatch={retryNoCatch} onExit={leaveGame}
-        nextReady={lesson !== "opponent" || state.opponentOrder[1].jerseyNumber === "7"}
+        nextReady={lesson !== "opponent" || state.opponentOrder[2].jerseyNumber === "3"}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("swap")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
@@ -1944,7 +1944,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v139</small>
+      <small className="app-version">v140</small>
     </main>
   );
 }
