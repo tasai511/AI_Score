@@ -5,7 +5,7 @@ const confirm = ".plate-confirm-button";
 const retire = '[data-play-key="base-first"] .danger-text';
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination];
 const steps = {
-  roster: [".own-order .order-header", "ドリームの選手は登録済みです", "名前や背番号を入れ直す必要はありません。打順が決まっていなくても、試合を始められます。"],
+  roster: [".own-order .order-header", "ドリームの選手は登録済みです", "名前や背番号を入れ直す必要はありません。そのまま始めても、いつでも打順は変更できます。"],
   swap: [".own-order [data-order-row]:nth-child(3) .order-drag-handle", "2番の選手を1番にしよう", "2番の左にある6つの点を指で押さえたまま、1番の行まで上に動かして離しましょう。"],
   opponent: [".opponent-order .order-jersey", "相手の1番バッターを登録しよう", "背番号は、打席が来たときに入れても大丈夫です。練習では今、背番号の欄に「7」と入れて「次へ」をタップしましょう。"],
   order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は空欄のままで大丈夫です。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
