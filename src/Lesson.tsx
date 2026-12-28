@@ -36,9 +36,9 @@ const steps = {
   first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
   unassisted: [".base-first", "一塁手が自分で踏む", "一塁手はゴロを拾って、そのまま自分で一塁を踏みました。「ノーキャッチ」のまま、白い一塁ベースをタップしましょう。"],
   firstOut: [retire, "バッターはアウト", "一塁の吹き出しで「アウト」をタップ。三塁ランナーはホームに向かっています。"],
-  throwHome: [".pos-catcher", "一塁からホームへ送球", "一塁手がベースを踏んで2アウト。続けてホームへ投げました。送球を受けたキャッチャーの帽子「2」をタップしましょう。"],
-  home: [".runner-button.runner-third", "三塁ランナーがホームへ", "今回はホームでタッグアウトです。三塁の赤いランナーをホームまで動かしましょう。", "home"],
-  tagHome: ['[data-play-key="base-home"] .danger-text', "キャッチャーがタッチ！", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
+  home: [".runner-button.runner-third", "三塁ランナーがスタート", "一塁手がベースを踏んで2アウト。その間に三塁ランナーがホームを狙います。赤いランナーをホームまで動かしましょう。", "home"],
+  throwHome: [".pos-catcher", "一塁からホームへ送球", "まだ確定しません。一塁手がホームへ投げました。ボールを受けたキャッチャーの帽子「2」をタップしましょう。"],
+  tagHome: ['[data-play-key="base-home"] .danger-text', "ホームでタッグアウト", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
   saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
   pitcher: [".pitcher-select", "1回裏、ピッチャー交代", "高市選手から小山選手に交代します。今のピッチャーの名前をタップしましょう。"],
   pickPitcher: ['.bench-player-button[data-player="own-5"]', "小山選手に交代しよう", "背番号5の小山選手をタップ。センターの小山選手が投げ、高市選手がセンターに移ります。"],
@@ -99,8 +99,8 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
     case 2:
       if (!pending) return "first";
       if (pendingOuts === 2) return "saveTag";
-      if (out && selection === "base-home") return "tagHome";
-      if (out) return selection === "base-first" ? "throwHome" : "home";
+      if (out && runners.third) return "home";
+      if (out) return selection === "position-2" ? "tagHome" : "throwHome";
       return selection === "base-first" ? "firstOut" : "unassisted";
     case 3:
       if (state.game.currentPitcherJerseyNumber !== "5") return dialog === "pitcher" ? "pickPitcher" : "pitcher";

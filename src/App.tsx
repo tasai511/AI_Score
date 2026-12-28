@@ -1128,6 +1128,7 @@ export function App() {
             <FieldStage
               practiceDestination={lesson && lessonDestination(lesson)}
               previewRunnerChoices={lesson === "advanceTip"}
+              practiceHomeThrow={lesson === "throwHome"}
               state={state}
               pitchCount={pitchCount}
               displayOwnScore={scoreBoardState.game.ownScore}
@@ -2540,6 +2541,7 @@ function RunnerScoreStrip({
 
 function FieldStage({
   previewRunnerChoices,
+  practiceHomeThrow,
   practiceDestination,
   state,
   pitchCount,
@@ -2569,6 +2571,7 @@ function FieldStage({
   state: AppState;
   practiceDestination?: RunnerDestination | null;
   previewRunnerChoices: boolean;
+  practiceHomeThrow: boolean;
   pitchCount: number;
   displayOwnScore: number;
   displayOpponentScore: number;
@@ -5182,6 +5185,8 @@ function FieldStage({
       if (homeDecisionSource) {
         const homeNodeId = ensureManualAdvanceBaseNode(homeDecisionSource, "home", true, true, "hit");
         if (homeNodeId) {
+          // The runner already selected home. Advance the guide only after the catcher receives the throw.
+          if (practiceHomeThrow) setFieldSelection(target.key);
           window.requestAnimationFrame(() => activateFieldDecisionNode(homeNodeId));
         }
       }
