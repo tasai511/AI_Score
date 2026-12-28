@@ -64,7 +64,7 @@ const steps = {
   output: ['[data-tab="output"]', "スコアを見てみよう", "ここまでのスコアを確認しましょう。「スコア出力」をタップしましょう。"],
   note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "何が起きたのかよくわからなかったときは、ここに見たままを書き残せます。"],
   explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の走塁を振り返ろう", "1番のマスをタップすると、ヒットで出塁してからホームでアウトになるまでの流れが読めます。「修正」で記録も直せます。今回は解説を読んだら「閉じる」をタップしましょう。"],
-  finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。よくわからない事が起きた時はスルーして後で修正、補足できます。"]
+  finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。"]
 } satisfies Record<string, Instruction>;
 
 // Advance only after the real play state changes, not on an attempted tap.
@@ -387,7 +387,8 @@ export function LessonFinish({ onExit }: { onExit: () => void }) {
   return <dialog ref={ref} className="lesson-coach lesson-finish" aria-labelledby="lesson-complete" onCancel={onExit}>
     <header><span>練習　{total} / {total}</span></header>
     <strong id="lesson-complete">{steps.finish[1]}</strong>
-    <p>{steps.finish[2]}</p>
+    <p className="lesson-takeaway">{steps.finish[2]}</p>
+    <p>よくわからない事が起きた時はスルーして後で修正、補足できます。</p>
     <button type="button" className="lesson-next" onClick={onExit}>試合一覧へ</button>
   </dialog>;
 }

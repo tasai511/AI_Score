@@ -3661,6 +3661,7 @@ body:has(.play-popup[open]) :is(.lesson-coach, .lesson-ring) { visibility: hidde
 .lesson-finish::backdrop { background: #062621a6; }
 .lesson-finish header { margin-bottom: 10px; }
 .lesson-finish p { margin: 8px 0 14px; }
+.lesson-finish .lesson-takeaway { color: #bf3028; font-weight: 700; }
 .lesson-finish .lesson-next { width: 100%; min-height: 44px; }
 .save-warning { top: var(--app-top-offset); color:white; background:#a32520; }
 .lesson-path {
