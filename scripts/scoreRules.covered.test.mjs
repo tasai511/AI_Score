@@ -1494,6 +1494,16 @@ function countPathCommand(path, command) {
     const game = storage.loadGame(sample.sampleId);
     const {state,preAtBatSnapshots} = game;
     const log = state.scoreLog;
+    assert.equal(storage.loadGameIndex()[0].opponentTeamName, "西武ライオンズ");
+    const nine = state.opponentOrder.slice(0,9);
+    assert.equal(nine.map(p=>p.positionNumber).join(""), "947325861");
+    assert.deepEqual(nine.map(p=>p.jerseyNumber), ["25","62","7","26","10","8","51","6","61"]);
+    for (const e of log.filter(e=>e.teamKey==="opponent")) {
+      const p = nine[e.battingOrder-1];
+      assert.deepEqual([e.playerName,e.positionNumber,e.jerseyNumber,e.batterBox], [p.name,p.positionNumber,p.jerseyNumber,p.batterBox]);
+    }
+    assert.deepEqual([...new Set(log.filter(e=>e.teamKey==="own").flatMap(e=>e.pitchOwners))], ["61"]);
+    assert.ok(preAtBatSnapshots.every(s=>s.game.currentOpponentPitcherJerseyNumber==="61"));
     assert.equal(preAtBatSnapshots.length,log.length);
     assert.equal(new Set(log.map(rules.getScoreLogKey)).size,77);
     for (const [i,entry] of log.entries()) {

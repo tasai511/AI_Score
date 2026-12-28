@@ -9,7 +9,20 @@ import {
 } from "./scoreRules";
 
 export const sampleId = "sample";
-export const sampleOpponent = "東村山3RISE";
+// Starting nine, 2026-06-04 (no DH). Plays below are fictional.
+// https://npb.jp/scores/2026/0604/t-l-02/box.html
+// https://npb.jp/bis/teams/rst_l.html
+const lions = [
+  ["カナリオ", "25", "9", "right"],
+  ["滝澤 夏央", "62", "4", "left"],
+  ["桑原 将志", "7", "7", "right"],
+  ["ネビン", "26", "3", "right"],
+  ["小島 大河", "10", "2", "left"],
+  ["渡部 聖弥", "8", "5", "right"],
+  ["西川 愛也", "51", "8", "left"],
+  ["源田 壮亮", "6", "6", "left"],
+  ["平良 海馬", "61", "1", "left"]
+] as const;
 export const practiceId = "practice";
 
 export function practiceState() {
@@ -29,8 +42,14 @@ export function practiceState() {
 
 // Reuse live scoring and save the real pre-at-bat situations for corrections.
 export function createSample(): GameRecord {
-  let s = practiceState();
-  s.opponentTeam.name = sampleOpponent;
+  let s = structuredClone(initialState);
+  s.game.inningPlateIndex = 0;
+  s.opponentTeam.name = "西武ライオンズ";
+  lions.forEach(([name, jerseyNumber, positionNumber, batterBox], i) => {
+    s.opponentOrder[i] = { ...s.opponentOrder[i], name, jerseyNumber, positionNumber, batterBox, battingOrder: String(i + 1) };
+  });
+  s.game.currentOpponentBatterJerseyNumber = s.opponentOrder[0].jerseyNumber;
+  s.game.currentOpponentPitcherJerseyNumber = s.opponentOrder[8].jerseyNumber;
   const snapshots: StateSnapshot[] = [];
   function snapshot() {
     const { scoreLog, ...rest } = s;
@@ -107,13 +126,10 @@ export function createSample(): GameRecord {
   ];
   for (const [i,pair] of halves.entries()) {
     s.game.currentPitcherJerseyNumber = i === 2 || i === 3 ? "5" : "10";
-    s.game.currentOpponentPitcherJerseyNumber = i < 4 ? "3" : "7";
     // Exchange field positions when the starter moves out and returns.
     const relief = i === 2 || i === 3;
     s.ownOrder[1].positionNumber = relief ? "1" : "8";
     s.ownOrder[2].positionNumber = relief ? "8" : "1";
-    s.opponentOrder[2].positionNumber = i < 4 ? "1" : "7";
-    s.opponentOrder[6].positionNumber = i < 4 ? "7" : "1";
     for (const half of pair) {
       for (const atBat of half.split(" ")) {
         if (atBat.startsWith("*")) {
@@ -130,9 +146,9 @@ export function createSample(): GameRecord {
   return {
     state:s, preAtBatSnapshots:snapshots, currentAtBatStartSnapshot:snapshot(),
     notes:{
-      date:"2026-04-12", event:"サンプル試合　春の交流戦", place:"青空グラウンド",
+      date:"2026-06-04", event:"サンプル試合　交流戦", place:"青空グラウンド",
       "own-1":"1回、センターが日差しで打球を見失い、三塁打に。", "own-runs":"6回表に打者一巡。",
-      memo:"マスをタップすると打席の解説が読めます。\n1回裏は併殺、4回裏はダブルスチールと打者一巡。6回表は代打が登場し、打者一巡します。"
+      memo:"西武の先発メンバーは6月4日の阪神戦と同じです。試合内容は架空です。\nマスをタップすると打席の解説が読めます。\n1回裏は併殺、4回裏はダブルスチールと打者一巡。6回表は代打が登場し、打者一巡します。"
     }
   };
 }
