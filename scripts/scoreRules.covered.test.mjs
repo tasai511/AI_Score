@@ -1393,18 +1393,20 @@ function countPathCommand(path, command) {
   const stolen = rules.confirmPlateAppearance(advanceRunner(single, "first", "steal"));
   const scored = rules.moveRunnerToDestination(stolen, "second", "home", "hit");
   const description = explainAtBat(scored.scoreLog[0]);
-  assert.equal(description.play, "センターへの単打");
-  assert.deepEqual(description.moves, ["盗塁で二塁へ進塁", "2番の打席で生還"]);
+  assert.equal(description.play, "センターにヒットを打ちました。");
+  assert.deepEqual(description.moves, ["盗塁で二塁に進みました。", "2番の打席でホームに帰りました。"]);
   const picked = explainAtBat(applyFieldOut(single, "first", "1-3 T.O", "first").scoreLog[0]);
-  assert.equal(picked.play, "センターへの単打");
+  assert.equal(picked.play, "センターにヒットを打ちました。");
   assert.match(picked.moves[0], /一塁でタッチアウト/);
   const walk = makeWalkGame(1).state;
-  assert.equal(explainAtBat(walk.scoreLog[0]).play, "四球で出塁");
-  assert.match(explainAtBat(applyFieldOut(walk, "first", "CS 2-4", "second").scoreLog[0]).moves[0], /盗塁失敗/);
+  assert.equal(explainAtBat(walk.scoreLog[0]).play, "四球で一塁に出ました。");
+  assert.match(explainAtBat(applyFieldOut(walk, "first", "CS 2-4", "second").scoreLog[0]).moves[0], /盗塁を試みましたが、キャッチャーがセカンドに送球し、二塁でアウト/);
   const homer = rules.buildScoreLogEntry(rules.applyHomeRun(walk, "7"));
-  assert.equal(explainAtBat(homer,2).play, "レフトオーバーのホームラン（2打点）");
+  assert.equal(explainAtBat(homer,2).play, "レフトの頭上を越えるホームランを打ちました。この打席で2打点を挙げました。");
   const strikeout = rules.buildScoreLogEntry(applyPitches(clone(data.initialState), ["strike","foul","strike"]));
-  assert.equal(explainAtBat(strikeout).play, "三振");
-  assert.match(explainAtBat(strikeout).pitchText, /ストライク → ファウル → ストライク/);
+  assert.equal(explainAtBat(strikeout).play, "三振しました。");
+  assert.doesNotMatch(JSON.stringify(explainAtBat(strikeout)), /ストライク|ファウル|→/);
+  const ground = rules.buildScoreLogEntry(applyFieldOut(clone(data.initialState),"batter","6-3","first"));
+  assert.equal(explainAtBat(ground).play, "ショートがファーストに送球し、バッターは一塁でアウトになりました。");
 }
 console.log("scoreRules covered tests passed");

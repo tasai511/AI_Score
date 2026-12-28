@@ -1973,7 +1973,7 @@ function PlayPopup({ anchor, entry, half, rbi, onClose, onEdit }: {
   onClose: () => void; onEdit?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { pitchText, play, moves, finish } = explainAtBat(entry, rbi);
+  const { play, moves, finish } = explainAtBat(entry, rbi);
   useLayoutEffect(() => {
     const dialog = ref.current!;
     const place = () => {
@@ -1999,11 +1999,11 @@ function PlayPopup({ anchor, entry, half, rbi, onClose, onEdit }: {
     onCancel={onClose} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="play-content">
       <header>{entry.inning}回{half}　{entry.battingOrder}番　{entry.pinchHitFor && "代打 "}
-        {entry.playerName || (entry.jerseyNumber ? "#" + entry.jerseyNumber : "")}</header>
+        {entry.playerName || (entry.jerseyNumber ? "#" + entry.jerseyNumber : "")}
+        {!!entry.pitchOwners?.length && <span>　{entry.pitchOwners.length}球</span>}</header>
       <div className="play-body">
         {play && <strong>{play}</strong>}
-        {pitchText && <p className="play-pitches">投球　{pitchText}</p>}
-        {moves.map((move, i) => <p key={i}>{move}</p>)}
+        {moves.length > 0 && <p>{moves.join("")}</p>}
         {finish && <p className="play-finish">{finish}</p>}
         {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
         {!onEdit && <p>打席開始時の記録がないため修正できません。</p>}

@@ -2032,46 +2032,48 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0) {
     S: "盗塁", DS: "重盗", TS: "三重盗", P: "捕逸", BK: "ボーク", OB: "走塁妨害",
     IF: "捕手の打撃妨害", B: "四球", HP: "死球"
   };
-  const pitchNames: Record<string,string> = { "✕": "ストライク", "×": "ストライク", "●": "ボール", "○": "ボール", "△": "ファウル" };
-  const pitches = marks.filter(m => m.kind === "pitch").map(m => pitchNames[m.text] || m.text);
-  const count = entry.pitchOwners?.length;
   const out = marks.find(m => m.kind === "out");
   const score = marks.find(m => m.kind === "score");
   const hit = getScoreHitType(marks, entry.hitType);
   const location = marks.find(m => m.kind === "hitLocation");
-  const fielders = (s: string) => (s.match(/[1-9]/g) ?? []).map(n => positions[Number(n)]).join(" → ");
-  const error = (s: string) => s === "E" ? "エラー" : "エラー（" + s + "）";
+  const fielders = (s: string) => (s.match(/[1-9]/g) ?? []).map(n => positions[Number(n)]);
+  function fielding(s: string) {
+    const players = fielders(s);
+    if (!players.length) return "";
+    if (players.length === 1) return players[0] + "が";
+    const relay = players.length > 2 ? players.slice(1, -1).join("、") + "を経由して" : "";
+    return players[0] + "が" + relay + players[players.length - 1] + "に送球し、";
+  }
+  function error(s: string) {
+    const players = fielders(s);
+    if (players.length === 1) return players[0] + "のエラー";
+    if (players.length === 2) return players[0] + "から" + players[1] + "への送球の際のエラー";
+    return "相手のエラー";
+  }
   const first = marks.some(m => m.kind === "advance" && m.area === "first");
   const result = marks.find(m => m.kind === "result" || (m.kind === "fielderOut" && m.area === "first" && !first));
   const code = result?.text ?? "";
-  // Contact and a hit-by-pitch consume a delivery without adding a pitch symbol.
-  if (count === pitches.length + 1) {
-    if (code === "HP") pitches.push("死球");
-    else if (hit || location || isErrorResult(code) || isFielderChoiceResult(code) ||
-        (result?.kind === "fielderOut" && !code.startsWith("K"))) pitches.push("打球");
-  }
-  const sequence = pitches.join(" → ");
-  const pitchText = count && count !== pitches.length
-    ? count + "球" + (sequence ? "（記号分のみ　" + sequence + "）" : "")
-    : [count ? count + "球" : "", sequence].filter(Boolean).join("　");
   let play = "";
-  if (code === "K 2-3") play = "振り逃げを試み、捕手から一塁への送球でアウト";
-  else if (code === "K") play = first ? "振り逃げで出塁" : "三振";
-  else if (reasons[code]) play = reasons[code] + "で出塁";
-  else if (isErrorResult(code)) play = error(code) + "で出塁";
-  else if (isFielderChoiceResult(code)) play = "野手選択で出塁";
+  if (code === "K 2-3") play = "振り逃げを試みましたが、キャッチャーが一塁に送球し、アウトになりました。";
+  else if (code === "K") play = first ? "振り逃げで一塁に出ました。" : "三振しました。";
+  else if (reasons[code]) play = reasons[code] + "で一塁に出ました。";
+  else if (isErrorResult(code)) play = error(code) + "で一塁に出ました。";
+  else if (isFielderChoiceResult(code)) play = "守備側がほかのランナーをアウトにしようとしたため、バッターは一塁に出ました。";
   else if (result?.flyOut || (result?.flyOut === undefined && isBatterCaughtOutResult(code))) {
-    play = fielders(code) + (code.startsWith("F") ? "へのファウルフライ" : "フライ");
+    const who = fielders(code)[0];
+    play = (who ? who + "が" : "守備側が") + (code.startsWith("F") ? "ファウルフライ" : "フライ") + "を捕り、バッターはアウトになりました。";
   } else if (result?.kind === "fielderOut" && !isCaughtStealingResult(code)) {
-    play = [fielders(code), "一塁でアウト"].filter(Boolean).join("、");
+    const players = fielders(code);
+    if (players.length === 1 && code.endsWith("A")) play = players[0] + "が一塁を踏み、バッターはアウトになりました。";
+    else play = (players.length > 1 ? fielding(code) : "") + "バッターは一塁でアウトになりました。";
   } else if (hit || location) {
-    const direction = location && fielders(location.text);
-    const label = { "": "ヒット", single: "単打", "two-base": "二塁打", "three-base": "三塁打", "home-run": "ホームラン" }[hit];
-    play = (direction ? direction + (location?.over ? "オーバーの" : "への") : "") + label;
-  } else if (first) play = "一塁に出塁";
-  else if (code) play = code;
-  else if (!out && entry.showInningEndSlash) play = "打席の途中でイニング終了";
-  if (rbi) play += "（" + rbi + "打点）";
+    const direction = location && fielders(location.text)[0];
+    const label = { "": "ヒット", single: "ヒット", "two-base": "二塁打", "three-base": "三塁打", "home-run": "ホームラン" }[hit];
+    play = (direction ? direction + (location?.over ? "の頭上を越える" : "に") : "") + label + "を打ちました。";
+  } else if (first) play = "一塁に出ました。";
+  else if (code) play = "打席には「" + code + "」と記録されています。";
+  else if (!out && entry.showInningEndSlash) play = "打席の途中でチェンジになりました。";
+  if (rbi) play += "この打席で" + rbi + "打点を挙げました。";
 
   const moves: string[] = [];
   const paths = marks.filter(m => m.kind === "advance" && m.area !== "pitch");
@@ -2085,24 +2087,30 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0) {
     const samePlay = path?.playGroup !== undefined && paths.some(m => m.area && m.area in bases &&
       m.playGroup === path.playGroup && runnerProgressRank[m.area as RunnerDestination] > runnerProgressRank[area]);
     if (area === "home" && score && hit !== "home-run") {
-      moves.push((why ? why + "で" : order ? order + "番の打席で" : "") + "生還");
+      moves.push((why ? why + "で" : order ? order + "番の打席で" : "") + "ホームに帰りました。");
     } else if (area !== "first" && area !== "home" && !samePlay && (path?.arrow || why || order)) {
-      moves.push((why ? why + "で" : order ? order + "番の打席で" : "") + bases[area] + "へ進塁");
+      moves.push((why ? why + "で" : order ? order + "番の打席で" : "") + bases[area] + "に進みました。");
     }
     const retired = marks.find(m => m.kind === "fielderOut" && m.area === area && (m !== result || isCaughtStealingResult(m.text)));
     if (retired && out) {
       const chain = fielders(retired.text);
-      const action = isCaughtStealingResult(retired.text) ? "盗塁失敗" : retired.text.includes("T.O") ? "タッチアウト" : "アウト";
-      moves.push(bases[area] + "で" + action + (chain ? "（" + chain + "）" : ""));
+      const relay = chain.length > 1 ? fielding(retired.text) : "";
+      const action = retired.text.includes("T.O") ? "タッチアウト" : "アウト";
+      const attempt = isCaughtStealingResult(retired.text) ? "盗塁を試みましたが、" : "";
+      moves.push(attempt + relay + bases[area] + "で" + action + "になりました。");
     }
   }
   const finish: string[] = [];
   if (out) {
     const n = outSymbols.indexOf(out.text);
-    finish.push(n > 0 ? n + "アウト目" : "アウト");
-    if (String(out.playGroup).startsWith("dp:")) finish.push("併殺");
+    if (String(out.playGroup).startsWith("dp:")) finish.push("ダブルプレーで2人がアウトになりました。");
+    if (n === 3) finish.push("これで3アウト、チェンジです。");
+    else if (n > 0) finish.push("これがこの回の" + n + "つ目のアウトです。");
+    else if (!play && !moves.length) finish.push("アウトになりました。");
   }
-  if (marks.some(m => m.kind === "note" && m.text === "l")) finish.push("残塁");
-  if (entry.showInningEndSlash && !play.includes("イニング終了")) finish.push("イニング終了");
-  return { pitchText, play, moves, finish: finish.join("・") };
+  if (marks.some(m => m.kind === "note" && m.text === "l")) finish.push("塁に残ったままチェンジになりました。");
+  if (entry.showInningEndSlash && !play.includes("チェンジ") && !finish.some(s => s.includes("チェンジ"))) {
+    finish.push("ここでチェンジになりました。");
+  }
+  return { play, moves, finish: finish.join("") };
 }
