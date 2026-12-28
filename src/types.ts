@@ -120,7 +120,17 @@ export interface GameState {
 
 export type BatterRecord = Pick<ScoreLogEntry, "jerseyNumber" | "playerName" | "positionNumber" | "batterBox">;
 
+/** One confirmed play before the plate result. A pickoff may add no pitch.
+ * Store just the changes, not a copy of the lineup and score sheet per pitch. */
+export interface PlateStep {
+  pitch: number;
+  moves?: { key: string; path: Pick<RunnerState["scoreAdvances"][number],
+    "destination" | "reason" | "stealLabel" | "errorLabel">[] }[];
+  outs?: string[];
+}
+
 export interface PlateAppearance {
+  steps?: PlateStep[];
   /** Defensive jersey per delivery. Empty strings mark unidentified pitchers. */
   pitchOwners?: string[];
   pinchHit?: { original: Player; incomingId: string };
@@ -140,6 +150,7 @@ export interface PlateAppearance {
 }
 
 export interface ScoreLogEntry {
+  steps?: PlateStep[];
   /** Defensive jersey per delivery. Empty strings mark unidentified pitchers. */
   pitchOwners?: string[];
   /** Explicit bench selection only. Older games have no substitution metadata. */

@@ -1,6 +1,6 @@
 ﻿import type { HitType, AdvanceReason, AppState, BaseKey, PitchType, RunnerDestination, RunnerSource, RunnerState, TeamKey } from "./types";
 
-import type { BatterRecord, EarnedRunState, Player, ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
+import type { BatterRecord, EarnedRunState, PlateStep, Player, ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
 
 export const hitMarkAssets = {
   single: "assets/single.svg",
@@ -681,6 +681,7 @@ export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendin
     inningPlateIndex: state.game.inningPlateIndex ?? 0,
     marks,
     pitchOwners: state.plate.pitchOwners,
+    ...(state.plate.steps && { steps: state.plate.steps }),
     hitType: getScoreHitType(marks, state.game.hitType),
     showInningEndSlash: endsInning,
     ...batterRecord(batter),
@@ -1822,6 +1823,24 @@ export function getDoublePlayParts(scoreLog: ScoreLogEntry[]) {
   return parts;
 }
 
+function recordPlateStep(state: AppState) {
+  const { plate, game } = state;
+  // Do not attach a partial history to an in-progress plate from an older save.
+  if ((plate.steps?.length ?? 0) !== (plate.confirmedPlayCount ?? 0)) return;
+  const step: PlateStep = { pitch: plate.pitches.length };
+  const group = getCurrentAdvancePlayGroup(state);
+  if (plate.runnerOutKeys?.length) step.outs = [...plate.runnerOutKeys];
+  for (const runner of [...Object.values(game.runners), ...(plate.scoringRunners ?? [])]) {
+    if (!runner) continue;
+    const path = runner.scoreAdvances.filter(a => a.playGroup === group)
+      .map(({ destination, reason, stealLabel, errorLabel }) => ({
+        destination, reason, ...(stealLabel && { stealLabel }), ...(errorLabel && { errorLabel })
+      }));
+    if (path.length) (step.moves ??= []).push({ key: runnerCellKey(state, runner), path });
+  }
+  (plate.steps ??= []).push(step);
+}
+
 export function confirmPlateAppearance(state: AppState, hasFieldError = false): AppState {
   const next: AppState = structuredClone(state);
   const battingTeamKey = getBattingTeamKey(next);
@@ -1839,6 +1858,7 @@ export function confirmPlateAppearance(state: AppState, hasFieldError = false): 
     }
   }
   recordDoublePlay(next, hasFieldError);
+  if (!plateCompleted && !inningEnded) recordPlateStep(next);
   delete next.plate.runnerOutKeys;
   settleEarnedRuns(next);
   delete next.plate.scoringRunners;

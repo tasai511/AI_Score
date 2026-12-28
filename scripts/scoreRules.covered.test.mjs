@@ -1759,7 +1759,9 @@ for (const slot of [0, 2]) {
   const paths = fixed.state.scoreLog[0].marks.filter(m => m.kind === "advance");
   assert.deepEqual(paths.map(m=>m.area),["first","second","third","home"]);
   assert.notEqual(paths[2].playGroup,paths[3].playGroup);
-  assert.deepEqual(fixed.state.scoreLog.slice(1),original.state.scoreLog.slice(1));
+  const amended = clone(original.state.scoreLog.slice(1));
+  amended[0].steps[0].moves = [{key:"own-1-0-1",path:[{destination:"third",reason:"steal"}]}];
+  assert.deepEqual(fixed.state.scoreLog.slice(1),amended);
   assert.deepEqual(rules.pitchingTotals(fixed.state,"own"),rules.pitchingTotals(original.state,"own"));
   const stats = rules.battingTotals(original.state.scoreLog);
   assert.deepEqual(rules.battingTotals(fixed.state.scoreLog),{...stats,steals:stats.steals+1});
@@ -1769,6 +1771,109 @@ for (const slot of [0, 2]) {
   assert.deepEqual(reopened.plate.pitches,[]);
   assert.equal(reopened.scoreLog[0].marks.some(m=>m.text==="S"),false);
   assert.deepEqual(original,saved);
+  // Correct a prefix ending on any pitch. Compare the preserved remainder
+  // with entering the entire game from scratch, then edit the same cell again.
+  const checkpoint = (s, type, move = x => x) => rules.confirmPlateAppearance(
+    rules.refreshScoreLogWithRunners(rules.classifyCurrentPlay(move(type ? rules.applyPitch(s,type) : s))));
+  const adjust = (game, i, fn) => {
+    const open = startCorrection(game, i);
+    return mergeCorrection(game, fn(open.state), open.starts, snapshotState(open.state), i);
+  };
+  const asDouble = s => rules.moveRunnerToDestination(hit(s,"7"),"batter","second","hit");
+  const toThird = reason => s => rules.advanceRunner(s,"second",reason);
+  const steal3 = s => checkpoint(s,"strike",toThird("steal"));
+  const passed3 = s => checkpoint(s,"strike",toThird("passed-ball"));
+  const beforeSingle = s => hit(rules.advanceRunner(s,"third","hit"),"8");
+  for (const oldSave of [false,true]) {
+    for (const at of [1,2,3,4,5]) {
+      const input = (s, action, n = 5) => {
+        for (let j = 1; j <= n; ++j) {
+          s = checkpoint(s, ["ball","strike","ball","strike","foul"][j-1], j === at ? toThird(action) : undefined);
+        }
+        return s;
+      };
+      const record = reason => sequence(asDouble,s => beforeSingle(input(s,reason)),plays.strikeout);
+      const game = record("steal");
+      if (oldSave) game.state.scoreLog.forEach(e => delete e.steps);
+      const source = clone(game);
+      if (at>1) assert.equal(adjust(game,1,s=>input(s,"steal",at-1)).conflict,undefined);
+      const changed = adjust(game,1,s=>input(s,"passed-ball",at));
+      assert.equal(changed.conflict,undefined);
+      assert.deepEqual(summary(changed.record),summary(record("passed-ball")));
+      assert.equal(rules.pitchingTotals(changed.record.state,"own").sum.earned,0);
+      assert.equal(rules.battingTotals(changed.record.state.scoreLog).rbi,1);
+      const reopen = adjust(JSON.parse(JSON.stringify(changed.record)),1,s=>input(s,"steal",at));
+      assert.deepEqual(summary(reopen.record),summary(game));
+      assert.deepEqual(game,source);
+    }
+  }
+  const stolen = sequence(asDouble,s=>beforeSingle(steal3(s)));
+  assert.match(adjust(stolen,1,s=>checkpoint(s,"strike")).conflict,/走者/);
+  assert.match(adjust(stolen,1,s=>checkpoint(s,"ball",toThird("steal"))).conflict,/カウント/);
+  // Correcting a previous triple to double + steal is itself re-editable.
+  const reviseThird = adjust(fixed,1,passed3);
+  assert.equal(reviseThird.conflict,undefined);
+  assert.deepEqual(summary(adjust(reviseThird.record,1,steal3).record),summary(fixed));
+  // Swapping two pitches can match at the second, but never at the first.
+  const bs = s => checkpoint(checkpoint(s,"ball"),"strike");
+  const sb = s => checkpoint(checkpoint(s,"strike"),"ball");
+  const batting = sequence(s=>hit(bs(s),"8"),plays.strikeout);
+  assert.match(adjust(batting,0,s=>checkpoint(s,"strike")).conflict,/投球/);
+  const swapped = adjust(batting,0,sb).record;
+  assert.deepEqual(summary(swapped),summary(sequence(s=>hit(sb(s),"8"),plays.strikeout)));
+  for (const snap of [swapped.state,swapped.preAtBatSnapshots[1],swapped.currentAtBatStartSnapshot]) {
+    assert.deepEqual(snap.game.runners.first.scoreCard.pitches,["✕","●"]);
+  }
+  const running = rules.advanceRunner(swapped.state,"first","steal");
+  assert.deepEqual(running.scoreLog[0].marks.filter(m=>m.kind==="pitch").map(m=>m.text),["✕","●"]);
+  const sameCount = adjust(batting,0,s=>checkpoint(checkpoint(s,"ball"),"foul"));
+  assert.deepEqual(sameCount.record.state.game.runners.first.scoreCard.pitches,["●","△"]);
+  const foulGame = sequence(s=>hit(checkpoint(checkpoint(checkpoint(s,"strike"),"strike"),"foul"),"9"));
+  assert.match(adjust(foulGame,0,s=>checkpoint(checkpoint(checkpoint(s,"strike"),"foul"),"ball")).conflict,/カウント/);
+  assert.equal(adjust(foulGame,0,s=>checkpoint(checkpoint(checkpoint(s,"foul"),"strike"),"foul")).conflict,undefined);
+  // A run, pickoff or double steal may happen before this batter finishes.
+  const scoreEarly = reason => s => checkpoint(s,"ball",x=>rules.advanceRunner(x,"third",reason));
+  const asTriple = s=>rules.advanceRunner(asDouble(s),"second","hit");
+  const home = sequence(asTriple,s=>hit(scoreEarly("steal")(s),"8"));
+  assert.match(adjust(home,1,s=>checkpoint(s,"ball")).conflict,/得点/);
+  assert.deepEqual(summary(adjust(home,1,scoreEarly("passed-ball")).record),
+    summary(sequence(asTriple,s=>hit(scoreEarly("passed-ball")(s),"8"))));
+  const pick = label => s => checkpoint(s,null,x=>rules.applyFieldOut(x,"first",label,"first"));
+  const picked = sequence(plays.single,s=>hit(checkpoint(pick("1-3 T.O")(s),"ball"),"8"));
+  assert.match(adjust(picked,1,s=>checkpoint(s,"ball")).conflict,/アウト/);
+  assert.deepEqual(summary(adjust(picked,1,pick("2-3 T.O")).record),
+    summary(sequence(plays.single,s=>hit(checkpoint(pick("2-3 T.O")(s),"ball"),"8"))));
+  const advanceBoth = reason => s => checkpoint(s,"ball",x=>rules.advanceRunner(toThird(reason)(x),"first",reason));
+  const ds = sequence(plays.single,plays.single,s=>hit(advanceBoth("steal")(s),"9"));
+  assert.deepEqual(summary(adjust(ds,2,advanceBoth("passed-ball")).record),
+    summary(sequence(plays.single,plays.single,s=>hit(advanceBoth("passed-ball")(s),"9"))));
+  // Two confirms (pitch, then a runner-only play) can replace one, and vice versa.
+  const split = s => checkpoint(checkpoint(s,"strike"),null,toThird("passed-ball"));
+  const splitGame = adjust(stolen,1,split).record;
+  assert.deepEqual(summary(splitGame),summary(sequence(asDouble,s=>beforeSingle(split(s)))));
+  assert.deepEqual(summary(adjust(splitGame,1,steal3).record),summary(stolen));
+  const twoMoves = (first,second) => s=>checkpoint(checkpoint(s,"ball",x=>rules.advanceRunner(x,"first",first)),"strike",toThird(second));
+  const consecutive = (a,b) => sequence(plays.single,s=>beforeSingle(twoMoves(a,b)(s)));
+  const keepNext = adjust(consecutive("steal","steal"),1,s=>checkpoint(s,"ball",x=>rules.advanceRunner(x,"first","passed-ball"))).record;
+  assert.deepEqual(summary(keepNext),summary(consecutive("passed-ball","steal")));
+  assert.deepEqual(summary(adjust(keepNext,1,twoMoves("passed-ball","passed-ball")).record),
+    summary(consecutive("passed-ball","passed-ball")));
+  // Continuous editing can reach an unfinished plate. Keep its remaining
+  // pitch without logging an extra batter, then complete that plate normally.
+  const activeGame = sequence(asDouble);
+  activeGame.state = checkpoint(steal3(activeGame.state),"ball");
+  const activeEdit = startCorrection(activeGame,0);
+  const newDouble = confirmLoggedPlate(asDouble(activeEdit.state));
+  const activeFix = mergeCorrection(activeGame, passed3(newDouble), [snapshotState(activeEdit.state)],
+    snapshotState(newDouble),0).record;
+  assert.deepEqual(activeFix.state.plate.pitches,["✕","●"]);
+  assert.equal(activeFix.state.scoreLog.length,1);
+  assert.equal(activeFix.state.game.runners.third.scoreAdvances.at(-1).reason,"passed-ball");
+  assert.equal(activeFix.state.plate.steps[0].moves[0].path[0].reason,"passed-ball");
+  assert.ok(activeFix.currentAtBatStartSnapshot.game.runners.second);
+  const completed = confirmLoggedPlate(beforeSingle(activeFix.state));
+  assert.deepEqual(summary({state:completed}),summary(sequence(asDouble,s=>beforeSingle(checkpoint(passed3(s),"ball")))));
+  console.log("Pitch-by-pitch corrections passed");
   const changed = revise(original, 1, s => hit(s,"9")).record;
   const marks = (game,i) => game.state.scoreLog[i].marks.map(m => m.text);
   assert.deepEqual(marks(changed,1), ["","9","","S","","(3)","(4)","l"]);

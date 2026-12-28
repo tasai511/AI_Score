@@ -1,7 +1,7 @@
-import type { AppState, BaseKey, RunnerState, ScoreCellMark, ScoreLogEntry, TeamKey } from "./types";
+import type { AppState, BaseKey, PlateStep, RunnerState, ScoreCellMark, ScoreLogEntry, TeamKey } from "./types";
 import type { GameRecord, StateSnapshot } from "./persistence";
 import {
-  buildRunnerScoreCellMarks, getBattingTeamKey, getCurrentBatterRunner, settleEarnedRuns,
+  advanceReasonLabels, buildRunnerScoreCellMarks, buildScoreLogEntry, getBattingTeamKey, getCurrentBatterRunner, settleEarnedRuns,
   getCurrentScoreLogKey, getLatestScoreLogEntries,
   getScoreLogKey, outSymbols, recountScoresFromLog, refreshScoreLogWithRunners
 } from "./scoreRules";
@@ -99,7 +99,8 @@ function correctionLineup(
   // before saving, its pre-pitch substitution may already have been restored.
   const count = edited.scoreLog.length;
   const index = edited.plate.confirmedPlayCount ? count : count - 1;
-  const last = original.preAtBatSnapshots[cells[index]?.index] ?? first;
+  const last = original.preAtBatSnapshots[cells[index]?.index] ??
+    (edited.plate.confirmedPlayCount && inProgress ? original.currentAtBatStartSnapshot : first);
   const next = original.preAtBatSnapshots[cells[count]?.index];
   const touched = (["own", "opponent"] as const).filter(team => {
     const value = roster(edited, team);
@@ -132,6 +133,113 @@ function correctionLineup(
   } };
 }
 
+// Older saves have pitch marks and numbered runner advances, but no explicit
+// mapping from non-pitch plays to deliveries. Only reconstruct identifiable
+// runner actions. Never treat a runner's advance on the final hit as a steal.
+function legacySteps(saved: ScoreLogEntry, start: StateSnapshot, entries: Map<string, ScoreLogEntry>) {
+  const pitches = saved.marks.filter(m => m.kind === "pitch");
+  const endOnPitch = saved.marks.some(m => m.kind !== "pitch" &&
+    (m.text === "K" || m.text === "K 2-3" || m.text === "振逃" ||
+     (m.kind === "result" && m.text === "B") || (m.flyOut && m.text.startsWith("F"))));
+  const count = Math.max(0, pitches.length - Number(endOnPitch));
+  const steps: PlateStep[] = Array.from({length: count}, (_, i) => ({ pitch: i + 1 }));
+  const prefix = "play:" + getScoreLogKey(saved) + ":";
+  const reasons = { S: "steal", DS: "steal", TS: "steal", P: "passed-ball",
+    BK: "balk", OB: "runner-interference" } as const;
+  for (const key of occupants(start).keys()) {
+    const marks = entries.get(key)?.marks ?? [];
+    for (const m of marks) {
+      if (m.kind !== "advance" || typeof m.playGroup !== "string" || !m.playGroup.startsWith(prefix)) continue;
+      const i = Number(m.playGroup.slice(prefix.length));
+      const destination = m.area;
+      if (!Number.isInteger(i) || i < 0 || i > steps.length ||
+          (destination !== "second" && destination !== "third" && destination !== "home")) continue;
+      const note = marks.find(n => n.kind === "note" && n.area === destination && Object.prototype.hasOwnProperty.call(reasons, n.text));
+      if (!note) continue;
+      const reason = reasons[note.text as keyof typeof reasons];
+      if (i === steps.length || (reason === "balk" && !steps[i].moves)) {
+        steps.splice(i, 0, { pitch: steps[i-1]?.pitch ?? 0 });
+      }
+      const moves = (steps[i].moves ??= []);
+      let move = moves.find(r => r.key === key);
+      if (!move) moves.push(move = { key, path: [] });
+      move.path.push({ destination, reason,
+        ...(note.text === "DS" || note.text === "TS" ? { stealLabel: note.text } : {}) });
+    }
+  }
+  return steps;
+}
+
+// Replay the base changes simultaneously, including a double steal, an out
+// or a run on a pitch that did not end the plate appearance.
+function advanceStep(state: StateSnapshot, step: PlateStep, index: number, scoreLog: ScoreLogEntry[]) {
+  const game = state.game;
+  const runners = occupants(state);
+  const scoringRunners: RunnerState[] = [];
+  for (const key of step.outs ?? []) {
+    if (!runners.delete(key)) return false;
+    game.outs++;
+  }
+  for (const { key, path } of step.moves ?? []) {
+    const current = runners.get(key);
+    if (!current || !path.length) return false;
+    const {runner} = current;
+    for (const advance of path) {
+      if (rank(advance.destination) !== rank(current.base) + 1) return false;
+      runner.scoreAdvances.push({ ...advance, laterPlay: true, byBattingOrder: game.battingOrder,
+        playGroup: "play:" + getCurrentScoreLogKey(state) + ":" + index });
+      const label = advanceReasonLabels[advance.reason];
+      if (label && !runner.scoreNotes.includes(label)) runner.scoreNotes.push(label);
+      if (advance.destination === "home") {
+        runners.delete(key);
+        scoringRunners.push(runner);
+        game[runner.teamKey === "own" ? "ownScore" : "opponentScore"]++;
+      } else current.base = advance.destination;
+    }
+  }
+  game.runners = { first: null, second: null, third: null };
+  for (const {runner, base} of runners.values()) {
+    if (game.runners[base]) return false;
+    game.runners[base] = runner;
+  }
+  game.runnerFirst = !!game.runners.first;
+  settleEarnedRuns({ ...state, scoreLog, plate: { ...state.plate, confirmedPlayCount: index, scoringRunners } });
+  return true;
+}
+
+function matchPrefix(start: StateSnapshot, saved: ScoreLogEntry, edited: AppState,
+  entries: Map<string, ScoreLogEntry>): { boundary: StateSnapshot; entry: ScoreLogEntry; consumed: number } | { conflict: string } {
+  const pitch = edited.plate.pitches.length;
+  const marks = saved.marks.filter(m => m.kind === "pitch");
+  const balls = marks.slice(0, pitch).filter(m => m.text === "●").length;
+  const owners = saved.pitchOwners;
+  if (pitch > marks.length || balls !== edited.game.balls || Math.min(2, pitch - balls) !== edited.game.strikes ||
+      (owners && edited.plate.pitchOwners?.some((owner,i) => owners[i] !== owner))) {
+    return { conflict: "元の投球数やカウント、投手と合いません。続きのプレーを入力してください。" };
+  }
+  const steps = saved.steps ?? legacySteps(saved, start, entries);
+  const boundary = structuredClone(start);
+  const g = boundary.game;
+  const matches = () => g.outs === edited.game.outs && g.ownScore === edited.game.ownScore &&
+    g.opponentScore === edited.game.opponentScore && bases.every(base => {
+      const a = g.runners[base], b = edited.game.runners[base];
+      return a && b ? keyOf(a) === keyOf(b) : !a && !b;
+    });
+  // Stop at the same pitch. Several consecutive plays can share a pitch
+  // count (e.g. a pitch then a pickoff). Consume only the matching prefix.
+  for (let i = 0; i <= steps.length; i++) {
+    if ((i ? steps[i - 1].pitch : 0) === pitch && matches()) {
+      const entry = structuredClone(saved);
+      const pitches = entry.marks.filter(m => m.kind === "pitch");
+      edited.plate.pitches.forEach((text,j) => { pitches[j].text = text; });
+      entry.steps = [...(edited.plate.steps ?? []), ...steps.slice(i)];
+      return { boundary, entry, consumed: i };
+    }
+    if (i === steps.length || steps[i].pitch > pitch || !advanceStep(boundary, steps[i], i, [])) break;
+  }
+  return { conflict: "同じ球数の時点で、走者の位置、アウト数、得点が元の記録と合いません。続きのプレーを入力してください。" };
+}
+
 type Result = { record: GameRecord } | { conflict: string };
 export function mergeCorrection(original: GameRecord, edited: AppState, starts: StateSnapshot[],
   partialStart?: StateSnapshot, firstEditIndex?: number): Result {
@@ -142,31 +250,29 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
     return { conflict: "修正した打順やイニングが元の記録と合いません。" };
   }
   const later = cells.slice(count);
-  const boundary = later.length ? original.preAtBatSnapshots[later[0].index] : original.currentAtBatStartSnapshot;
+  let boundary = later.length ? original.preAtBatSnapshots[later[0].index] : original.currentAtBatStartSnapshot;
   // A partial correction replaces the beginning of an at-bat. Its pitches
   // are already in the saved batter cell and must not be counted twice.
+  const originalEntries = new Map(cells.map(c => [getScoreLogKey(c.entry), c.entry]));
   const partial = edited.plate.confirmedPlayCount ?? 0;
+  const { plate } = original.state;
+  const inProgress = !!(plate.confirmedPlayCount || plate.pitches.length || plate.result);
+  let consumed = 0;
+  let currentSteps: PlateStep[] | undefined;
   if (partial) {
-    const saved = later[0]?.entry;
+    // When the correction reaches today's unfinished batter, compare against
+    // the live pitches without creating a completed plate in the score log.
+    const saved = later[0]?.entry ?? (inProgress ? buildScoreLogEntry(original.state) : undefined);
     if (!partialStart || !boundary || !saved || getCurrentScoreLogKey(partialStart) !== getCurrentScoreLogKey(edited)) {
       return { conflict: "引き継げる打席結果がありません。この打席を最後まで入力してください。" };
     }
-    const pitches = saved.marks.filter(m => m.kind === "pitch");
-    if (edited.plate.pitches.some((p, i) => pitches[i]?.text !== p ||
-        (saved.pitchOwners && saved.pitchOwners[i] !== edited.plate.pitchOwners?.[i]))) {
-      return { conflict: "元の投球記録と一致しません。投球を見直すか、この打席を最後まで入力してください。" };
-    }
-    const sameBases = bases.every(base => {
-      const a = boundary.game.runners[base], b = edited.game.runners[base];
-      return a && b ? keyOf(a) === keyOf(b) : !a && !b;
-    });
-    if (!sameBases || boundary.game.outs !== edited.game.outs ||
-        boundary.game.ownScore !== edited.game.ownScore || boundary.game.opponentScore !== edited.game.opponentScore) {
-      return { conflict: "走者の位置、アウト数、得点が元の打席開始時と合いません。この打席の入力を続けてください。" };
-    }
+    const match = matchPrefix(boundary, saved, edited, originalEntries);
+    if ("conflict" in match) return match;
+    boundary = match.boundary;
+    consumed = match.consumed;
+    if (later.length) later[0] = { ...later[0], entry: match.entry };
+    else currentSteps = match.entry.steps;
   }
-  const {plate} = original.state;
-  const inProgress = !!(plate.confirmedPlayCount || plate.pitches.length || plate.result);
   const lineup = correctionLineup(original, edited, cells, firstEditIndex ?? (partial ? count : count - 1), inProgress);
   if ("conflict" in lineup) return lineup;
   const { live } = lineup;
@@ -193,7 +299,6 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   }
   const old = occupants(boundary);
   const now = occupants(edited);
-  const originalEntries = new Map(cells.map(c => [getScoreLogKey(c.entry), c.entry]));
   const changed = new Map(log.map(e => [getScoreLogKey(e), e]));
   const outDelta = edited.game.outs - boundary.game.outs;
   const ownDelta = edited.game.ownScore - boundary.game.ownScore;
@@ -201,13 +306,13 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   const endsHalf = !sameHalf(boundary, live);
   if (outDelta && endsHalf) return { conflict: "アウトの数が変わり、後の記録と合わせると3アウトで交代できません。" };
 
-  // The original hit and a newly recorded steal can both be play zero.
-  // Keep their paths separate in the sheet and in subsequent snapshots.
+  // A separate runner play may have been combined with a pitch or vice versa.
+  // Shift only the remaining events by the difference in confirmed actions.
   const groupPrefix = "play:" + getCurrentScoreLogKey(edited) + ":";
   function shiftPlay(item: Pick<ScoreCellMark, "playGroup">) {
     if (!partial || typeof item.playGroup !== "string" || !item.playGroup.startsWith(groupPrefix)) return;
     const index = Number(item.playGroup.slice(groupPrefix.length));
-    if (Number.isInteger(index)) item.playGroup = groupPrefix + (index + partial);
+    if (Number.isInteger(index) && index >= consumed) item.playGroup = groupPrefix + (index + partial - consumed);
   }
   function shiftOut(mark: ScoreCellMark) {
     if (outDelta && mark.kind === "out") mark.text = outSymbols[outSymbols.indexOf(mark.text) + outDelta];
@@ -269,7 +374,14 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   // Rebase every later snapshot, including the active plate. Otherwise a
   // second edit or the next runner movement would resurrect the old marks.
   const future = [...later.map(c => original.preAtBatSnapshots[c.index]), original.currentAtBatStartSnapshot, asStart(live)];
+  if (partial) future[0] = boundary;
   const patched = future.map(s => structuredClone(s));
+  if (currentSteps) {
+    const active = patched[patched.length - 1].plate;
+    active.steps = currentSteps;
+    active.confirmedPlayCount = currentSteps.length;
+    active.pitches.splice(0, edited.plate.pitches.length, ...edited.plate.pitches);
+  }
   for (const snap of patched) {
     const game = snap.game;
     game.ownScore += ownDelta;
@@ -278,6 +390,9 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
     game.outs += outDelta;
     if (game.outs >= 3 || game.outs < 0) return { conflict: "アウトの数が変わり、後の打席をそのまま続けられません。" };
     const players = occupants(snap);
+    // A later advance regenerates this batter's entire cell from their card.
+    const batter = partial && players.get(getCurrentScoreLogKey(edited));
+    if (batter) batter.runner.scoreCard.pitches.splice(0, edited.plate.pitches.length, ...edited.plate.pitches);
     for (const [key, prior] of old) {
       const player = players.get(key);
       if (!player) continue;
@@ -307,10 +422,9 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
     game.runnerFirst = !!game.runners.first;
   }
   if (JSON.stringify(boundary.game.earnedRunState) !== JSON.stringify(edited.game.earnedRunState)) {
-    replayEarnedRuns(edited, patched, log, inProgress);
+    replayEarnedRuns(edited, patched, log, inProgress, partial);
   }
-  // The replay boundary is after the steal, but reopening this at-bat
-  // must start before its first pitch, with the runner still on second.
+  // Reopening a partially edited plate must still start before its first pitch.
   if (partial && partialStart) patched[0] = structuredClone(partialStart);
   const final = patched.pop()!;
   const currentAtBatStartSnapshot = patched.pop()!;
@@ -320,11 +434,11 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
 
 // A hit changed to an error can affect other runners as well. Use the same
 // virtual-inning calculation as live scoring, stopping at the change of sides.
-function replayEarnedRuns(edited: AppState, future: StateSnapshot[], scoreLog: ScoreLogEntry[], inProgress: boolean) {
+function replayEarnedRuns(edited: AppState, future: StateSnapshot[], scoreLog: ScoreLogEntry[], inProgress: boolean, partial: number) {
   const entries = new Map(scoreLog.map(e => [getScoreLogKey(e), e]));
   future[0].game.earnedRunState = structuredClone(edited.game.earnedRunState);
   for (let i = 1; i < future.length; i++) {
-    const before = future[i - 1], after = future[i];
+    const before = structuredClone(future[i - 1]), after = future[i];
     if (!sameHalf(before, after)) break;
     if (i === future.length - 1 && !inProgress) {
       after.game.earnedRunState = before.game.earnedRunState;
@@ -332,6 +446,12 @@ function replayEarnedRuns(edited: AppState, future: StateSnapshot[], scoreLog: S
     }
     const key = getCurrentScoreLogKey(before);
     const entry = entries.get(key);
+    const steps = entry?.steps ?? (!entry ? after.plate.steps : undefined);
+    if (steps) {
+      for (let j = i === 1 ? partial : 0; j < steps.length; j++) {
+        if (!advanceStep(before, steps[j], j, scoreLog)) break;
+      }
+    }
     const result = entry?.hitType === "home-run" ? "本" :
       entry?.marks.find(m => m.kind === "result")?.text ?? after.plate.result;
     const state: AppState = { ...before, scoreLog,

@@ -57,7 +57,10 @@ export function createSample(): GameRecord {
     return structuredClone(rest);
   }
   function pitches(...types: PitchType[]) {
-    for (const type of types) s = applyPitch(s,type);
+    for (const type of types) {
+      s = applyPitch(s, type);
+      if (!s.plate.result) s = confirmPlateAppearance(s);
+    }
   }
   function contact() {
     s.plate = addDelivery(s);
@@ -76,7 +79,7 @@ export function createSample(): GameRecord {
         s = confirmPlateAppearance(advanceRunner(s,"first","runner-interference"));
         return;
       case "S": case "DS": case "PB": case "BK": case "CS":
-        if (code !== "BK") pitches("ball");
+        if (code !== "BK") s = applyPitch(s, "ball");
         if (code === "DS") s = advanceRunner(s,"second","steal");
         if (code === "CS") s = applyFieldOut(s,"first","CS 2-6","second");
         else s = advanceRunner(s,code === "PB" ? "second" : "first",

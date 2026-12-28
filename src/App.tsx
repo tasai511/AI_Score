@@ -1978,7 +1978,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v155</small>
+      <small className="app-version">v156</small>
     </main>
   );
 }
