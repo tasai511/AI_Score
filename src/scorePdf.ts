@@ -123,7 +123,27 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
     ctx.restore();
   }
 
-  let y = margin;
+  const weights = [...grid.querySelectorAll<HTMLElement>("thead .output-col-inning")].map(th => Number(th.dataset.width));
+  const innings = weights.length;
+  const statCount = grid.querySelectorAll("thead .bat-stat").length;
+  const remaining = inner - 248 - statCount*34;
+  const rows = [...grid.tBodies[0].rows];
+  const pitchRows = pitchers.rows.length;
+  const pitchHeight = Math.min(248, pitchRows * 24);
+  // Only the scoring area is square. The pitch strip (left) and any
+  // double-play bracket (right) are outside it in the SVG coordinate space.
+  const matrixEnd = 1382;
+  const squareUnits = matrixEnd - 350;
+  const headerHeight = 100 + 38;
+  const availableHeight = height - 2 * margin - headerHeight - 28 - 26 - 46 - pitchHeight;
+  const totalUnits = weights.reduce((sum, weight) => sum + weight, 0);
+  const unitWidth = Math.min(availableHeight / (9 * squareUnits), (remaining - 130) / totalUnits);
+  const slotHeight = squareUnits * unitWidth;
+  const noteWidth = remaining - totalUnits * unitWidth;
+  const sizes = [34,94,24,24,24,24,24,...weights.map(weight => weight * unitWidth),...Array<number>(statCount).fill(34),noteWidth];
+  // Centre the sheet if extra innings constrain the grid horizontally.
+  let y = margin + (availableHeight - 9 * slotHeight) / 2;
+
   const infoWidth = board ? 554 : 468;
   if (board) {
     const meta = [["試合日", notes.date?.replace(/-/g," / ")], ["大会名", notes.event], ["場所", notes.place]];
@@ -144,17 +164,6 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   cell(width-margin-76, y, 76, 38, (page+1)+" / 2", true, 15);
   y += 38;
 
-  const weights = [...grid.querySelectorAll<HTMLElement>("thead .output-col-inning")].map(th => Number(th.dataset.width));
-  const innings = weights.length;
-  const statCount = grid.querySelectorAll("thead .bat-stat").length;
-  const remaining = inner - 248 - statCount*34;
-  const noteWidth = Math.max(130, remaining - 66*innings);
-  const unitWidth = (remaining - noteWidth) / weights.reduce((sum, weight) => sum + weight, 0);
-  const sizes = [34,94,24,24,24,24,24,...weights.map(weight => weight * unitWidth),...Array<number>(statCount).fill(34),noteWidth];
-  const rows = [...grid.tBodies[0].rows];
-  const pitchRows = pitchers.rows.length;
-  const pitchHeight = Math.min(248, pitchRows * 24);
-  const slotHeight = (height - margin - y - 28 - 26 - 46 - pitchHeight) / 9;
   const marks: (() => void)[] = [];
   const spanWidth = (col: number, count: number) => sizes.slice(col,col+count).reduce((a,b)=>a+b,0);
   function paintRow(row: HTMLTableRowElement, h: number, continuation = false) {
@@ -170,11 +179,18 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
       cell(x,y,w,boxHeight,matrix || input ? "" : td.textContent || "", printed,
         printed ? (td.rowSpan > 1 ? 18 : 14) : Math.min(h*.82,17), col === 1);
       if (matrix) {
+        if (weights[col - 7] > matrixEnd) {
+          const edge = x + matrixEnd * unitWidth;
+          ctx.beginPath();
+          ctx.moveTo(edge, y);
+          ctx.lineTo(edge, y + boxHeight);
+          ctx.stroke();
+        }
         const top = y;
         marks.push(() => {
           for (const svg of td.querySelectorAll("svg")) {
             const wave = svg.classList.contains("batter-change-wave");
-            drawSvg(ctx, svg, x, top, wave ? w*.0435 : w, boxHeight);
+            drawSvg(ctx, svg, x, top, wave ? 60 * unitWidth : w, boxHeight);
           }
         });
       }
