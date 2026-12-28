@@ -28,7 +28,7 @@ const steps = {
   saveSteal: [confirm, "盗塁成功", "一塁ランナーは二塁でセーフ！「確定」をタップして、今の投球と盗塁を一緒に記録しましょう。"],
   advanceTip: [".runner-button.runner-second", "盗塁以外の進塁", "キャッチャーがボールをそらした間に進むこともあります。理由がわからなければ、まずアウトかセーフだけ記録しましょう。あとで「スコア出力」で補足や修正ができます。ここでは「次へ」をタップ。"],
   short: [".pos-short", "ショートゴロ", "2番がショートにゴロを打ちました。最初に打球を取った「6」をタップ。"],
-  throw: [".pos-first", "一塁手へ送球", "ショートがゴロを拾って一塁へ投げました。「ノーキャッチ」のまま、送球を受けた一塁手の帽子「3」をタップしましょう。"],
+  throw: [".pos-first", "一塁手へ送球", "帽子をタップするとその選手に投げ、ベースをタップするとボールを持った選手がそこまで走ります。今回は「ノーキャッチ」のまま、一塁手の帽子「3」をタップして送球しましょう。"],
   cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
   groundOut: [retire, "一塁でアウト", "バッターより先に、ボールを持った一塁手がベースを踏みました。一塁の吹き出しで「アウト」をタップしましょう。"],
   toThird: [".runner-button.runner-second", "送球の間に三塁へ", "ショートが一塁に投げる間に、二塁ランナーが三塁へ進みました。「確定」の前に、ランナーを三塁ベースまで動かしましょう。", "third"],
@@ -185,8 +185,8 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
       const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top) : rect;
       const base = destination ? document.querySelector(".base-" + destination)?.getBoundingClientRect() : null;
-      // iOS can pan the visible viewport without scrolling the layout viewport.
-      // Keep form highlights in the same document coordinates as their inputs.
+      // Measure the target and overlay origin in the same coordinate space.
+      // iOS standalone can offset fixed layers by the status bar after rotation.
       const anchor = origin.current?.getBoundingClientRect();
       const dy = -(anchor?.top ?? 0);
       const dx = -(anchor?.left ?? 0);
@@ -213,10 +213,10 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
           let h = box.current.offsetHeight;
           if (path.current && base) {
             const x = base.left+base.width/2, y = base.top+base.height/2;
-            const dx = x-r.left-r.width/2, dy = y-r.top-r.height/2;
-            const angle = Math.atan2(dy,dx)*180/Math.PI;
-            path.current.querySelector("g")!.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
-            path.current.querySelector("line")!.setAttribute("x1", String(25-Math.hypot(dx,dy)));
+            const vx = x-r.left-r.width/2, vy = y-r.top-r.height/2;
+            const angle = Math.atan2(vy,vx)*180/Math.PI;
+            path.current.querySelector("g")!.setAttribute("transform", `translate(${x+dx} ${y+dy}) rotate(${angle})`);
+            path.current.querySelector("line")!.setAttribute("x1", String(25-Math.hypot(vx,vy)));
           }
           if (other) {
             delete coach.dataset.side;
@@ -325,6 +325,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     observer.observe(document.querySelector("main")!,{childList:true,subtree:true,attributes:true,attributeFilter:step === "swap" ? ["class","disabled","style"] : ["class","disabled"]});
     const resize = new ResizeObserver(update);
     resize.observe(box.current!);
+    if (origin.current?.parentElement) resize.observe(origin.current.parentElement);
     if (target) resize.observe(target);
     const field = document.querySelector(".score-view .field-stage");
     if (field) resize.observe(field);
@@ -353,7 +354,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     };
   },[step,introTab,reviewHit,retryNoCatch,selector,destination,waiting,onExit,editing]);
   return <>
-    {editing && <div className="lesson-origin" ref={origin} aria-hidden="true" />}
+    <div className="lesson-origin" ref={origin} aria-hidden="true" />
     <div className="lesson-ring" ref={ring} aria-hidden="true" hidden />
     {destination && <svg className="lesson-path" ref={path} aria-hidden="true">
       <g stroke="#ffdb5f" strokeWidth="3" fill="none">
