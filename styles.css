@@ -3546,15 +3546,10 @@ body:has(.play-popup[open]) { overflow: hidden; }
 }
 .play-content button + button { background: #ffd267; }
 .play-content .sheet-pencil { color: inherit; }
-.play-lesson-tip {
-  margin: 0 12px 14px; padding: 9px 8px; border-radius: 9px;
-  background: #e6f3dc; color: #154c3f; font-size: 13px; line-height: 1.55;
-}
-.play-lesson-tip + footer button:first-child {
-  background: #186749; color: white;
+.play-content button[data-guide-close] {
   box-shadow: 0 0 0 2px #fffdf3, 0 0 0 5px #ffcf4f;
 }
-.play-lesson-tip + footer button:disabled { opacity: .7; }
+.play-content button[data-guide-close] + button:disabled { opacity: .7; }
 
 .printed-inning { position: relative; text-decoration: none; }
 .printed-inning::after {
