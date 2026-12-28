@@ -1232,7 +1232,7 @@ export function App() {
             state={state}
             teamKey={outputTeamKey ?? (state.ownTeam.battingSide === "top" ? "own" : "opponent")}
             setTeamKey={setOutputTeamKey}
-            notes={notes}
+            notes={practicing && !showIntro ? { ...notes, "own-1": "妨害とのことだったけどよくわからなかった" } : notes}
             onNote={(key, value) => setNotes(current => ({ ...current, [key]: value }))}
             onExplanationClose={practicing ? () => setOutputLesson("finish") : undefined}
             onRedoAtBat={handleStartCorrection}

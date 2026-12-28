@@ -48,7 +48,7 @@ const steps = {
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。まずはドリームの5打席を見てみましょう。"],
-  note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "記号で表しにくいプレーは、ここに見たままを書き残せます。たとえば「妨害とのことだったけどよくわからなかった」などです。"],
+  note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "記号で表しにくいプレーは、ここに見たままを書き残せます。"],
   explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップして、ヒットから盗塁、ホームに帰るまでの解説を読みましょう。読み終えたら「閉じる」をタップ。"],
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。よくわからない事が起きた時はスルーして後で修正、補足できます。"]
 } satisfies Record<string, Instruction>;
@@ -306,7 +306,6 @@ export function LessonFinish({ onExit }: { onExit: () => void }) {
     <header><span>練習　{total} / {total}</span></header>
     <strong id="lesson-complete">{steps.finish[1]}</strong>
     <p>{steps.finish[2]}</p>
-    <p>練習の記録は保存されません。次は「新規試合」から始められます。</p>
     <button type="button" className="lesson-next" onClick={onExit}>試合一覧へ</button>
   </dialog>;
 }
