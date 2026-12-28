@@ -451,6 +451,7 @@ export function App() {
     setCorrectionConflict("");
     correctionRef.current = null;
     setCorrectionActive(false);
+    closeDialog();
     resetTransientInputState();
     setActiveTab("output");
   }
@@ -1050,6 +1051,7 @@ export function App() {
             aria-current={activeTab === key ? "page" : undefined}
             onClick={() => {
               if (key === activeTab) return;
+              closeDialog();
               setSelected(null);
               setDragging(null);
               if (needsPlateConfirm || pitchAdvanceRequest) {
@@ -5989,7 +5991,12 @@ function PlayerDialog({
   const [jerseyNumber, setJerseyNumber] = useState("");
   const jerseyReady = !practiceJersey || jerseyNumber === practiceJersey;
   const ownBench = state.ownOrder.slice(9);
-  const opponentJerseys = [...new Set(state.opponentOrder.map((player) => normalizeNumber(player.jerseyNumber)).filter(Boolean))];
+  // Match setOpponentPitcher, which selects the first row for a jersey.
+  const opponentPlayers = new Map<string, Player>();
+  for (const player of state.opponentOrder) {
+    const jersey = normalizeNumber(player.jerseyNumber);
+    if (jersey && !opponentPlayers.has(jersey)) opponentPlayers.set(jersey, player);
+  }
 
   const showOpponentBatterForm = mode === "batter" && (!ownBatting || forceRegistration);
   const showOwnBench = mode === "batter" && ownBatting && !forceRegistration;
@@ -6050,11 +6057,11 @@ function PlayerDialog({
         {showOpponentPitchers && (
           <>
             <div className="bench-player-list">
-              {opponentJerseys.length === 0 && <div className="empty-bench-message">登録済み背番号がありません</div>}
-              {opponentJerseys.map((jersey) => (
+              {opponentPlayers.size === 0 && <div className="empty-bench-message">登録済み背番号がありません</div>}
+              {[...opponentPlayers].map(([jersey, player]) => (
                 <button className="bench-player-button" type="button" key={jersey} onClick={() => setOpponentPitcher(jersey)}>
                   <span>{formatJerseyNumber(jersey)}</span>
-                  <strong>登録済み選手</strong>
+                  <strong>{player.name?.trim() || "名前未登録"}</strong>
                   <small>{state.game.currentOpponentPitcherJerseyNumber === jersey ? "現在" : "投手"}</small>
                 </button>
               ))}
