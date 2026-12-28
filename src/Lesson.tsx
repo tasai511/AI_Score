@@ -55,8 +55,8 @@ const steps = {
   over: [".over-center", "相手の2番がセンターオーバー", "打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
   double: [".runner-button.runner-first", "二塁まで走りました", "バッターは一塁を回って二塁まで走りました。一塁のランナーを二塁ベースまで動かして離しましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
-  registerThird: [".opponent-batter-form", "相手の3番が打席に入りました", "背番号がわからなかった選手は、打席が来たときに登録できます。背番号に「3」と入れて「登録」をタップしましょう。"],
-  pinch: [".batter-select", "相手の3番に代打です", "背番号3の選手に代わって、背番号11の選手が打席に入ります。画面上の「3番」をタップしましょう。"],
+  registerThird: [".opponent-batter-form", "背番号が未登録な選手が打席に立ちました。背番号を登録しましょう", "今回は「3」を入力して「登録」をタップ。背番号が見えないときは「スキップ」で進めます。"],
+  pinch: [".batter-select", "相手の3番に代打です", "背番号11の選手が代打で打席に入ります。画面上の「3番」をタップしましょう。"],
   pickPinch: ['.bench-player-button[data-player="opponent-10"]', "控えから代打を選ぼう", "背番号「11」をタップしましょう。背番号が登録されていない選手は、選んでから入力できます。"],
   left: [".pos-left", "代打の選手がレフトフライ", "背番号11の選手が打ったフライをレフトが捕りました。帽子の「7」をタップ。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので「キャッチ」をタップします。これでバッターはアウトです。"],
@@ -113,7 +113,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (!pending) return "over";
       return runners.second ? "saveDouble" : "double";
     case 5:
-      if (!state.opponentOrder[2].jerseyNumber) return "registerThird";
+      if (dialog === "register" || (!state.opponentOrder[2].jerseyNumber && !state.promptedBatterKeys.length)) return "registerThird";
       if (state.opponentOrder[2].rowId !== "opponent-10") return dialog === "batter" ? "pickPinch" : "pinch";
       return out ? "saveFly" : pending ? "flyOut" : "left";
     default: return "output";
@@ -139,7 +139,7 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
   const ring = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    const viewport = editing ? window.visualViewport : null;
+    const viewport = window.visualViewport;
     const scoreView = document.querySelector<HTMLElement>(".score-view[data-guide]");
     let target: HTMLElement | null = null;
     let call: HTMLElement | null = null;
@@ -149,13 +149,17 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     }
     let frame = 0;
     let last = "";
+    let centerTarget = false;
+    let layoutWidth = innerWidth;
+    const landscape = matchMedia("(orientation: landscape) and (min-width: 500px) and (max-height: 540px)");
     // Field animations can replace controls and unlock 確定 after a delay.
     function place() {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
-      if (el !== target) {
+      if (el !== target || centerTarget) {
         target = el;
-        if (el && el !== document.activeElement && !el.closest(".main-tabs, .is-dragging")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
+        if (el && (centerTarget || el !== document.activeElement) && !el.closest(".main-tabs, .is-dragging")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
       }
+      centerTarget = false;
       // On short phones the field scrolls to the active control. Keep updated cells in view.
       if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
       // A catch panel can appear after a field animation.
@@ -185,15 +189,25 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       // Keep form highlights in the same document coordinates as their inputs.
       const anchor = origin.current?.getBoundingClientRect();
       const dy = -(anchor?.top ?? 0);
+      const dx = -(anchor?.left ?? 0);
       const visibleTop = viewport?.offsetTop ?? 0;
       const visibleBottom = visibleTop + (viewport?.height ?? innerHeight);
-      const key = r ? [r.x,r.y,r.width,r.height,base?.x,base?.y,decision?.top,decision?.bottom,dy,visibleTop,visibleBottom,innerWidth,box.current?.offsetHeight].join() : "-";
+      const key = r ? [r.x,r.y,r.width,r.height,base?.x,base?.y,base?.width,base?.height,decision?.top,decision?.bottom,dx,dy,visibleTop,visibleBottom,innerWidth,box.current?.offsetHeight].join() : "-";
       if (last !== key && ring.current && box.current) {
         last = key;
         ring.current.hidden = !r;
         if (r) {
-          Object.assign(ring.current.style,{ left:r.left-(anchor?.left ?? 0)-3+"px", top:r.top+dy-3+"px", width:r.width+6+"px", height:r.height+6+"px" });
+          Object.assign(ring.current.style,{ left:r.left+dx-3+"px", top:r.top+dy-3+"px", width:r.width+6+"px", height:r.height+6+"px" });
           const height = visibleBottom - visibleTop;
+          // In split view the other column leaves the active controls accessible.
+          const other = landscape.matches && el?.closest(".score-view")
+            ? document.querySelector(el.closest(".field-stage") ? ".score-view .player-row" : ".score-view .field-stage")?.getBoundingClientRect()
+            : null;
+          const coach = box.current;
+          coach.style.width = other ? Math.min(350, other.width - 16) + "px" : "";
+          coach.style.left = other ? other.left + (other.width - coach.offsetWidth) / 2 + dx + "px" : "";
+          coach.style.right = other ? "auto" : "";
+          coach.style.maxHeight = Math.max(80, height - 24) + "px";
           box.current.toggleAttribute("data-compact", editing && height < 560);
           box.current.toggleAttribute("data-small", editing && height < 400);
           let h = box.current.offsetHeight;
@@ -203,6 +217,12 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
             const angle = Math.atan2(dy,dx)*180/Math.PI;
             path.current.querySelector("g")!.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
             path.current.querySelector("line")!.setAttribute("x1", String(25-Math.hypot(dx,dy)));
+          }
+          if (other) {
+            delete coach.dataset.side;
+            const middle = Math.max(visibleTop, other.top) + (Math.min(visibleBottom, other.bottom) - Math.max(visibleTop, other.top)) / 2;
+            coach.style.top = dy + Math.max(visibleTop + 8, Math.min(middle - h / 2, visibleBottom - h - 16)) + "px";
+            return;
           }
           const action = call?.contains(el);
           const top = Math.min(r.top,base?.top ?? r.top, action && decision ? decision.top : r.top);
@@ -226,6 +246,10 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
                 h = box.current.offsetHeight;
               }
             }
+          }
+          if (landscape.matches && Math.max(top - visibleTop, visibleBottom - bottom) < h + 32 && !editing) {
+            coach.setAttribute("data-compact", "");
+            h = coach.offsetHeight;
           }
           let y = above ? top-h-20 : bottom+20;
           if (decision && !action && y < decision.bottom + 10 && y + h > decision.top - 10) {
@@ -251,6 +275,24 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       }
     }
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
+    // Safari can finish panning and resizing its scroll containers after
+    // orientationchange. Re-read the field anchors and the output grid then.
+    let settleRotation = 0;
+    const reflow = () => {
+      centerTarget = true;
+      last = "";
+      update();
+    };
+    const onRotate = () => {
+      layoutWidth = innerWidth;
+      reflow();
+      clearTimeout(settleRotation);
+      settleRotation = window.setTimeout(reflow, 400);
+    };
+    const onResize = () => {
+      if (innerWidth !== layoutWidth) onRotate();
+      else update();
+    };
     const guard = (e: Event) => {
       const node = e.target as Element;
       // Only the current call can be explored. The next action remains guarded.
@@ -284,9 +326,12 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
     const resize = new ResizeObserver(update);
     resize.observe(box.current!);
     if (target) resize.observe(target);
-    viewport?.addEventListener("resize",update);
+    const field = document.querySelector(".score-view .field-stage");
+    if (field) resize.observe(field);
+    window.addEventListener("orientationchange",onRotate);
+    viewport?.addEventListener("resize",onResize);
     viewport?.addEventListener("scroll",update);
-    window.addEventListener("resize",update);
+    window.addEventListener("resize",onResize);
     window.addEventListener("scroll",update,true);
     window.addEventListener("keydown",keys,true);
     for (const name of ["click","pointerdown","focusin"]) window.addEventListener(name,guard,true);
@@ -297,9 +342,11 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       observer.disconnect();
       resize.disconnect();
       cancelAnimationFrame(frame);
-      viewport?.removeEventListener("resize",update);
+      clearTimeout(settleRotation);
+      window.removeEventListener("orientationchange",onRotate);
+      viewport?.removeEventListener("resize",onResize);
       viewport?.removeEventListener("scroll",update);
-      window.removeEventListener("resize",update);
+      window.removeEventListener("resize",onResize);
       window.removeEventListener("scroll",update,true);
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
@@ -319,8 +366,9 @@ export function Lesson({step, introTab, reviewHit, retryNoCatch, waiting, onExit
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
-      {editing && <span className="lesson-prompt">{step === "registerThird" ? "背番号に「3」を入れて登録" : "背番号に「7」を入力"}</span>}
+      {editing && <span className="lesson-prompt">{step === "registerThird" ? "「3」を登録、またはスキップ" : "背番号に「7」を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
+        onPointerDown={event => { if (editing) event.preventDefault(); }}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>{introTab === "output" ? "練習を始める" : "次へ"}</button>}
     </aside>
   </>;

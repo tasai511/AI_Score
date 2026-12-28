@@ -648,7 +648,7 @@ export function App() {
       const key = getCurrentBatterPromptKey(state);
       const alreadyPrompted = state.promptedBatterKeys.includes(key);
 
-      if (battingTeamKey !== "opponent" || !alreadyPrompted) {
+      if (!alreadyPrompted) {
         setState((current) =>
           current.promptedBatterKeys.includes(key)
             ? current
@@ -917,7 +917,13 @@ export function App() {
   }
 
   function substituteBatter(rowId: string, jerseyNumber?: string) {
-    setState(current => selectBenchBatter(current, rowId, jerseyNumber));
+    setState(current => {
+      const next = selectBenchBatter(current, rowId, jerseyNumber);
+      if (next === current || getCurrentBatter(next)?.jerseyNumber) return next;
+      const key = getCurrentBatterPromptKey(next);
+      return next.promptedBatterKeys.includes(key) ? next :
+        { ...next, promptedBatterKeys: [...next.promptedBatterKeys, key] };
+    });
     closeDialog();
   }
 
@@ -957,7 +963,7 @@ export function App() {
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts, fieldSelection,
     outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson,
-    dialogMode, selected?.index, !!confirmDialog) : null;
+    forceRegistration ? "register" : dialogMode, selected?.index, !!confirmDialog) : null;
   const reviewHit = lesson === "center" && needsPlateConfirm;
   const retryNoCatch = (reviewHit || lesson === "throw" || lesson === "unassisted") &&
     (pendingFieldOuts.some(out => out.flyOut) || pendingFieldErrors.length > 0);
@@ -1938,7 +1944,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v138</small>
+      <small className="app-version">v139</small>
     </main>
   );
 }
@@ -2658,7 +2664,6 @@ function FieldStage({
   type AdvanceTarget = {
     source: RunnerSource;
     destination: RunnerDestination;
-    point: FieldPoint;
     title: string;
     choices: AdvanceChoice[];
   };
@@ -3055,8 +3060,7 @@ function FieldStage({
       }
 
       const destination = currentDrag.source === "batter" ? "first" : drop.destination;
-      const point = currentDrag.source === "batter" ? getTargetPoint("base-first") : drop.point;
-      openAdvanceTarget(currentDrag.source, destination, point, getAdvanceTitle(currentDrag.source, destination));
+      openAdvanceTarget(currentDrag.source, destination, getAdvanceTitle(currentDrag.source, destination));
     };
 
     const cancelDrag = () => setRunnerDrag(null);
@@ -5390,9 +5394,9 @@ function FieldStage({
   // Practice shows the real menu without starting another advance or changing the steal.
   const menu = previewRunnerChoices
     ? { title: getAdvanceTitle("second", "third"), choices: runnerChoices, style: getFieldAnchorStyle("runner-slot-second") }
-    : advanceTarget && { ...advanceTarget, style: { left: advanceTarget.point.x, top: advanceTarget.point.y } };
+    : advanceTarget && { ...advanceTarget, style: getFieldAnchorStyle(`base-${advanceTarget.destination}`) };
 
-  function openAdvanceTarget(source: RunnerSource, destination: RunnerDestination, point: FieldPoint, title: string) {
+  function openAdvanceTarget(source: RunnerSource, destination: RunnerDestination, title: string) {
     const choices: AdvanceChoice[] =
       source === "batter"
         ? [
@@ -5412,13 +5416,13 @@ function FieldStage({
     const previewStarted = previewForcedAdvanceFlow(source, destination);
     if (!previewStarted) {
       ensureManualAdvanceBaseNode(source, destination, false);
-      setAdvanceTarget({ source, destination, point, title, choices });
+      setAdvanceTarget({ source, destination, title, choices });
       return;
     }
 
     advanceTargetTimerRef.current = window.setTimeout(() => {
       advanceTargetTimerRef.current = null;
-      setAdvanceTarget({ source, destination, point, title, choices });
+      setAdvanceTarget({ source, destination, title, choices });
     }, 360);
   }
 
@@ -6014,7 +6018,7 @@ function PlayerDialog({
   const bench = (ownBatting ? state.ownOrder : state.opponentOrder).slice(9);
   const [pendingBench, setPendingBench] = useState<Player | null>(null);
   const [registerCurrent, setRegisterCurrent] = useState(false);
-  const jerseyReady = practiceJersey ? jerseyNumber === practiceJersey : !pendingBench || !!jerseyNumber;
+  const jerseyReady = practiceJersey ? jerseyNumber === practiceJersey : !!jerseyNumber;
   // Match setOpponentPitcher, which selects the first row for a jersey.
   const opponentPlayers = new Map<string, Player>();
   for (const player of state.opponentOrder) {
@@ -6069,7 +6073,13 @@ function PlayerDialog({
               背番号
               <input type="number" inputMode="numeric" min="0" value={jerseyNumber} autoFocus onChange={(event) => setJerseyNumber(event.target.value)} />
             </label>
-            <button type="submit" disabled={!jerseyReady}>登録</button>
+            <div className="jersey-actions">
+              <button type="button" className="jersey-skip" onClick={() => {
+                if (pendingBench) substituteBatter(pendingBench.rowId);
+                else closeDialog();
+              }}>スキップ</button>
+              <button type="submit" disabled={!jerseyReady}>登録</button>
+            </div>
           </form>
         )}
 
