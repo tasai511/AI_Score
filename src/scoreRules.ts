@@ -1978,6 +1978,16 @@ export function pitchingTotals(state: AppState, batting: TeamKey, correction = f
   return { rows, estimated, sum, legacyOuts: oldOuts.length > 0 };
 }
 
+// A run and its cause are recorded on different players' cells. Prefer the
+// exact play key and never match another inning or a different team's hitter.
+function scoringPlateKey(runner: ScoreLogEntry, battingOrder: number) {
+  const group = runner.marks.find(m => m.kind === "advance" && m.area === "home" && m.arrow)?.playGroup;
+  if (typeof group === "string" && group.startsWith("play:")) return group.split(":")[1];
+  // Older entries have only the batting order. Advance to the next occurrence.
+  return getScoreLogKey({ ...runner, battingOrder,
+    inningPlateIndex: (runner.inningPlateIndex ?? 0) + (battingOrder - runner.battingOrder + 9) % 9 });
+}
+
 // The circled RBI belongs to the hitter, but is written on the scoring
 // runner's cell. Use the play key to distinguish two turns in the same inning.
 export function runsBattedIn(records: ScoreLogEntry[]) {
@@ -1987,13 +1997,7 @@ export function runsBattedIn(records: ScoreLogEntry[]) {
     const circled = runner.marks.find(m => m.kind === "note" && m.area === "home" && /^[①-⑨]$/.test(m.text));
     if (!circled) continue;
     const battingOrder = circled.text.charCodeAt(0) - 0x245f;
-    const group = runner.marks.find(m => m.kind === "advance" && m.area === "home" && m.arrow)?.playGroup;
-    // Older scores only stored the batting order. A lower order has wrapped
-    // to the next column only if it comes before this runner in this column.
-    const key = typeof group === "string" && group.startsWith("play:")
-      ? group.split(":")[1]
-      : getScoreLogKey({ ...runner, battingOrder,
-          inningPlateIndex: (runner.inningPlateIndex ?? 0) + (battingOrder - runner.battingOrder + 9) % 9 });
+    const key = scoringPlateKey(runner, battingOrder);
     credits.set(key, (credits.get(key) ?? 0) + 1);
   }
   return credits;
@@ -2024,7 +2028,7 @@ export function sameBatter(a: BatterRecord, b: BatterRecord) {
 }
 
 // Interpret only recorded marks. A runner's cell can include several later plays.
-export function explainAtBat(entry: ScoreLogEntry, rbi = 0) {
+export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEntry[] = []) {
   const { marks } = entry;
   const positions = ["", "ピッチャー", "キャッチャー", "ファースト", "セカンド", "サード", "ショート", "レフト", "センター", "ライト"];
   const bases = { first: "一塁", second: "二塁", third: "三塁", home: "本塁" };
@@ -2050,6 +2054,11 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0) {
     if (players.length === 2) return players[0] + "から" + players[1] + "への送球の際のエラー";
     return "相手のエラー";
   }
+  function hitDescription(type: HitType, where?: ScoreCellMark) {
+    const direction = where && fielders(where.text)[0];
+    const label = { "": "ヒット", single: "ヒット", "two-base": "二塁打", "three-base": "三塁打", "home-run": "ホームラン" }[type];
+    return (direction ? direction + (where?.over ? "の頭上を越える" : "に") : "") + label;
+  }
   const first = marks.some(m => m.kind === "advance" && m.area === "first");
   const result = marks.find(m => m.kind === "result" || (m.kind === "fielderOut" && m.area === "first" && !first));
   const code = result?.text ?? "";
@@ -2067,13 +2076,45 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0) {
     if (players.length === 1 && code.endsWith("A")) play = players[0] + "が一塁を踏み、バッターはアウトになりました。";
     else play = (players.length > 1 ? fielding(code) : "") + "バッターは一塁でアウトになりました。";
   } else if (hit || location) {
-    const direction = location && fielders(location.text)[0];
-    const label = { "": "ヒット", single: "ヒット", "two-base": "二塁打", "three-base": "三塁打", "home-run": "ホームラン" }[hit];
-    play = (direction ? direction + (location?.over ? "の頭上を越える" : "に") : "") + label + "を打ちました。";
+    play = hitDescription(hit, location) + "を打ちました。";
   } else if (first) play = "一塁に出ました。";
   else if (code) play = "打席には「" + code + "」と記録されています。";
   else if (!out && entry.showInningEndSlash) play = "打席の途中でチェンジになりました。";
   if (rbi) play += "この打席で" + rbi + "打点を挙げました。";
+
+  function scoringCause(order: number, credited: boolean, note: string | undefined, why: string) {
+    const fallback = order ? order + "番の打席で" : "";
+    // Steals, passed balls and errors can precede the final pitch of this at-bat.
+    if (why && note !== "B" && note !== "HP" && note !== "IF") return (order ? order + "番の打席中に、" : "") + why + "で";
+    if (!order) return why ? why + "で" : "";
+    const key = scoringPlateKey(entry, order);
+    const batter = records.find(e => e.teamKey === entry.teamKey && e.inning === entry.inning &&
+      e.battingOrder === order && getScoreLogKey(e) === key);
+    const subject = order + "番のバッターが";
+    const code = batter?.marks.find(m => m.kind === "result" ||
+      (m.kind === "fielderOut" && m.area === "first"))?.text ?? "";
+    const forced = note || (credited ? code : "");
+    if (forced === "B" || forced === "HP") {
+      return subject + (forced === "B" ? "四球を選び、" : "死球を受け、") + "押し出しで";
+    }
+    if (forced === "IF") return order + "番が打撃妨害で出塁し、押し出しで";
+    if (!batter || batter === entry) return fallback;
+    if (isErrorResult(code)) return order + "番の打球を処理する際にエラーがあり、その間に";
+    if (!credited) return fallback;
+    const type = getScoreHitType(batter.marks, batter.hitType);
+    const where = batter.marks.find(m => m.kind === "hitLocation");
+    if (type || where) return subject + hitDescription(type, where) + "を打ち、";
+    if (isFielderChoiceResult(code)) return order + "番の打球で守備側がほかのランナーを狙い、その間に";
+    const fielder = fielders(code)[0];
+    const fly = batter.marks.find(m => m.kind === "fielderOut" && m.area === "first");
+    if (fielder && (fly?.flyOut || (fly?.flyOut === undefined && isBatterCaughtOutResult(code)))) {
+      return order + "番が打った" + (code.startsWith("F") ? "ファウルフライ" : "フライ") + "を" + fielder + "が捕ったあと、";
+    }
+    if (fielder && (isBatterGroundOutResult(code) || isBatterBaseStepOutResult(code))) {
+      return order + "番が打ったゴロを" + fielder + "が処理する間に";
+    }
+    return fallback;
+  }
 
   const moves: string[] = [];
   const paths = marks.filter(m => m.kind === "advance" && m.area !== "pitch");
@@ -2087,7 +2128,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0) {
     const samePlay = path?.playGroup !== undefined && paths.some(m => m.area && m.area in bases &&
       m.playGroup === path.playGroup && runnerProgressRank[m.area as RunnerDestination] > runnerProgressRank[area]);
     if (area === "home" && score && hit !== "home-run") {
-      moves.push((why ? why + "で" : order ? order + "番の打席で" : "") + "ホームに帰りました。");
+      moves.push(scoringCause(order || 0, /^[①-⑨]$/.test(source ?? ""), note, why) + "ホームに帰りました。");
     } else if (area !== "first" && area !== "home" && !samePlay && (path?.arrow || why || order)) {
       moves.push((why ? why + "で" : order ? order + "番の打席で" : "") + bases[area] + "に進みました。");
     }

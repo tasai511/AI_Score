@@ -1968,12 +1968,12 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
   </section>;
 }
 
-function PlayPopup({ anchor, entry, half, rbi, onClose, onEdit }: {
-  anchor: HTMLElement; entry: ScoreLogEntry; half: string; rbi: number;
+function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit }: {
+  anchor: HTMLElement; entry: ScoreLogEntry; records: ScoreLogEntry[]; half: string; rbi: number;
   onClose: () => void; onEdit?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { play, moves, finish } = explainAtBat(entry, rbi);
+  const { play, moves, finish } = explainAtBat(entry, rbi, records);
   useLayoutEffect(() => {
     const dialog = ref.current!;
     const place = () => {
@@ -2073,7 +2073,7 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, canRedo, inning
   const current = selected && state.scoreLog[selected.index];
   return (
     <>
-      {selected && current && <PlayPopup anchor={selected.anchor} entry={current}
+      {selected && current && <PlayPopup anchor={selected.anchor} entry={current} records={records}
         half={(state.ownTeam.battingSide === "top") === (teamKey === "own") ? "表" : "裏"}
         rbi={credits.get(getScoreLogKey(current)) ?? 0}
         onClose={() => setSelected(null)}

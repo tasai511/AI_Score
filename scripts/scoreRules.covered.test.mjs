@@ -1146,6 +1146,8 @@ function countPathCommand(path, command) {
     const preview = rules.classifyCurrentPlay(home(third), [verdict]);
     const settled = confirmLoggedPlate(rules.applyFieldOut(preview, "batter", verdict.resultLabel, verdict.destination, verdict.flyOut));
     assert.equal(number(settled), "②");
+    assert.match(rules.explainAtBat(settled.scoreLog[0], 0, settled.scoreLog).moves.at(-1),
+      verdict.flyOut ? /フライをセンターが捕ったあと/ : /ゴロをセカンドが処理する間/);
     assert.equal(rules.battingTotals(settled.scoreLog).rbi, 1);
   }
   for (const reason of ["steal", "passed-ball", "balk", "error", "runner-interference"]) {
@@ -1408,5 +1410,21 @@ function countPathCommand(path, command) {
   assert.doesNotMatch(JSON.stringify(explainAtBat(strikeout)), /ストライク|ファウル|→/);
   const ground = rules.buildScoreLogEntry(applyFieldOut(clone(data.initialState),"batter","6-3","first"));
   assert.equal(explainAtBat(ground).play, "ショートがファーストに送球し、バッターは一塁でアウトになりました。");
+}
+{
+  const explainRun = (state, index) => rules.explainAtBat(state.scoreLog[index], 0, state.scoreLog).moves.at(-1);
+  const loaded = makeWalkGame(3).state;
+  const run = rules.moveRunnerToDestination(loaded, "third", "home", "hit");
+  const hit = confirmLoggedPlate(rules.advanceRunner(run, "batter", "hit", "8"));
+  assert.equal(explainRun(hit,0), "4番のバッターがセンターにヒットを打ち、ホームに帰りました。");
+  const walk = makeWalkGame(4).state;
+  assert.match(explainRun(walk,0), /4番のバッターが四球を選び、押し出し/);
+  const error = rules.moveRunnerToDestination(loaded, "third", "home", "error");
+  assert.match(explainRun(error,0), /エラーでホーム/);
+  const steal = rules.moveRunnerToDestination(loaded, "third", "home", "steal");
+  assert.match(explainRun(steal,0), /盗塁でホーム/);
+  const twice = confirmLoggedPlate(rules.applyHomeRun(makeWalkGame(12).state,"9"));
+  assert.match(explainRun(twice,0), /四球/);
+  assert.match(explainRun(twice,9), /4番のバッターがライトの頭上を越えるホームラン/);
 }
 console.log("scoreRules covered tests passed");
