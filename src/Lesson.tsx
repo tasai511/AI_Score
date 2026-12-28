@@ -28,13 +28,13 @@ const steps = {
   saveSteal: [confirm, "盗塁成功", "一塁ランナーは二塁でセーフ！「確定」をタップして、今の投球と盗塁を一緒に記録しましょう。"],
   advanceTip: [".runner-button.runner-second", "盗塁以外の進塁", "キャッチャーがボールをそらした間に進むこともあります。理由がわからなければ、まずアウトかセーフだけ記録しましょう。あとで「スコア出力」で補足や修正ができます。ここでは「次へ」をタップ。"],
   short: [".pos-short", "ショートゴロ", "2番がショートにゴロを打ちました。最初に打球を取った「6」をタップ。"],
-  throw: [".pos-first", "一塁手へ送球", "帽子をタップするとその選手に投げ、ベースをタップするとボールを持った選手がそこまで走ります。今回は「ノーキャッチ」のまま、一塁手の帽子「3」をタップして送球しましょう。"],
+  throw: [".pos-first", "一塁手へ送球", "バッターが一塁へ走ります。帽子をタップするとその選手に送球し、ベースをタップすると守備の選手がそこまで走ります。「ノーキャッチ」のまま、一塁手の帽子「3」をタップしましょう。"],
   cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
   groundOut: [retire, "一塁でアウト", "バッターより先に、ボールを持った一塁手がベースを踏みました。一塁の吹き出しで「アウト」をタップしましょう。"],
   toThird: [".runner-button.runner-second", "送球の間に三塁へ", "ショートが一塁に投げる間に、二塁ランナーが三塁へ進みました。「確定」の前に、ランナーを三塁ベースまで動かしましょう。", "third"],
   saveGround: [confirm, "1アウト、ランナー三塁", "バッターは一塁でアウト。ランナーは三塁でセーフです。「確定」をタップして両方のプレーを記録しましょう。"],
   first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
-  unassisted: [".base-first", "一塁手が自分で踏む", "一塁手はゴロを拾って、そのまま自分で一塁を踏みました。「ノーキャッチ」のまま、白い一塁ベースをタップしましょう。"],
+  unassisted: [".base-first", "一塁手が自分で踏む", "バッターが一塁へ走ります。ゴロを拾った一塁手が、バッターより先に一塁を踏みました。「ノーキャッチ」のまま、白い一塁ベースをタップしましょう。"],
   firstOut: [retire, "バッターはアウト", "一塁の吹き出しで「アウト」をタップ。三塁ランナーはホームに向かっています。"],
   home: [".runner-button.runner-third", "三塁ランナーがスタート", "一塁手がベースを踏んで2アウト。その間に三塁ランナーがホームを狙います。赤いランナーをホームまで動かしましょう。", "home"],
   throwHome: [".pos-catcher", "一塁からホームへ送球", "まだ確定しません。一塁手がホームへ投げました。ボールを受けたキャッチャーの帽子「2」をタップしましょう。"],
@@ -54,7 +54,7 @@ const steps = {
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   registerSecond: [".opponent-batter-form", "未登録の選手が打席に立ちました", "背番号がわかれば登録しましょう。わからなければスキップできます。ここでは背番号「2」を入力して「登録」をタップしましょう。"],
   over: [".over-center", "相手の2番がセンターオーバー", "打球がセンターの頭を越えました。センターの帽子「8」の奥にあるボールのマークをタップしましょう。"],
-  double: [".runner-button.runner-first", "二塁まで走りました", "ホームランではないので「ホームラン」は押さずに、一塁のランナーを二塁ベースまで動かして離しましょう。", "second"],
+  double: [".runner-button.runner-first", "一塁を回って二塁へ", "バッターは一塁を回って二塁まで走りました。ホームランではないので「ホームラン」は押さずに、一塁のランナーを二塁ベースまで動かしましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
   pinch: [".batter-select", "相手の3番に代打です", "背番号11の選手が代打で打席に入ります。画面上の「3番」をタップしましょう。"],
   pickPinch: ['.bench-player-button[data-player="opponent-10"]', "控えから代打を選ぼう", "背番号「11」をタップしましょう。背番号が登録されていない選手は、選んでから入力できます。"],
@@ -430,17 +430,18 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
   return <>
     <div className="lesson-origin" ref={origin} aria-hidden="true" />
     <div className="lesson-ring" ref={ring} aria-hidden="true" hidden />
-    {destination && <svg className="lesson-path" ref={path} aria-hidden="true">
+    {destination && !waiting && <svg className="lesson-path" ref={path} aria-hidden="true">
       <g stroke="#ffdb5f" strokeWidth="3" fill="none">
         <circle r="20" />
         <line x2="-30" strokeDasharray="5 5" />
         <path d="M-38 -6 L-28 0 L-38 6" />
       </g>
     </svg>}
-    <aside className="lesson-coach" ref={box} aria-label="使い方">
+    {/* Show the entire instruction with its target, never a transient caption during the run. */}
+    <aside className="lesson-coach" hidden={waiting} ref={box} aria-label="使い方">
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
-      <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : pdfError || message}</p></div>
+      <div aria-live="polite"><strong>{title}</strong><p>{pdfError || message}</p></div>
       {editing && <span className="lesson-prompt">{step === "registerSecond" ? "背番号「2」を入力して「登録」をタップ" : "3番の背番号に「3」を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onPointerDown={event => { if (editing) event.preventDefault(); }}
