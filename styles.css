@@ -3581,6 +3581,8 @@ button { touch-action: manipulation; }
   pointer-events: none;
   z-index: 3000;
 }
+.lesson-origin { position: absolute; top: 0; left: 0; pointer-events: none; }
+.lesson-origin ~ :is(.lesson-ring, .lesson-coach) { position: absolute; }
 .lesson-ring {
   border: 3px solid #ffcf4f; border-radius: 13px;
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 200vmax #062621a6;
@@ -3608,6 +3610,16 @@ button { touch-action: manipulation; }
   background: #186749; color: white; border-radius: 10px;
   font-size: 14px; font-weight: bold; text-decoration: none;
 }
+.lesson-coach[data-compact] { padding: 6px 12px 10px; }
+.lesson-coach[data-compact] strong { display: none; }
+.lesson-coach[data-compact] p { font-size: 13px; margin: 0; }
+.lesson-coach[data-compact] .lesson-next { margin-top: 4px; }
+.lesson-prompt { display: none; }
+.lesson-coach[data-small] { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 4px 12px; }
+.lesson-coach[data-small] header { grid-column: 1 / -1; }
+.lesson-coach[data-small] [aria-live] { display: none; }
+.lesson-coach[data-small] .lesson-prompt { display: block; }
+.lesson-coach[data-small] .lesson-next { margin: 0; }
 .lesson-next:disabled { opacity: .45; }
 .lesson-coach strong { font-size:17px; }
 .lesson-coach p { margin:4px 0 0; }

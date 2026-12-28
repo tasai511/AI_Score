@@ -92,10 +92,13 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
 }) {
   const [selector,title,message,destination] = steps[step];
   const order = Object.keys(steps);
+  const editing = step === "opponent" || step === "note";
+  const origin = useRef<HTMLDivElement>(null);
   const path = useRef<SVGSVGElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
+    const viewport = editing ? window.visualViewport : null;
     let target: HTMLElement | null = null;
     let frame = 0;
     let last = "";
@@ -104,18 +107,27 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
       if (el !== target) {
         target = el;
-        if (el && !el.closest(".main-tabs")) el.scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
+        if (el && el !== document.activeElement && !el.closest(".main-tabs")) el.scrollIntoView({block:"center", inline:step === "explain" ? "end" : "nearest", behavior:"instant"});
       }
       const rect = el?.getBoundingClientRect();
       const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
       const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top) : rect;
       const base = destination ? document.querySelector(".base-" + destination)?.getBoundingClientRect() : null;
-      const key = r ? [r.x,r.y,r.width,r.height,base?.x,base?.y,innerHeight,innerWidth,box.current?.offsetHeight].join() : "-";
+      // iOS can pan the visible viewport without scrolling the layout viewport.
+      // Keep form highlights in the same document coordinates as their inputs.
+      const anchor = origin.current?.getBoundingClientRect();
+      const dy = -(anchor?.top ?? 0);
+      const visibleTop = viewport?.offsetTop ?? 0;
+      const visibleBottom = visibleTop + (viewport?.height ?? innerHeight);
+      const key = r ? [r.x,r.y,r.width,r.height,base?.x,base?.y,dy,visibleTop,visibleBottom,innerWidth,box.current?.offsetHeight].join() : "-";
       if (last !== key && ring.current && box.current) {
         last = key;
         ring.current.hidden = !r;
         if (r) {
-          Object.assign(ring.current.style,{ left:r.left-3+"px", top:r.top-3+"px", width:r.width+6+"px", height:r.height+6+"px" });
+          Object.assign(ring.current.style,{ left:r.left-(anchor?.left ?? 0)-3+"px", top:r.top+dy-3+"px", width:r.width+6+"px", height:r.height+6+"px" });
+          const height = visibleBottom - visibleTop;
+          box.current.toggleAttribute("data-compact", editing && height < 560);
+          box.current.toggleAttribute("data-small", editing && height < 400);
           const h = box.current.offsetHeight;
           if (path.current && base) {
             const x = base.left+base.width/2, y = base.top+base.height/2;
@@ -126,11 +138,11 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
           }
           const top = Math.min(r.top,base?.top ?? r.top);
           const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom);
-          const above = top > innerHeight-bottom;
+          const above = top-visibleTop > visibleBottom-bottom;
           // Keep both the scoreboard and the runner who just scored visible.
           const board = step === "saveRun" ? document.querySelector(".live-pitches")?.getBoundingClientRect() : null;
           const y = board ? board.top-h-12 : above ? top-h-20 : bottom+20;
-          box.current.style.top = Math.max(8,Math.min(y,innerHeight-h-12))+"px";
+          box.current.style.top = (dy + Math.max(visibleTop+8,Math.min(y,visibleBottom-h-12)))+"px";
           if (board) delete box.current.dataset.side;
           else box.current.dataset.side = above ? "above" : "below";
           const offset = r.left+r.width/2-box.current.getBoundingClientRect().left;
@@ -167,6 +179,8 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
     const resize = new ResizeObserver(update);
     resize.observe(box.current!);
     if (target) resize.observe(target);
+    viewport?.addEventListener("resize",update);
+    viewport?.addEventListener("scroll",update);
     window.addEventListener("resize",update);
     window.addEventListener("scroll",update,true);
     window.addEventListener("keydown",keys,true);
@@ -176,13 +190,16 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
       observer.disconnect();
       resize.disconnect();
       cancelAnimationFrame(frame);
+      viewport?.removeEventListener("resize",update);
+      viewport?.removeEventListener("scroll",update);
       window.removeEventListener("resize",update);
       window.removeEventListener("scroll",update,true);
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
     };
-  },[step,selector,destination,waiting,onExit]);
+  },[step,selector,destination,waiting,onExit,editing]);
   return <>
+    {editing && <div className="lesson-origin" ref={origin} aria-hidden="true" />}
     <div className="lesson-ring" ref={ring} aria-hidden="true" hidden />
     {destination && <svg className="lesson-path" ref={path} aria-hidden="true">
       <g stroke="#ffdb5f" strokeWidth="3" fill="none">
@@ -195,6 +212,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
       <header><span>練習　{order.indexOf(step)+1} / {order.length}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
+      {editing && <span className="lesson-prompt">{step === "opponent" ? "背番号に「7」を入力" : "補足を入力"}</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>次へ</button>}
     </aside>
