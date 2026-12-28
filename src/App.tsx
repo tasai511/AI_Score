@@ -16,7 +16,7 @@ import type {
   TabKey,
   TeamKey
 } from "./types";
-import { startCorrection, mergeCorrection } from "./correction";
+import { startCorrection, mergeCorrection, restoreCorrectionLineup } from "./correction";
 import { downloadSheets } from "./scorePdf";
 import { ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
@@ -437,7 +437,7 @@ export function App() {
       const result = mergeCorrection({
         state: session.returnState, preAtBatSnapshots: session.originalSnapshots,
         currentAtBatStartSnapshot: session.returnPreAtBatStart
-      }, edited, starts, edited.plate.confirmedPlayCount ? preAtBatSnapshotRef.current : undefined);
+      }, edited, starts, edited.plate.confirmedPlayCount ? preAtBatSnapshotRef.current : undefined, session.startIndex);
       if ("conflict" in result) {
         setCorrectionConflict(result.conflict);
         return;
@@ -861,7 +861,7 @@ export function App() {
     const nextScoreLog = endsAtBat
       ? [...withFieldOuts.scoreLog, buildScoreLogEntry(state, pendingFieldOuts)]
       : withFieldOuts.scoreLog;
-    const nextState: AppState = {
+    let nextState: AppState = {
       ...confirmPlateAppearance({ ...withFieldOuts, scoreLog: nextScoreLog }, pendingFieldErrors.length > 0),
       promptedBatterKeys: endsAtBat ? [] : withFieldOuts.promptedBatterKeys
     };
@@ -876,6 +876,8 @@ export function App() {
         finishCorrection(nextState, [...preAtBatSnapshots, startSnapshot]);
         return;
       }
+      const session = correctionRef.current;
+      if (session) nextState = restoreCorrectionLineup(nextState, session.returnState, session.originalSnapshots);
       setPreAtBatSnapshots((current) => [...current, startSnapshot]);
       preAtBatSnapshotRef.current = stripScoreLog(nextState);
     }
@@ -1976,7 +1978,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v154</small>
+      <small className="app-version">v155</small>
     </main>
   );
 }

@@ -1336,6 +1336,20 @@ for (const slot of [0, 2]) {
   const home = rules.moveRunnerToDestination(triple, "batter", "home", "error");
   assert.equal(rules.buildScoreLogEntry(home).hitType, "three-base");
   assert.equal(rules.buildScoreLogEntry(rules.applyHomeRun(triple, "8")).hitType, "home-run");
+  // Four uninterrupted bases on the same hit, without the HR shortcut.
+  const inside = rules.moveRunnerToDestination(triple,"third","home","hit");
+  assert.ok(rules.shouldResetPlateAfterConfirm(inside));
+  const game = confirmLoggedPlate(inside);
+  assert.equal(game.game.battingOrder,2);
+  assert.equal(game.scoreLog[0].hitType,"home-run");
+  assert.equal(rules.battingTotals(game.scoreLog).rbi,1);
+  assert.equal(rules.pitchingTotals(game,"own").sum.homeRuns,1);
+  const tag = rules.buildScoreLogEntry(inside,[{source:"batter",destination:"home",resultLabel:"8-2 T.O"}]);
+  assert.equal(tag.hitType,"three-base");
+  assert.equal(rules.battingTotals([tag]).runs,0);
+  assert.equal(rules.battingTotals([tag]).rbi,0);
+  assert.equal(confirmLoggedPlate(home).game.battingOrder,2);
+  assert.equal(rules.battingTotals([rules.buildScoreLogEntry(home)]).rbi,0);
 }
 
 // End-of-inning review: preserve the out on the correct player, leave
@@ -1593,7 +1607,75 @@ for (const slot of [0, 2]) {
 }
 {
   const { createSample } = await importTypeScript("src/sample.ts");
-  const { startCorrection, mergeCorrection } = await importTypeScript("src/correction.ts");
+  const { startCorrection, mergeCorrection, restoreCorrectionLineup } = await importTypeScript("src/correction.ts");
+  // Keep substitutions made in the final corrected plate, without rewriting
+  // later players or silently discarding a subsequent lineup change.
+  const changeInCorrection = (game, i, change, partial = false) => {
+    const {state, starts} = startCorrection(game, i);
+    const swapped = change(state);
+    const completed = partial ? rules.confirmPlateAppearance(rules.applyPitch(swapped, "ball")) :
+      confirmLoggedPlate(applyPitches(swapped, ["ball","ball","ball","ball"]));
+    return mergeCorrection(game, completed, partial ? starts : [...starts, snapshotState(swapped)],
+      partial ? snapshotState(swapped) : undefined, i);
+  };
+  const pinch = s => rules.selectBenchBatter(s, s.ownOrder[9].rowId);
+  const relief = s => {
+    const rows = s.opponentOrder.map((p,i) => i === 1 ? {...p, jerseyNumber:"56"} : p);
+    return rules.updateLineup(s, "opponent", rules.changePitcher(rows,1));
+  };
+  const last = makeWalkGame(2);
+  const pinchGame = changeInCorrection(last,1,pinch).record;
+  assert.equal(pinchGame.state.ownOrder[1].rowId, last.state.ownOrder[9].rowId);
+  assert.equal(pinchGame.state.ownOrder[9].rowId, last.state.ownOrder[1].rowId);
+  assert.equal(pinchGame.state.scoreLog[1].jerseyNumber, last.state.ownOrder[9].jerseyNumber);
+  assert.equal(pinchGame.state.game.runners.first.jerseyNumber, last.state.ownOrder[9].jerseyNumber);
+  assert.equal(startCorrection(pinchGame,1).state.ownOrder[1].rowId, last.state.ownOrder[9].rowId);
+  const reliefGame = changeInCorrection(last,1,relief).record;
+  assert.equal(reliefGame.state.game.currentOpponentPitcherJerseyNumber, "56");
+  assert.equal(reliefGame.state.opponentOrder[1].positionNumber,"1");
+  assert.equal(reliefGame.currentAtBatStartSnapshot.opponentOrder[1].positionNumber,"1");
+  assert.equal(rules.pitchingTotals(reliefGame.state,"own").rows.get("56").total,4);
+  assert.equal(reliefGame.state.lineupChanges.at(-1).at,1);
+  assert.ok(changeInCorrection(last,0,pinch).conflict);
+  assert.ok(changeInCorrection(last,1,pinch,true).conflict);
+  const prepared = {...last, state:relief(last.state)};
+  const both = changeInCorrection(prepared,1,pinch).record;
+  assert.equal(both.state.game.currentOpponentPitcherJerseyNumber,"56");
+  assert.equal(both.state.ownOrder[1].rowId,last.state.ownOrder[9].rowId);
+  assert.deepEqual(both.state.lineupChanges,prepared.state.lineupChanges);
+  assert.ok(changeInCorrection({...last, state:pinch(last.state)},1,pinch).conflict);
+  const livePitch = {...last,state:rules.confirmPlateAppearance(rules.applyPitch(last.state,"strike"))};
+  assert.ok(changeInCorrection(livePitch,1,pinch).conflict);
+
+  // "Next" restores the original pinch hitter and relief pitcher. Re-entering
+  // that plate, or saving before another pitch, must not count as a new change.
+  const twoPlates = makeWalkGame(1);
+  const substituted = relief(pinch(twoPlates.state));
+  const kept = confirmLoggedPlate(applyPitches(substituted,["ball","ball","ball","ball"]));
+  const withSubs = {state:kept, preAtBatSnapshots:[...twoPlates.preAtBatSnapshots, snapshotState(substituted)],
+    currentAtBatStartSnapshot:snapshotState(kept)};
+  const opening = startCorrection(withSubs,0);
+  const corrected = confirmLoggedPlate(rules.advanceRunner({...opening.state, plate:rules.addDelivery(opening.state)}, "batter","hit","9"));
+  const restoredSubs = restoreCorrectionLineup(corrected, kept, withSubs.preAtBatSnapshots);
+  assert.equal(restoredSubs.ownOrder[1].rowId, substituted.ownOrder[1].rowId);
+  assert.equal(restoredSubs.plate.pinchHit.incomingId, substituted.ownOrder[1].rowId);
+  assert.equal(restoredSubs.game.currentOpponentPitcherJerseyNumber,"56");
+  assert.equal(restoredSubs.game.runners.first.scoreCard.hitLocation,"9");
+  const saveBeforePitch = mergeCorrection(withSubs, restoredSubs,[snapshotState(opening.state)],undefined,0);
+  assert.equal(saveBeforePitch.conflict,undefined);
+  const again = confirmLoggedPlate(applyPitches(restoredSubs,["ball","ball","ball","ball"]));
+  const fixedSubs = mergeCorrection(withSubs,again,[snapshotState(opening.state),snapshotState(restoredSubs)],undefined,0);
+  assert.equal(fixedSubs.conflict,undefined);
+  assert.deepEqual(fixedSubs.record.state.scoreLog[1],kept.scoreLog[1]);
+  assert.deepEqual(fixedSubs.record.state.lineupChanges,kept.lineupChanges);
+  const afterChange = rules.selectBenchBatter(corrected,corrected.ownOrder[10].rowId);
+  const explicitSub = restoreCorrectionLineup(afterChange,kept,withSubs.preAtBatSnapshots);
+  assert.equal(explicitSub.ownOrder[1].rowId,corrected.ownOrder[10].rowId);
+  assert.equal(explicitSub.game.currentOpponentPitcherJerseyNumber,"56");
+  const different = structuredClone(corrected);
+  different.game.inning++;
+  assert.equal(restoreCorrectionLineup(different,kept,withSubs.preAtBatSnapshots),different);
+
   const original = createSample();
   const saved = clone(original);
   const hit = (state, dir) => rules.advanceRunner({...state, plate:rules.addDelivery(state)}, "batter", "hit", dir);
@@ -1601,6 +1683,66 @@ for (const slot of [0, 2]) {
     const edit = startCorrection(game, i);
     return mergeCorrection(game, confirmLoggedPlate(play(edit.state)), [...edit.starts, snapshotState(edit.state)]);
   };
+  // Change the lead-off result, then compare with a fresh scoring of all
+  // three batters. A conflict is safer than inventing later runner movements.
+  const plays = {
+    single:s=>hit(s,"7"),
+    strikeout:s=>applyPitches(s,["strike","strike","strike"]),
+    homer:s=>rules.applyHomeRun({...s,plate:rules.addDelivery(s)},"9+"),
+    walk:s=>applyPitches(s,Array(4).fill("ball")),
+    error:s=>rules.applyInitialFieldError({...s,plate:rules.addDelivery(s)},"5"),
+    dead:s=>rules.applyPitch(s,"dead"),
+    interference:s=>rules.moveRunnerToDestination(s,"batter","first","catcher-interference")
+  };
+  function sequence(...actions) {
+    let state = clone(data.initialState);
+    const preAtBatSnapshots = [];
+    for (const action of actions) {
+      preAtBatSnapshots.push(snapshotState(state));
+      state = confirmLoggedPlate(rules.classifyCurrentPlay(action(state)));
+    }
+    return {state,preAtBatSnapshots,currentAtBatStartSnapshot:snapshotState(state)};
+  }
+  function summary({state}) {
+    return {
+      batting:rules.battingTotals(state.scoreLog),
+      pitching:rules.pitchingTotals(state,"own").sum,
+      score:state.game.ownScore, outs:state.game.outs,
+      runners:Object.values(state.game.runners).map(r=>r?.scoreLogKey),
+      cells:state.scoreLog.map(e=>[e.hitType,e.marks.map(m=>
+        [m.kind,m.area==="result"?"first":m.area,m.text,m.playGroup].join("/")).sort()])
+    };
+  }
+  let accepted = 0, rejected = 0;
+  const outcomes = Object.keys(plays);
+  for (const b of outcomes) for (const c of outcomes) {
+    const games = new Map(outcomes.map(a=>[a,sequence(plays[a],plays[b],plays[c])]));
+    for (const a of outcomes) for (const replacement of outcomes) {
+      if (a===replacement) continue;
+      const revised = revise(games.get(a),0,plays[replacement]);
+      if (revised.conflict) {
+        rejected++;
+        continue;
+      }
+      accepted++;
+      assert.deepEqual(summary(revised.record),summary(games.get(replacement)),[a,replacement,b,c].join("/"));
+    }
+  }
+  assert.equal(accepted+rejected,2058);
+  assert(accepted>=1086);
+  assert.match(revise(sequence(plays.strikeout,plays.homer),0,plays.single).conflict,/生還/);
+  console.log("Three-batter corrections:",accepted,"accepted,",rejected,"conflicts");
+  // The interfering pitch counts even without a prior count symbol. A runner
+  // forced home on interference gets a run and RBI, but no earned run.
+  const forced = sequence(plays.dead,plays.dead,plays.dead,s=>plays.interference(rules.applyPitch(s,"strike")),
+    plays.strikeout,plays.strikeout,plays.strikeout);
+  const forcedStats = rules.pitchingTotals(forced.state,"own").sum;
+  assert.deepEqual([forcedStats.total,forcedStats.runs,forcedStats.earned],[14,1,0]);
+  assert.equal(rules.battingTotals(forced.state.scoreLog).rbi,1);
+  assert.match(rules.explainAtBat(forced.state.scoreLog[3]).play,/打撃妨害/);
+  assert.equal(rules.pitchingTotals(revise(forced,0,plays.walk).record.state,"own").sum.earned,0);
+  const repeatWalk = sequence(plays.walk,plays.single,plays.walk);
+  assert.ok(repeatWalk.state.scoreLog[0].marks.some(m=>m.kind==="note" && m.area==="third" && m.text==="B"));
   // Change the opening triple to a double and steal third on the next
   // batter's first strike, then retain his original ball, hit and RBI.
   const firstEdit = startCorrection(original, 0);
@@ -1668,6 +1810,106 @@ for (const slot of [0, 2]) {
   const restored = revise(error,0,s=>hit(s,"8")).record;
   assert.equal(restored.state.scoreLog[0].marks.find(m=>m.kind==="score").text,"E");
 }
+// Play from empty bases into each situation, with both teams batting.
+// Compare the saved cells against base occupancy and counts computed separately.
+{
+  const bases = ["first", "second", "third"];
+  const pitch = (s, type) => rules.applyPitch(s, type);
+  const contact = s => ({...s, plate: rules.addDelivery(s)});
+  const commit = (s, outs = []) => {
+    let next = rules.classifyCurrentPlay(s, outs);
+    for (const o of outs) next = rules.applyFieldOut(next, o.source, o.resultLabel, o.destination, o.flyOut);
+    next = rules.refreshScoreLogWithRunners(next);
+    if (rules.shouldResetPlateAfterConfirm(next)) next.scoreLog.push(rules.buildScoreLogEntry(s, outs));
+    return rules.confirmPlateAppearance(next);
+  };
+  const out = (s, label, flyOut = false) => commit(contact(s), [{source:"batter", resultLabel:label, destination:"first", flyOut}]);
+  function hit(s, length) {
+    let next = contact(s);
+    // A clean long hit. Advance the lead runners first, then the batter.
+    for (let i = 2; i >= 0; i--) if (s.game.runners[bases[i]]) {
+      next = rules.moveRunnerToDestination(next, bases[i], bases[i+length] ?? "home", "hit");
+    }
+    return commit(rules.moveRunnerToDestination(next, "batter", bases[length-1], "hit", "8"));
+  }
+  let checked = 0;
+  for (const team of ["own","opponent"]) for (let outs = 0; outs <= 2; outs++) for (let mask = 0; mask < 8; mask++) {
+    let s = clone(data.initialState);
+    if (team === "opponent") s.ownTeam.battingSide = "bottom";
+    for (let i = 0; i < outs; i++) s = out(s,"6-3");
+    const start = [null,null,null];
+    for (let i = 2; i >= 0; i--) if (mask & (1 << i)) {
+      start[i] = s.game.battingOrder;
+      s = commit(rules.moveRunnerToDestination(contact(s),"batter",bases[i],"hit","9"));
+    }
+    const order = s.game.battingOrder;
+    const count = order-1;
+    const runners = start.filter(Boolean).length;
+    const full = Number(mask === 7);
+    const pushed = [...start];
+    let player = order;
+    for (let i=0; i<3 && player; i++) [pushed[i],player] = [player,pushed[i]];
+    function verify(name, next, expected, runs, pitches, extras = {}) {
+      const label = [team,outs,mask,name].join("/");
+      const {hits=0, k=0, bb=0, hp=0, retired=0, steals=0, rbi=runs, pa=1} = extras;
+      const end = outs + retired === 3;
+      const saved = JSON.parse(JSON.stringify(next));
+      const g = saved.game;
+      const log = saved.scoreLog;
+      const pitching = rules.pitchingTotals(saved,team).sum;
+      assert.equal(rules.pitchingTotals(saved,team).estimated,false,label+" pitch owner");
+      const batting = rules.battingTotals(log);
+      assert.deepEqual(bases.map(b=>g.runners[b]?.battingOrder ?? null), end ? [null,null,null] : expected, label + " bases");
+      assert.deepEqual([g.half,g.outs,g[team+"Score"],g[team+"BattingOrder"]],
+        [end?"裏":"表",end?0:outs+retired,runs,order+pa],label + " game");
+      assert.deepEqual([batting.appearances,batting.hits,batting.runs,batting.rbi,batting.walks,batting.hbp,batting.strikeouts,batting.steals],
+        [count+pa,runners+hits,runs,rbi,bb,hp,k,steals],label+" batting");
+      assert.deepEqual([pitching.total,pitching.batters,pitching.outs,pitching.runs,pitching.hits,pitching.strikeouts,pitching.walks,pitching.hbp],
+        [count+pitches,count+pa,outs+retired,runs,runners+hits,k,bb,hp],label+" pitching");
+      assert.equal(log.filter(e=>e.showInningEndSlash).length,Number(end),label+" end");
+      assert.equal(log.filter(e=>e.marks.some(m=>m.text==="l")).length,end?expected.filter(Boolean).length:0,label+" stranded");
+      for (const e of log) {
+        const text = rules.explainAtBat(e,0,log);
+        assert(!JSON.stringify(text).includes("undefined"),label);
+        assert(!e.marks.some(m=>m.kind==="score") || !e.marks.some(m=>m.kind==="out"),label);
+      }
+      checked++;
+    }
+    verify("walk",commit(applyPitches(s,Array(4).fill("ball"))),pushed,full,4,{bb:1});
+    verify("HBP",commit(pitch(s,"dead")),pushed,full,1,{hp:1});
+    verify("HR",commit(rules.applyHomeRun(contact(s),"8+")),[null,null,null],runners+1,1,{hits:1});
+    for (let n=1;n<=3;n++) {
+      const advanced = [...Array(n-1).fill(null),order,...start];
+      verify("hit"+n,hit(s,n),advanced.slice(0,3),advanced.slice(3).filter(Boolean).length,1,{hits:1});
+    }
+    verify("catch",out(s,"8",true),start,0,1,{retired:1});
+    const foul = applyPitches(s,["foul","foul","foul"]);
+    verify("foul fly",commit(foul,[{source:"batter", resultLabel:"F5", flyOut:true}]),start,0,3,{retired:1});
+    const strikeout = pitch(foul,"strike");
+    verify("K",commit(strikeout),start,0,4,{retired:1,k:1});
+    assert.equal(rules.canUseDroppedThirdStrike(strikeout),!start[0] || outs===2);
+    if (!start[0] || outs===2) {
+      verify("dropped third",commit(rules.moveRunnerToDestination(strikeout,"batter","first","dropped-third-strike")),pushed,full,4,{k:1,rbi:0});
+    }
+    verify("interference",commit(rules.moveRunnerToDestination(s,"batter","first","catcher-interference")),pushed,full,1);
+    verify("error",commit(rules.applyInitialFieldError(contact(s),"5")),pushed,full,1,{rbi:0});
+    for (let i=0;i<3;i++) if (start[i] && !start[i+1]) {
+      const advanced = [...start];
+      advanced[i] = null;
+      if(i<2) advanced[i+1] = start[i];
+      for (const reason of ["steal","passed-ball","balk","runner-interference"]) {
+        const pitched = reason==="steal" || reason==="passed-ball";
+        const move = rules.advanceRunner(pitched ? pitch(s,"ball") : s,bases[i],reason);
+        verify(reason+i,commit(move),advanced,Number(i===2),Number(pitched),{pa:0,rbi:0,steals:Number(reason==="steal")});
+      }
+      const remaining = [...start]; remaining[i]=null;
+      const caught = commit(pitch(s,"strike"),[{source:bases[i],resultLabel:"CS 2-6",destination:bases[i+1]??"home"}]);
+      verify("caught"+i,caught,remaining,0,1,{retired:1,pa:0});
+    }
+  }
+  console.log("Game situation checks passed:", checked);
+}
+
 console.log("scoreRules covered tests passed");
 
 const cacheVersion = (await readFile("public/sw.js", "utf8")).match(/ai-score-(v\d+)/)[1];

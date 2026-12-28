@@ -256,7 +256,13 @@ export async function downloadSheets(sheets: HTMLElement[], notes: Record<string
   const names = sheets.map(s=>s.dataset.name).join("対");
   const title = [practice && "練習", notes.date, names].filter(Boolean).join("_").replace(/[\\/:*?"<>|]/g,"_");
   const letters = names + Object.values(notes).join("") + sheets.map(s => s.textContent).join("") + "0123456789KDP";
-  await document.fonts.load("16px Yomogi", letters);
+  // The hand-written font is split into Unicode ranges. An uncached range
+  // can fail offline; canvas can still draw it with the local fallback font.
+  try {
+    await document.fonts.load("16px Yomogi", letters);
+  } catch {
+    // Continue with the same font fallback chain as the score sheet.
+  }
   await document.fonts.ready;
   const pdf = await PDFDocument.create();
   pdf.setTitle(title);

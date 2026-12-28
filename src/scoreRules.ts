@@ -268,7 +268,8 @@ export function getScoreHitType(marks: ScoreCellMark[], fallback: HitType = ""):
   if (!paths.length) return fallback;
   if (paths.some(m => m.area === "pitch")) return "";
   if (!paths.some(m => m.nonHit !== undefined)) return fallback;
-  return hitFromBases(base => paths.some(m => m.area === base && m.nonHit === false));
+  const hit = hitFromBases(base => paths.some(m => m.area === base && m.nonHit === false));
+  return hit === "three-base" && paths.some(m => m.area === "home" && m.nonHit === false) ? "home-run" : hit;
 }
 
 export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCellPendingOut[] = []): ScoreCellMark[] {
@@ -365,6 +366,11 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
     if (homeRunLocation) {
       marks.push({ kind: "hitLocation", text: homeRunLocation[1], over: true });
     }
+  }
+  // The batter can also run all four bases without pressing the HR button.
+  // No self-RBI if any of those advances came on an error.
+  if (result === "本" || (state.plate.batterScored && scoreAdvances.length === 4 &&
+      scoreAdvances.every(a => a.reason === "hit" && !a.laterPlay))) {
     marks.push({
       kind: "note",
       text: getScoringBatterNumberText(state.game.battingOrder, true),
@@ -479,7 +485,8 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
     }
 
     const label = getScoreAdvanceLabel(advance);
-    if (advance.destination !== blockedAdvanceDestination && label && label !== result && label !== resultLabel && !isRedundantErrorAdvanceNote(advance.reason, label, result)) {
+    if (advance.destination !== blockedAdvanceDestination && label &&
+        (advance.laterPlay || (label !== result && label !== resultLabel && !isRedundantErrorAdvanceNote(advance.reason, label, result)))) {
       marks.push({
         kind: "note",
         text: label,
@@ -1071,7 +1078,7 @@ function canMoveRunnerForward(state: AppState, source: RunnerSource, destination
 }
 
 export function isCurrentBatterPlateAppearanceComplete(state: AppState) {
-  return Boolean(state.plate.result) || Boolean(getCurrentBatterBase(state));
+  return Boolean(state.plate.result || state.plate.batterScored || getCurrentBatterBase(state));
 }
 
 export function shouldShowScorebookInningEndSlash(state: AppState, pendingOuts: ScoreCellPendingOut[] = []) {
@@ -1299,7 +1306,8 @@ export function advanceRunner(state: AppState, source: RunnerSource, reason: Adv
     next.game.strikes = 0;
   }
 
-  if (reason === "catcher-interference") {
+  if (source === "batter" && reason === "catcher-interference") {
+    next.plate = addDelivery(next);
     next.plate.result = advanceReasonLabels[reason];
     next.game.balls = 0;
     next.game.strikes = 0;
@@ -1616,7 +1624,7 @@ export function moveRunnerToDestination(
   resultLabel?: string
 ): AppState {
   if (!canMoveRunnerForward(state, source, destination)) return state;
-  if (source === "batter" && reason === "dropped-third-strike") {
+  if (source === "batter" && (reason === "dropped-third-strike" || reason === "catcher-interference")) {
     const reached = advanceRunner(state, "batter", reason);
     return destination === "first" ? reached : moveRunnerToDestination(reached, "first", destination, reason);
   }
@@ -1631,12 +1639,6 @@ export function moveRunnerToDestination(
     scoreRunner(next, withAdvanceNote(next, runner, reason, "home"));
   } else {
     placeRunnerOnBase(next, destination, runner, reason);
-  }
-
-  if (reason === "catcher-interference") {
-    next.plate.result = advanceReasonLabels[reason];
-    next.game.balls = 0;
-    next.game.strikes = 0;
   }
 
   if (reason === "error" && resultLabel && runner.scoreAdvances[0]?.reason === "hit" && destination !== "home") {
@@ -1736,8 +1738,15 @@ function projectEarnedRuns(state: AppState) {
     // error decision on that play supersedes the provisional hit.
     const steps = history.filter(a => runnerProgressRank[a.destination] > (prior?.actualBase ?? 0) &&
       !(error && a.reason === "hit" && a.playGroup === getCurrentAdvancePlayGroup(state)) &&
-      a.reason !== "error" && a.reason !== "passed-ball" && a.reason !== "runner-interference").length;
+      a.reason !== "error" && a.reason !== "passed-ball" && a.reason !== "runner-interference" &&
+      a.reason !== "catcher-interference").length;
     if (prior) {
+      // 9.16(d), note 2: a bases-loaded award on interference is unearned.
+      // Do not let a later hit convert this forced run into an earned run.
+      if (actualBase === 4 && history[history.length - 1]?.reason === "catcher-interference") {
+        decisions.set(key, "");
+        continue;
+      }
       record(key, progress(prior.base, steps), actualBase);
     } else {
       // Catcher's interference prevents an earned run but is not an out chance.

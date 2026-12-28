@@ -1,4 +1,4 @@
-import type { AppState, BaseKey, RunnerState, ScoreCellMark, ScoreLogEntry } from "./types";
+import type { AppState, BaseKey, RunnerState, ScoreCellMark, ScoreLogEntry, TeamKey } from "./types";
 import type { GameRecord, StateSnapshot } from "./persistence";
 import {
   buildRunnerScoreCellMarks, getBattingTeamKey, getCurrentBatterRunner, settleEarnedRuns,
@@ -51,9 +51,90 @@ function laterMarks(entry: ScoreLogEntry, old: Occupant) {
   });
 }
 
+// Compare actual lineups, not battingOrder (old saves may omit its display value).
+function roster(s: StateSnapshot, team: TeamKey) {
+  const own = team === "own";
+  const rows = own ? s.ownOrder : s.opponentOrder;
+  const pitcher = own ? s.game.currentPitcherJerseyNumber : s.game.currentOpponentPitcherJerseyNumber;
+  return JSON.stringify([pitcher || rows.find(p => p.positionNumber === "1")?.jerseyNumber,
+    rows.map(p => [p.rowId, p.jerseyNumber, p.name, p.positionNumber, p.batterBox])]);
+}
+
+// Carry over pre-pitch substitutions only for the original next plate.
+// Keep the corrected runners, score and outs and any deliberately edited team.
+export function restoreCorrectionLineup(next: AppState, saved: AppState, starts: StateSnapshot[]) {
+  const cells = getLatestScoreLogEntries(saved.scoreLog);
+  const i = next.scoreLog.length;
+  const before = starts[cells[i - 1]?.index], after = starts[cells[i]?.index];
+  if (!before || !after || getCurrentScoreLogKey(next) !== getCurrentScoreLogKey(after)) return next;
+  const restore = (["own", "opponent"] as const).filter(team =>
+    roster(before, team) === roster(next, team) && roster(before, team) !== roster(after, team));
+  if (!restore.length) return next;
+  const own = restore.includes("own"), opponent = restore.includes("opponent");
+  const lineupChanges = [
+    ...(next.lineupChanges ?? []).filter(c => !restore.includes(c.team)),
+    ...(after.lineupChanges ?? []).filter(c => restore.includes(c.team))
+  ].sort((a, b) => a.at - b.at);
+  const batting = restore.includes(getBattingTeamKey(next));
+  return { ...next, lineupChanges,
+    ownOrder: own ? after.ownOrder : next.ownOrder,
+    opponentOrder: opponent ? after.opponentOrder : next.opponentOrder,
+    game: { ...next.game,
+      currentBatterJerseyNumber: own ? after.game.currentBatterJerseyNumber : next.game.currentBatterJerseyNumber,
+      currentPitcherJerseyNumber: own ? after.game.currentPitcherJerseyNumber : next.game.currentPitcherJerseyNumber,
+      currentOpponentBatterJerseyNumber: opponent ? after.game.currentOpponentBatterJerseyNumber : next.game.currentOpponentBatterJerseyNumber,
+      currentOpponentPitcherJerseyNumber: opponent ? after.game.currentOpponentPitcherJerseyNumber : next.game.currentOpponentPitcherJerseyNumber },
+    plate: batting && after.plate.pinchHit ? { ...next.plate, pinchHit: after.plate.pinchHit } : next.plate,
+    promptedBatterKeys: batting ? after.promptedBatterKeys : next.promptedBatterKeys };
+}
+
+function correctionLineup(
+  original: GameRecord, edited: AppState, cells: { index: number }[],
+  firstEditIndex: number, inProgress: boolean
+): { live: AppState } | { conflict: string } {
+  const live = original.state;
+  const first = original.preAtBatSnapshots[cells[firstEditIndex]?.index];
+  if (!first) return { conflict: "修正前のオーダーを確認できません。" };
+  // Compare with the original last re-entered plate. If "Next" was tapped
+  // before saving, its pre-pitch substitution may already have been restored.
+  const count = edited.scoreLog.length;
+  const index = edited.plate.confirmedPlayCount ? count : count - 1;
+  const last = original.preAtBatSnapshots[cells[index]?.index] ?? first;
+  const next = original.preAtBatSnapshots[cells[count]?.index];
+  const touched = (["own", "opponent"] as const).filter(team => {
+    const value = roster(edited, team);
+    return value !== roster(last, team) && (!next || value !== roster(next, team));
+  });
+  if (!touched.length) return { live };
+  // Saved later pitches and plate results are tied to the previous participants.
+  // Do not silently assign them to a new pitcher/batter or discard the edit.
+  if (edited.plate.confirmedPlayCount || edited.scoreLog.length < cells.length || inProgress) {
+    return { conflict: "選手が変わるため、後の打席をそのまま引き継げません。交代を戻すか、続きの打席も入力してください。" };
+  }
+  for (const team of touched) {
+    const current = roster(live, team);
+    if (current !== roster(last, team) && current !== roster(edited, team)) {
+      return { conflict: "その後の選手交代と重なります。オーダーを確認してください。" };
+    }
+  }
+  const own = touched.includes("own"), opponent = touched.includes("opponent");
+  const changes = [
+    ...(live.lineupChanges ?? []).filter(c => !touched.includes(c.team)),
+    ...(edited.lineupChanges ?? []).filter(c => touched.includes(c.team))
+  ].sort((a, b) => a.at - b.at);
+  return { live: { ...live,
+    ownOrder: own ? edited.ownOrder : live.ownOrder,
+    opponentOrder: opponent ? edited.opponentOrder : live.opponentOrder,
+    lineupChanges: changes,
+    game: { ...live.game,
+      currentPitcherJerseyNumber: own ? edited.game.currentPitcherJerseyNumber : live.game.currentPitcherJerseyNumber,
+      currentOpponentPitcherJerseyNumber: opponent ? edited.game.currentOpponentPitcherJerseyNumber : live.game.currentOpponentPitcherJerseyNumber }
+  } };
+}
+
 type Result = { record: GameRecord } | { conflict: string };
 export function mergeCorrection(original: GameRecord, edited: AppState, starts: StateSnapshot[],
-  partialStart?: StateSnapshot): Result {
+  partialStart?: StateSnapshot, firstEditIndex?: number): Result {
   const cells = getLatestScoreLogEntries(original.state.scoreLog);
   const count = edited.scoreLog.length;
   if (starts.length !== count || edited.scoreLog.some((entry, i) =>
@@ -84,8 +165,11 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
       return { conflict: "走者の位置、アウト数、得点が元の打席開始時と合いません。この打席の入力を続けてください。" };
     }
   }
-  const live = original.state;
-  const inProgress = !!(live.plate.confirmedPlayCount || live.plate.pitches.length || live.plate.result);
+  const {plate} = original.state;
+  const inProgress = !!(plate.confirmedPlayCount || plate.pitches.length || plate.result);
+  const lineup = correctionLineup(original, edited, cells, firstEditIndex ?? (partial ? count : count - 1), inProgress);
+  if ("conflict" in lineup) return lineup;
+  const { live } = lineup;
   const log = structuredClone(edited.scoreLog);
   const scores = () => {
     const { own, opponent } = recountScoresFromLog(log);
@@ -159,7 +243,21 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
     updated.runnerId = next.runner.id;
   }
   for (const [key] of now) {
-    if (!old.has(key) && endsHalf) changed.get(key)?.marks.push({kind:"note", text:"l", area:"center"});
+    if (old.has(key)) continue;
+    // An extra runner has no saved advances. We cannot leave them on base
+    // while a later batter scores (including on a home run).
+    const runner = changed.get(key);
+    if (!runner) return { conflict: "走者が出塁した打席を特定できません。" };
+    const passed = cells.find(({entry}) => {
+      const current = changed.get(getScoreLogKey(entry)) ?? entry;
+      return current.teamKey === runner.teamKey && current.inning === runner.inning &&
+        (current.inningPlateIndex ?? 0) > (runner.inningPlateIndex ?? 0) &&
+        current.marks.some(m => m.kind === "score");
+    });
+    if (passed) {
+      return { conflict: runner.battingOrder + "番の走者が塁に残ったまま、" + passed.entry.battingOrder + "番が生還してしまいます。続きの打席で走者の動きも入力してください。" };
+    }
+    if (endsHalf) runner.marks.push({kind:"note", text:"l", area:"center"});
   }
   for (const { entry } of later) {
     const copy = structuredClone(entry);
@@ -256,7 +354,7 @@ function replayEarnedRuns(edited: AppState, future: StateSnapshot[], scoreLog: S
         const note = marks.find(m => m.area === destination && m.kind === "note")?.text ?? "";
         scored.scoreAdvances.push({ destination, playGroup: mark.playGroup,
           reason: note === "P" ? "passed-ball" : note.includes("E") ? "error" :
-            note === "OB" ? "runner-interference" : "hit" });
+            note === "OB" ? "runner-interference" : note === "IF" ? "catcher-interference" : "hit" });
       }
       state.plate.scoringRunners!.push(scored);
     }

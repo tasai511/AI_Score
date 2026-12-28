@@ -86,7 +86,7 @@ export function createSample(): GameRecord {
       case "K": pitches("strike","ball","foul","foul","strike"); break;
       case "B": pitches("ball","ball","strike","ball","ball"); break;
       case "HP": pitches("strike","dead"); break;
-      case "CI": contact(); s = advanceRunner(s,"batter","catcher-interference"); break;
+      case "CI": s = advanceRunner(s,"batter","catcher-interference"); break;
       case "K+": pitches("strike","foul"); s = advanceRunner(s,"batter","dropped-third-strike"); break;
       default:
         if (s.scoreLog.length%2) pitches("strike");

@@ -182,7 +182,14 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
         const cell = scoreView?.querySelector(".score-cell")?.getBoundingClientRect();
         call.style.removeProperty("translate");
         const b = call.getBoundingClientRect();
-        if (cell && b.top < cell.bottom + 10 && b.right > cell.left - 10) {
+        const stage = el?.closest(".field-stage")?.getBoundingClientRect();
+        const next = el && !call.contains(el) ? el.getBoundingClientRect() : null;
+        if (landscape.matches && stage && next && b.right + 10 > next.left && b.left < next.right + 10 &&
+            b.bottom + 10 > next.top && b.top < next.bottom + 10) {
+          const shiftY = next.top - b.height - 10 > stage.top
+            ? next.top - 10 - b.bottom : next.bottom + 10 - b.top;
+          call.style.translate = "0 " + shiftY + "px";
+        } else if (cell && b.top < cell.bottom + 10 && b.right > cell.left - 10) {
           call.style.translate = cell.left > b.width + 18
             ? (cell.left - 12 - b.right) + "px" : "0 " + (cell.bottom + 12 - b.top) + "px";
         }
@@ -402,7 +409,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
     // scroller again once the mobile browser has applied that layout.
     const settle = requestAnimationFrame(() => {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
-      if (el?.closest(".score-view")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
+      if (el && (el.closest(".score-view") || step === "selectLeft" || step === "note")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
       place();
     });
     const observer = new MutationObserver(update);
