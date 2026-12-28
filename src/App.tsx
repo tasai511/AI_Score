@@ -5591,12 +5591,10 @@ function FieldStage({
       )}
 
       <aside className="broadcast-board" aria-label="broadcast board">
-        <div className="broadcast-inning">
-          <span>{state.game.inning}回{state.game.half}</span>
-          <span className="live-pitches" aria-label={(pitcherNumber(state) ? "投球数 " : "投手不明の合計 ") + pitchCount + "球"}>
-            {!pitcherNumber(state) && "計"}{pitchCount}球
-          </span>
+        <div className="live-pitches">
+          <span>投球数</span><strong>{pitchCount}</strong>
         </div>
+        <div className="broadcast-inning">{state.game.inning}回{state.game.half}</div>
         <div className="broadcast-score">
           <span className={`team side-left ${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].name}</span>
           <strong className={`${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].score}</strong>
@@ -5604,24 +5602,13 @@ function FieldStage({
           <strong className={`${slots[1].key}${slots[1].key === battingTeamKey ? " batting" : ""}`}>{slots[1].score}</strong>
           <span className={`team side-right ${slots[1].key}${slots[1].key === battingTeamKey ? " batting" : ""}`}>{slots[1].name}</span>
         </div>
-        <div className="broadcast-counts" aria-label="count">
-          <CountDots label="B" value={state.game.balls} max={3} activeClass="green" />
-          <CountDots label="S" value={state.game.strikes} max={2} activeClass="yellow" />
-          <CountDots label="O" value={state.game.outs} max={2} activeClass="red" />
+        <div className="broadcast-counts" aria-label="カウント">
+          <div><span>B</span><strong>{state.game.balls}</strong></div>
+          <div><span>S</span><strong>{state.game.strikes}</strong></div>
+          <div><span>O</span><strong>{state.game.outs}</strong></div>
         </div>
       </aside>
     </section>
-  );
-}
-
-function CountDots({ label, value, max, activeClass }: { label: string; value: number; max: number; activeClass: string }) {
-  return (
-    <div>
-      <span>{label}</span>
-      {Array.from({ length: max }).map((_, index) => (
-        <i key={index} className={index < value ? activeClass : ""} />
-      ))}
-    </div>
   );
 }
 
