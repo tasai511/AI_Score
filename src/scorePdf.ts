@@ -43,8 +43,10 @@ function drawSvg(ctx: Context, svg: SVGSVGElement, x: number, y: number, w: numb
         path.lineTo(n("x2"), n("y2"));
       }
       if (item.localName === "circle") path.arc(n("cx"), n("cy"), n("r"), 0, Math.PI * 2);
+      const behind = style.paintOrder?.startsWith("stroke");
+      if (behind && style.stroke !== "none") ctx.stroke(path);
       if (style.fill !== "none") ctx.fill(path);
-      if (style.stroke !== "none") ctx.stroke(path);
+      if (!behind && style.stroke !== "none") ctx.stroke(path);
     }
     ctx.restore();
   }
@@ -206,13 +208,6 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
         ctx.restore();
       }
       if (matrix) {
-        if (weights[col - 7] > matrixEnd) {
-          const edge = x + matrixEnd * unitWidth;
-          ctx.beginPath();
-          ctx.moveTo(edge, y);
-          ctx.lineTo(edge, y + boxHeight);
-          ctx.stroke();
-        }
         const top = y;
         marks.push(() => {
           for (const svg of td.querySelectorAll("svg")) {

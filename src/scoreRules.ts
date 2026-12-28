@@ -2082,6 +2082,13 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
   else if (!out && entry.showInningEndSlash) play = "打席の途中でチェンジになりました。";
   if (rbi) play += "この打席で" + rbi + "打点を挙げました。";
 
+  function groundCause(order: number, code: string) {
+    const [fielder, receiver] = fielders(code);
+    if (isBatterGroundOutResult(code)) return order + "番のゴロで、" + fielder + "が" + receiver + "に送球する間に";
+    if (isBatterBaseStepOutResult(code)) return order + "番が打ったゴロを" + fielder + "が処理する間に";
+    return "";
+  }
+
   function scoringCause(order: number, credited: boolean, note: string | undefined, why: string) {
     const fallback = order ? order + "番の打席で" : "";
     // Steals, passed balls and errors can precede the final pitch of this at-bat.
@@ -2130,7 +2137,16 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     if (area === "home" && score && hit !== "home-run") {
       moves.push(scoringCause(order || 0, /^[①-⑨]$/.test(source ?? ""), note, why) + "ホームに帰りました。");
     } else if (area !== "first" && area !== "home" && !samePlay && (path?.arrow || why || order)) {
-      moves.push((why ? why + "で" : order ? order + "番の打席で" : "") + bases[area] + "に進みました。");
+      let cause = why ? why + "で" : order ? order + "番の打席で" : "";
+      // The runner may have stolen a base earlier in this same at-bat.
+      // Only describe the grounder on the linked advance with no other reason.
+      if (order && !why && typeof path?.playGroup === "string" && path.playGroup.startsWith("play:")) {
+        const key = path.playGroup.split(":")[1];
+        const batter = records.find(e => e.battingOrder === order && getScoreLogKey(e) === key);
+        const ground = batter?.marks.find(m => m.kind === "fielderOut" && m.area === "first" && !m.flyOut);
+        if (ground) cause = groundCause(order, ground.text) || cause;
+      }
+      moves.push(cause + bases[area] + "に進みました。");
     }
     const retired = marks.find(m => m.kind === "fielderOut" && m.area === area && (m !== result || isCaughtStealingResult(m.text)));
     if (retired && out) {

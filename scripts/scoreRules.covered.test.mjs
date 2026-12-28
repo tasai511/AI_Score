@@ -1431,6 +1431,20 @@ function countPathCommand(path, command) {
   assert.match(explainRun(twice,0), /四球/);
   assert.match(explainRun(twice,9), /4番のバッターがライトの頭上を越えるホームラン/);
 }
+// The lesson runner steals, advances on a throw, and scores on a separate 3A.
+{
+  const {advanceRunner, applyPitch, applyFieldOut, moveRunnerToDestination, confirmPlateAppearance} = rules;
+  let s = confirmLoggedPlate(advanceRunner(applyPitches(clone(data.initialState),["strike","foul"]), "batter","hit","8"));
+  s = confirmPlateAppearance(advanceRunner(applyPitch(s,"ball"),"first","steal"));
+  s = confirmLoggedPlate(applyFieldOut(moveRunnerToDestination(s,"second","third","hit"),"batter","6-3","first"));
+  s = confirmLoggedPlate(applyFieldOut(moveRunnerToDestination(s,"third","home","hit"),"batter","3A","first"));
+  assert.equal(s.game.ownScore,1);
+  assert.equal(s.game.outs,2);
+  const {moves} = rules.explainAtBat(s.scoreLog[0],0,s.scoreLog);
+  assert.equal(moves[0],"盗塁で二塁に進みました。");
+  assert.match(moves[1],/ショートがファーストに送球する間に三塁/);
+  assert.match(moves[2],/3番.*ファースト.*ホーム/);
+}
 // The example must be an editable game, not a detached score sheet.
 {
   const sample = await importTypeScript("src/sample.ts");

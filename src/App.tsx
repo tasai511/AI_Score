@@ -18,7 +18,8 @@ import type {
   TeamKey
 } from "./types";
 import { downloadSheets } from "./scorePdf";
-import { Lesson } from "./Lesson";
+import { ScoreInk } from "./ScoreInk";
+import { Lesson, lessonStep, lessonDestination } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState } from "./data";
 import { buildLaterAdvancePathD, getFlyOutArcPath, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
@@ -967,6 +968,7 @@ export function App() {
     ? formatPlayerLabel(opponentPitcher, state.game.currentOpponentPitcherJerseyNumber) || "?"
     : formatPlayerLabel(currentPitcher, state.game.currentPitcherJerseyNumber) || "?";
 
+  const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection) : null;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">
@@ -1103,6 +1105,7 @@ export function App() {
             </section>
 
             <FieldStage
+              practiceDestination={lesson && lessonDestination(lesson)}
               state={state}
               pitchCount={pitchCount}
               displayOwnScore={scoreBoardState.game.ownScore}
@@ -1224,8 +1227,8 @@ export function App() {
         )}
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
-      {practicing && <Lesson tab={activeTab} state={state} pending={needsPlateConfirm}
-        out={pendingFieldOuts.length > 0} onExit={leaveGame} />}
+      {lesson && <Lesson step={lesson} onExit={leaveGame}
+        waiting={["saveHit","throw","unassisted"].includes(lesson) && !state.game.runners.first} />}
       {confirmDialogElement}
     </>
   );
@@ -1557,24 +1560,9 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
           fill="none" stroke="#e83b2e" strokeWidth="16" strokeLinecap="round" />
       )}
       {lines.map((line, index) => (
-        <text
-          className={textClass}
-          x="0"
-          y={line.y}
-          textLength={line.textLength ? line.textLength * 1.04 : undefined}
-          lengthAdjust={line.textLength ? "spacingAndGlyphs" : undefined}
-          stroke={line.strokeWidth ? "#fff" : undefined}
-          strokeWidth={line.strokeWidth}
-          paintOrder={line.strokeWidth ? "stroke" : undefined}
-          style={{
-            fill: textFill,
-            fontSize: `${line.fontSize * inkScale}px`,
-            ...(mark.text === "l" ? { fontStyle: "italic" } : {})
-          }}
-          key={index}
-        >
-          {line.text}
-        </text>
+        <ScoreInk key={index} className={textClass} text={line.text} y={line.y}
+          size={line.fontSize * inkScale} color={textFill} outline={line.strokeWidth}
+          width={line.textLength ? line.textLength * 1.04 : undefined} />
       ))}
     </g>
   );
@@ -1586,9 +1574,7 @@ function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: num
   const glyph = symbol === "✕" ? "×" : symbol === "●" ? "○" : symbol;
   const size = glyph === "×" ? 108 : glyph === "○" ? 74 : glyph === "△" ? 82 : 140;
   return (
-    <text className="score-symbol" x={x} y={y - 2 * scale} key={key} style={{ fontSize: `${size * scale}px` }}>
-      {glyph}
-    </text>
+    <ScoreInk className="score-symbol" text={glyph} x={x} y={y} key={key} size={size * scale} />
   );
 }
 
@@ -1612,7 +1598,7 @@ function DoublePlayBracket({ part }: { part: DoublePlayPart }) {
     <g className="matrix-double-play" data-part={part} fill="#171717">
       <path d={paths[part]} fill="none" stroke="#171717" strokeWidth="22" strokeLinecap="round" />
       {(part === "top" || part === "split") && (
-        <text x="1610" y={part === "split" ? 545 : 881} textLength="207" lengthAdjust="spacingAndGlyphs" style={{ fontSize: "180px", fontWeight: 400 }}>DP</text>
+        <ScoreInk x={1610} y={part === "split" ? 545 : 881} width={207} size={180} text="DP" />
       )}
     </g>
   );
@@ -1725,6 +1711,7 @@ function ScoreMatrixGraphic({
         // adjacent filled and empty cells never get doubled green borders.
         <svg className="matrix-paper-template" viewBox={`0 0 ${paperWidth} 1025`} preserveAspectRatio="none" aria-hidden="true">
           <path className="matrix-paper-divider" d="M 350 0 V 1025" />
+          {paperWidth > matrixWidth && <path className="matrix-dp-divider" d={`M ${matrixWidth} 0 V 1025`} />}
           <g className="matrix-paper-guides">
             <path d="M 856 0 V 255 M 856 765 V 1025 M 350 510 H 606 M 1106 510 H 1382" />
             <path d="M 856 255 L 1106 510 L 856 765 L 606 510 Z" />
@@ -2112,7 +2099,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
         {moves.length > 0 && <p>{moves.join("")}</p>}
         {finish && <p className="play-finish">{finish}</p>}
         {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
-        {lesson && <p className="lesson-finish">練習完了！ 今の2打席は保存されません。次は「新規試合」から始められます。</p>}
+        {lesson && <p className="lesson-finish">練習完了！ 今の4打席は保存されません。次は「新規試合」から始められます。</p>}
         {!lesson && !onEdit && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
       <footer>
@@ -2429,6 +2416,7 @@ function RunnerScoreStrip({
 }
 
 function FieldStage({
+  practiceDestination,
   state,
   pitchCount,
   displayOwnScore,
@@ -2455,6 +2443,7 @@ function FieldStage({
   setFieldSelection
 }: {
   state: AppState;
+  practiceDestination?: RunnerDestination | null;
   pitchCount: number;
   displayOwnScore: number;
   displayOpponentScore: number;
@@ -2868,6 +2857,7 @@ function FieldStage({
       };
       const drop = getNearestDrop(stagePoint);
       if (!drop) return;
+      if (practiceDestination && (drop.kind !== "base" || drop.destination !== practiceDestination)) return;
 
       if (drop.kind === "box" && currentDrag.source === "batter") {
         onBatterBoxChange(drop.box);
@@ -2924,13 +2914,16 @@ function FieldStage({
       openAdvanceTarget(currentDrag.source, destination, point, getAdvanceTitle(currentDrag.source, destination));
     };
 
+    const cancelDrag = () => setRunnerDrag(null);
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp, { once: true });
+    window.addEventListener("pointercancel", cancelDrag);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", cancelDrag);
     };
-  }, [fieldPlay.segments, runnerDrag, state.game.hitType]);
+  }, [fieldPlay.segments, runnerDrag, state.game.hitType, practiceDestination]);
 
   useEffect(() => {
     if (!pitchAdvanceRequest) return;
@@ -5734,6 +5727,7 @@ function FieldStage({
             <div
               className={`play-decision-bubble${isSingleDecisionActionNode(node) ? " compact-bubble" : ""}${isHomeRunDecisionNode(node) ? " home-run-bubble" : ""}${node.decision ? ` is-${node.decision}` : ""}`}
               key={node.id}
+              data-play-key={node.key}
               data-verdict={verdict}
               style={
                 {
@@ -5758,7 +5752,7 @@ function FieldStage({
             <div className="advance-bubble-title">{advanceTarget.title}</div>
             <div className="advance-actions">
               {advanceTarget.choices.map((choice) => (
-                <button type="button" key={choice.reason} onClick={() => chooseAdvance(choice.reason)}>
+                <button type="button" key={choice.reason} data-advance={choice.reason} onClick={() => chooseAdvance(choice.reason)}>
                   {choice.label}
                 </button>
               ))}

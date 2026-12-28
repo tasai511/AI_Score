@@ -1,28 +1,80 @@
 import { useLayoutEffect, useRef } from "react";
-import type { AppState, TabKey } from "./types";
+import type { AppState, RunnerDestination, TabKey } from "./types";
 
 const confirm = ".plate-confirm-button";
-const steps = [
-  ['[data-tab="score"]', "オーダーを確認", "今回は先攻で練習します。上の「スコア入力」をタップしましょう。"],
-  [".pitch-buttons .strike", "最初の1球", "1番バッターへの初球はストライク。下の「ストライク」をタップ。"],
-  [confirm, "1球ずつ確定", "S が 1 になりました。「確定」で記録します。間違えたときは「キャンセル」で戻せます。"],
-  ['[aria-label="守備位置8"]', "センター前ヒット", "2球目はセンター前に落ちました。打球を取ったセンターの帽子「8」をタップ。"],
-  [confirm, "ヒットを記録", "バッターが一塁へ。セーフならそのまま「確定」をタップします。"],
-  ['[aria-label="守備位置7"]', "次はレフトフライ", "一塁にランナーがいます。2番の打球を捕ったレフトの帽子「7」をタップ。"],
-  [".play-decision-actions .danger-text", "フライを捕球", "今度は地面に落ちる前に捕りました。吹き出しの「アウト」をタップ。"],
-  [confirm, "アウトを記録", "一塁ランナーはそのまま。「確定」で1アウトにしましょう。"],
-  ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。今の2打席が用紙にどう書かれたか確認します。"],
-  ['.score-paper[aria-hidden="false"] .output-cell-button', "記号の読み方", "1番のマスをタップして解説を開きましょう。通常の試合ではそこから修正もできます。"]
-];
+const retire = '[data-play-key="base-first"] .danger-text';
+type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination];
+const steps = {
+  order: ['[data-tab="score"]', "オーダーを確認", "今回は先攻で練習します。上の「スコア入力」をタップしましょう。"],
+  strike: [".pitch-buttons .strike", "最初の1球", "1番バッターへの初球はストライク。下の「ストライク」をタップ。"],
+  saveStrike: [confirm, "1球ずつ確定", "S が 1 になりました。「確定」で記録します。間違えたときは「キャンセル」で戻せます。"],
+  foul: [".foul-zone-left", "三塁側へファウル", "2球目は三塁線の外に落ちました。グラウンド左側の「△」をタップ。"],
+  saveFoul: [confirm, "これで2ストライク", "ファウルは「△」で記録されます。今回は誰も捕らなかったので、そのまま「確定」。"],
+  center: [".pos-center", "センター前ヒット", "3球目はセンター前に落ちました。打球を取ったセンターの帽子「8」をタップ。"],
+  saveHit: [confirm, "ヒットを記録", "バッターが一塁へ。セーフならそのまま「確定」をタップします。"],
+  ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球はボール。一塁ランナーが走りました。まず「ボール」をタップ。"],
+  steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁の赤いランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
+  reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
+  saveSteal: [confirm, "盗塁成功", "二塁でセーフ！「確定」で投球と盗塁を一緒に記録します。打席は引き続き2番です。"],
+  short: [".pos-short", "ショートゴロ", "2番がショートにゴロを打ちました。最初に打球を取った「6」をタップ。"],
+  throw: [".pos-first", "一塁手へ送球", "ショートからファーストへ投げました。送球を受ける一塁手の帽子「3」をタップ。"],
+  cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
+  groundOut: [retire, "一塁でアウト", "ボールがバッターより先に届きました。一塁の吹き出しで「アウト」をタップ。"],
+  toThird: [".runner-button.runner-second", "送球の間に三塁へ", "アウトを選んでも、まだ確定しません。二塁のランナーを三塁ベースまで動かして離しましょう。", "third"],
+  saveGround: [confirm, "1アウト、ランナー三塁", "「6-3」はショートから一塁手への送球でアウトになった記録です。進塁もまとめて「確定」。"],
+  first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
+  unassisted: [".base-first", "一塁手が自分で踏む", "今回は送球せず、一塁手がそのままベースを踏みました。白い一塁ベースをタップ。"],
+  firstOut: [retire, "バッターはアウト", "一塁の吹き出しで「アウト」をタップ。三塁ランナーはホームに向かっています。"],
+  home: [".runner-button.runner-third", "その間にホームへ", "三塁ランナーが生還しました。赤いランナーをホームベースまで動かして離しましょう。", "home"],
+  saveRun: [confirm, "先制点を記録", "一塁手が自分で踏んだアウトは「3A」です。「確定」で2アウトになり、1点が入ります。"],
+  left: [".pos-left", "4番はレフトフライ", "左に上がった打球をレフトが捕りました。帽子の「7」をタップ。"],
+  flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の吹き出しで「アウト」をタップします。"],
+  saveFly: [confirm, "3アウトで交代", "「確定」をタップすると、攻守が入れ替わって1回裏に進みます。"],
+  output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。今の4打席が用紙にどう書かれたか確認します。"],
+  explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップ。ヒットから盗塁、ホームに帰るまでの解説が読めます。"]
+} satisfies Record<string, Instruction>;
 
-export function Lesson({tab, state, pending, out, onExit}: {
-  tab: TabKey; state: AppState; pending: boolean; out: boolean; onExit: () => void;
+// Advance only after the real play state changes, not on an attempted tap.
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, out: boolean, selection: string | null): keyof typeof steps {
+  if (tab === "order") return "order";
+  if (tab === "output") return "explain";
+  const count = state.plate.confirmedPlayCount ?? 0;
+  const runners = state.game.runners;
+  switch (state.scoreLog.length) {
+    case 0:
+      if (!count) return pending ? "saveStrike" : "strike";
+      if (count === 1) return pending ? "saveFoul" : "foul";
+      return pending ? "saveHit" : "center";
+    case 1:
+      if (!count) {
+        if (!pending) return "ball";
+        if (runners.second) return "saveSteal";
+        return selection === "base-second" ? "reason" : "steal";
+      }
+      if (!pending) return "short";
+      if (out) return runners.third ? "saveGround" : "toThird";
+      if (selection === "base-first") return "groundOut";
+      return selection === "position-3" ? "cover" : "throw";
+    case 2:
+      if (!pending) return "first";
+      if (out) return runners.third ? "home" : "saveRun";
+      return selection === "base-first" ? "firstOut" : "unassisted";
+    case 3:
+      return out ? "saveFly" : pending ? "flyOut" : "left";
+    default: return "output";
+  }
+}
+
+export function lessonDestination(step: keyof typeof steps) {
+  return steps[step][3];
+}
+
+export function Lesson({step, waiting, onExit}: {
+  step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
-  const step = tab === "order" ? 0 : tab === "output" ? 9 :
-    state.scoreLog.length >= 2 ? 8 :
-    state.scoreLog.length === 1 ? (out ? 7 : pending ? 6 : 5) :
-    state.plate.confirmedPlayCount ? (pending ? 4 : 3) : pending ? 2 : 1;
-  const [selector,title,message] = steps[step];
+  const [selector,title,message,destination] = steps[step];
+  const order = Object.keys(steps);
+  const path = useRef<SVGSVGElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -31,21 +83,31 @@ export function Lesson({tab, state, pending, out, onExit}: {
     let last = "";
     // Field animations can replace controls and unlock 確定 after a delay.
     function place() {
-      const el = document.querySelector<HTMLElement>(selector);
+      const el = waiting ? null : document.querySelector<HTMLElement>(selector);
       if (el !== target) {
         target = el;
         if (el && !el.closest(".main-tabs")) el.scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
       }
       const r = el?.getBoundingClientRect();
-      const key = r ? [r.x,r.y,r.width,r.height,innerHeight,innerWidth,box.current?.offsetHeight].join() : "-";
+      const base = destination ? document.querySelector(".base-" + destination)?.getBoundingClientRect() : null;
+      const key = r ? [r.x,r.y,r.width,r.height,base?.x,base?.y,innerHeight,innerWidth,box.current?.offsetHeight].join() : "-";
       if (last !== key && ring.current && box.current) {
         last = key;
         ring.current.hidden = !r;
         if (r) {
           Object.assign(ring.current.style,{ left:r.left-3+"px", top:r.top-3+"px", width:r.width+6+"px", height:r.height+6+"px" });
           const h = box.current.offsetHeight;
-          const above = r.top > innerHeight-r.bottom;
-          const y = above ? r.top-h-20 : r.bottom+20;
+          if (path.current && base) {
+            const x = base.left+base.width/2, y = base.top+base.height/2;
+            const dx = x-r.left-r.width/2, dy = y-r.top-r.height/2;
+            const angle = Math.atan2(dy,dx)*180/Math.PI;
+            path.current.querySelector("g")!.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
+            path.current.querySelector("line")!.setAttribute("x1", String(25-Math.hypot(dx,dy)));
+          }
+          const top = Math.min(r.top,base?.top ?? r.top);
+          const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom);
+          const above = top > innerHeight-bottom;
+          const y = above ? top-h-20 : bottom+20;
           box.current.style.top = Math.max(8,Math.min(y,innerHeight-h-12))+"px";
           box.current.dataset.side = above ? "above" : "below";
           const offset = r.left+r.width/2-box.current.getBoundingClientRect().left;
@@ -73,7 +135,7 @@ export function Lesson({tab, state, pending, out, onExit}: {
     // The score screen locks the body after mounting. Check its inner
     // scroller again once the mobile browser has applied that layout.
     const settle = requestAnimationFrame(() => {
-      const el = document.querySelector<HTMLElement>(selector);
+      const el = waiting ? null : document.querySelector<HTMLElement>(selector);
       if (el?.closest(".score-view")) el.scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
       place();
     });
@@ -96,13 +158,20 @@ export function Lesson({tab, state, pending, out, onExit}: {
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
     };
-  },[step,selector,onExit]);
+  },[step,selector,destination,waiting,onExit]);
   return <>
     <div className="lesson-ring" ref={ring} aria-hidden="true" hidden />
+    {destination && <svg className="lesson-path" ref={path} aria-hidden="true">
+      <g stroke="#ffdb5f" strokeWidth="3" fill="none">
+        <circle r="20" />
+        <line x2="-30" strokeDasharray="5 5" />
+        <path d="M-38 -6 L-28 0 L-38 6" />
+      </g>
+    </svg>}
     <aside className="lesson-coach" ref={box} aria-label="使い方">
-      <header><span>練習　{step+1} / {steps.length}</span>
+      <header><span>練習　{order.indexOf(step)+1} / {order.length}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
-      <div aria-live="polite"><strong>{title}</strong><p>{message}</p></div>
+      <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
     </aside>
   </>;
 }
