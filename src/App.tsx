@@ -437,7 +437,7 @@ export function App() {
       const result = mergeCorrection({
         state: session.returnState, preAtBatSnapshots: session.originalSnapshots,
         currentAtBatStartSnapshot: session.returnPreAtBatStart
-      }, edited, starts);
+      }, edited, starts, edited.plate.confirmedPlayCount ? preAtBatSnapshotRef.current : undefined);
       if ("conflict" in result) {
         setCorrectionConflict(result.conflict);
         return;
@@ -866,6 +866,10 @@ export function App() {
       promptedBatterKeys: endsAtBat ? [] : withFieldOuts.promptedBatterKeys
     };
 
+    if (finish && !endsAtBat) {
+      finishCorrection(nextState);
+      return;
+    }
     if (endsAtBat) {
       const startSnapshot = preAtBatSnapshotRef.current;
       if (finish) {
@@ -1032,9 +1036,8 @@ export function App() {
           <button type="button" onClick={() => requestConfirm("今回の修正をすべて取り消しますか？", () => finishCorrection())}>取消</button>
           <strong aria-live="polite">修正中・{stagedCount}打席</strong>
           <button type="button" className="correction-save"
-            disabled={plateActionsLocked || Boolean(pitchAdvanceRequest) || (needsPlateConfirm
-              ? !endsPendingPlate
-              : !stagedCount || Boolean(state.plate.pitches.length || state.plate.confirmedPlayCount || fieldSelection))}
+            disabled={plateActionsLocked || Boolean(pitchAdvanceRequest) || (!needsPlateConfirm &&
+              (Boolean(fieldSelection) || (!stagedCount && !state.plate.confirmedPlayCount)))}
             onClick={() => needsPlateConfirm ? handleConfirmPlate(true) : finishCorrection(state)}>確定</button>
         </nav>
       ) : (
@@ -1973,7 +1976,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v153</small>
+      <small className="app-version">v154</small>
     </main>
   );
 }

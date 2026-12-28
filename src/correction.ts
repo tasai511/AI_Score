@@ -52,7 +52,8 @@ function laterMarks(entry: ScoreLogEntry, old: Occupant) {
 }
 
 type Result = { record: GameRecord } | { conflict: string };
-export function mergeCorrection(original: GameRecord, edited: AppState, starts: StateSnapshot[]): Result {
+export function mergeCorrection(original: GameRecord, edited: AppState, starts: StateSnapshot[],
+  partialStart?: StateSnapshot): Result {
   const cells = getLatestScoreLogEntries(original.state.scoreLog);
   const count = edited.scoreLog.length;
   if (starts.length !== count || edited.scoreLog.some((entry, i) =>
@@ -61,6 +62,28 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   }
   const later = cells.slice(count);
   const boundary = later.length ? original.preAtBatSnapshots[later[0].index] : original.currentAtBatStartSnapshot;
+  // A partial correction replaces the beginning of an at-bat. Its pitches
+  // are already in the saved batter cell and must not be counted twice.
+  const partial = edited.plate.confirmedPlayCount ?? 0;
+  if (partial) {
+    const saved = later[0]?.entry;
+    if (!partialStart || !boundary || !saved || getCurrentScoreLogKey(partialStart) !== getCurrentScoreLogKey(edited)) {
+      return { conflict: "引き継げる打席結果がありません。この打席を最後まで入力してください。" };
+    }
+    const pitches = saved.marks.filter(m => m.kind === "pitch");
+    if (edited.plate.pitches.some((p, i) => pitches[i]?.text !== p ||
+        (saved.pitchOwners && saved.pitchOwners[i] !== edited.plate.pitchOwners?.[i]))) {
+      return { conflict: "元の投球記録と一致しません。投球を見直すか、この打席を最後まで入力してください。" };
+    }
+    const sameBases = bases.every(base => {
+      const a = boundary.game.runners[base], b = edited.game.runners[base];
+      return a && b ? keyOf(a) === keyOf(b) : !a && !b;
+    });
+    if (!sameBases || boundary.game.outs !== edited.game.outs ||
+        boundary.game.ownScore !== edited.game.ownScore || boundary.game.opponentScore !== edited.game.opponentScore) {
+      return { conflict: "走者の位置、アウト数、得点が元の打席開始時と合いません。この打席の入力を続けてください。" };
+    }
+  }
   const live = original.state;
   const inProgress = !!(live.plate.confirmedPlayCount || live.plate.pitches.length || live.plate.result);
   const log = structuredClone(edited.scoreLog);
@@ -94,6 +117,14 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   const endsHalf = !sameHalf(boundary, live);
   if (outDelta && endsHalf) return { conflict: "アウトの数が変わり、後の記録と合わせると3アウトで交代できません。" };
 
+  // The original hit and a newly recorded steal can both be play zero.
+  // Keep their paths separate in the sheet and in subsequent snapshots.
+  const groupPrefix = "play:" + getCurrentScoreLogKey(edited) + ":";
+  function shiftPlay(item: Pick<ScoreCellMark, "playGroup">) {
+    if (!partial || typeof item.playGroup !== "string" || !item.playGroup.startsWith(groupPrefix)) return;
+    const index = Number(item.playGroup.slice(groupPrefix.length));
+    if (Number.isInteger(index)) item.playGroup = groupPrefix + (index + partial);
+  }
   function shiftOut(mark: ScoreCellMark) {
     if (outDelta && mark.kind === "out") mark.text = outSymbols[outSymbols.indexOf(mark.text) + outDelta];
   }
@@ -122,6 +153,7 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
         return { conflict: number + "番の走者がアウトになった塁と合いません。" };
       }
     }
+    tail.forEach(shiftPlay);
     tail.forEach(shiftOut);
     updated.marks.push(...tail);
     updated.runnerId = next.runner.id;
@@ -155,6 +187,7 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
       const next = now.get(key);
       if (!next) continue;
       const moves = player.runner.scoreAdvances.slice(prior.runner.scoreAdvances.length);
+      moves.forEach(shiftPlay);
       const rebased = { ...next.runner, scoreAdvances: [...next.runner.scoreAdvances, ...moves],
         scoreNotes: [...new Set([...next.runner.scoreNotes, ...player.runner.scoreNotes.filter(n => !prior.runner.scoreNotes.includes(n))])] };
       players.set(key, {base: moves.length ? player.base : next.base, runner: rebased});
@@ -178,6 +211,9 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   if (JSON.stringify(boundary.game.earnedRunState) !== JSON.stringify(edited.game.earnedRunState)) {
     replayEarnedRuns(edited, patched, log, inProgress);
   }
+  // The replay boundary is after the steal, but reopening this at-bat
+  // must start before its first pitch, with the runner still on second.
+  if (partial && partialStart) patched[0] = structuredClone(partialStart);
   const final = patched.pop()!;
   const currentAtBatStartSnapshot = patched.pop()!;
   const state = { ...final, game: { ...final.game, ...scores() }, scoreLog: log };

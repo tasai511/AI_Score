@@ -1601,6 +1601,32 @@ for (const slot of [0, 2]) {
     const edit = startCorrection(game, i);
     return mergeCorrection(game, confirmLoggedPlate(play(edit.state)), [...edit.starts, snapshotState(edit.state)]);
   };
+  // Change the opening triple to a double and steal third on the next
+  // batter's first strike, then retain his original ball, hit and RBI.
+  const firstEdit = startCorrection(original, 0);
+  const double = confirmLoggedPlate(rules.moveRunnerToDestination(hit(firstEdit.state,"7"),"batter","second","hit"));
+  const afterSteal = pitch => rules.confirmPlateAppearance(rules.refreshScoreLogWithRunners(
+    rules.classifyCurrentPlay(rules.advanceRunner(rules.applyPitch(double,pitch),"second","steal"))));
+  const complete = state => mergeCorrection(original, state, [snapshotState(firstEdit.state)], snapshotState(double));
+  assert.match(complete(rules.confirmPlateAppearance(rules.applyPitch(double,"strike"))).conflict,/走者/);
+  assert.match(complete(afterSteal("ball")).conflict,/投球/);
+  const partial = complete(afterSteal("strike"));
+  assert.equal(partial.conflict, undefined);
+  const fixed = partial.record;
+  assert.equal(fixed.state.scoreLog[0].hitType, "two-base");
+  const paths = fixed.state.scoreLog[0].marks.filter(m => m.kind === "advance");
+  assert.deepEqual(paths.map(m=>m.area),["first","second","third","home"]);
+  assert.notEqual(paths[2].playGroup,paths[3].playGroup);
+  assert.deepEqual(fixed.state.scoreLog.slice(1),original.state.scoreLog.slice(1));
+  assert.deepEqual(rules.pitchingTotals(fixed.state,"own"),rules.pitchingTotals(original.state,"own"));
+  const stats = rules.battingTotals(original.state.scoreLog);
+  assert.deepEqual(rules.battingTotals(fixed.state.scoreLog),{...stats,steals:stats.steals+1});
+  const reopened = startCorrection(fixed,1).state;
+  assert.ok(reopened.game.runners.second);
+  assert.equal(reopened.game.runners.third,null);
+  assert.deepEqual(reopened.plate.pitches,[]);
+  assert.equal(reopened.scoreLog[0].marks.some(m=>m.text==="S"),false);
+  assert.deepEqual(original,saved);
   const changed = revise(original, 1, s => hit(s,"9")).record;
   const marks = (game,i) => game.state.scoreLog[i].marks.map(m => m.text);
   assert.deepEqual(marks(changed,1), ["","9","","S","","(3)","(4)","l"]);
