@@ -1978,8 +1978,29 @@ export function pitchingTotals(state: AppState, batting: TeamKey, correction = f
   return { rows, estimated, sum, legacyOuts: oldOuts.length > 0 };
 }
 
-export function battingTotals(entries: ScoreLogEntry[]) {
-  const totals = { appearances: 0, runs: 0, hits: 0, walks: 0, hbp: 0, strikeouts: 0 };
+// The circled RBI belongs to the hitter, but is written on the scoring
+// runner's cell. Use the play key to distinguish two turns in the same inning.
+export function runsBattedIn(records: ScoreLogEntry[]) {
+  const credits = new Map<string, number>();
+  for (const runner of records) {
+    if (!runner.marks.some(m => m.kind === "score")) continue;
+    const circled = runner.marks.find(m => m.kind === "note" && m.area === "home" && /^[①-⑨]$/.test(m.text));
+    if (!circled) continue;
+    const battingOrder = circled.text.charCodeAt(0) - 0x245f;
+    const group = runner.marks.find(m => m.kind === "advance" && m.area === "home" && m.arrow)?.playGroup;
+    // Older scores only stored the batting order. A lower order has wrapped
+    // to the next column only if it comes before this runner in this column.
+    const key = typeof group === "string" && group.startsWith("play:")
+      ? group.split(":")[1]
+      : getScoreLogKey({ ...runner, battingOrder,
+          inningPlateIndex: (runner.inningPlateIndex ?? 0) + (battingOrder - runner.battingOrder + 9) % 9 });
+    credits.set(key, (credits.get(key) ?? 0) + 1);
+  }
+  return credits;
+}
+
+export function battingTotals(entries: ScoreLogEntry[], credits = runsBattedIn(entries)) {
+  const totals = { appearances: 0, runs: 0, rbi: 0, steals: 0, hits: 0, walks: 0, hbp: 0, strikeouts: 0 };
   for (const entry of entries) {
     const has = (label: string) => entry.marks.some(m =>
       (m.kind === "result" || m.kind === "fielderOut") && m.text === label);
@@ -1987,6 +2008,8 @@ export function battingTotals(entries: ScoreLogEntry[]) {
     if (!entry.marks.some(m => m.kind === "result" || m.kind === "hitLocation" || m.kind === "fielderOut" ||
       m.kind === "score" || (m.kind === "advance" && m.area === "first"))) continue;
     totals.appearances++;
+    totals.rbi += credits.get(getScoreLogKey(entry)) ?? 0;
+    totals.steals += entry.marks.filter(m => m.kind === "note" && /^(S|DS|TS)$/.test(m.text)).length;
     if (entry.marks.some(m => m.kind === "score")) totals.runs++;
     if (entry.marks.some(m => m.kind === "hitLocation" || (m.kind === "advance" && m.area === "first" && m.nonHit === false)) || entry.hitType === "home-run") totals.hits++;
     if (has("B")) totals.walks++;

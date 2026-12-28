@@ -57,7 +57,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   const board = sheet.querySelector<HTMLTableElement>('[aria-label="回別得点"]');
   const side = page === 0 ? "先攻" : "後攻";
   const title = sheet.dataset.name || "";
-  const cell = (x: number, y: number, w: number, h: number, value: string, printed = false, size = 16, left = false) => {
+  const cell = (x: number, y: number, w: number, h: number, value: string, printed = false, size = 16, left = false, clipText = false) => {
     ctx.strokeStyle = green;
     ctx.lineWidth = 0.95;
     ctx.strokeRect(x, y, w, h);
@@ -66,11 +66,22 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
     ctx.fillStyle = printed ? green : "#111";
     ctx.textAlign = left ? "left" : "center";
     ctx.textBaseline = "middle";
+    if (clipText) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x+4,y+1,w-8,h-2);
+      ctx.clip();
+      const chars = Array.from(value).slice(0, Math.ceil(w));
+      while (chars.length && ctx.measureText(chars.join("")).width > w-10) chars.pop();
+      ctx.fillText(chars.join(""), x+5, y+h/2);
+      ctx.restore();
+      return;
+    }
     ctx.fillText(value, x + (left ? 5 : w / 2), y + h / 2, Math.max(1,w - 5));
   };
 
   function smallTable(table: HTMLTableElement, x: number, y: number, w: number, h: number, rowCount: number) {
-    const first = w * .22;
+    const first = w * .39;
     const col = (w - first) / (table.rows[0].cells.length - 1);
     const rowHeight = h / rowCount;
     for (let r = 0; r < rowCount; r++) {
@@ -78,7 +89,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
       for (let j = 0; j < table.rows[0].cells.length; j++) {
         const td = row?.cells[j];
         cell(x + (j ? first + (j-1)*col : 0), y + r*rowHeight, j ? col : first, rowHeight,
-          td?.textContent ?? "", td?.tagName === "TH", Math.min(rowHeight*.78, td?.tagName === "TH" ? 14 : 18), !j);
+          td?.textContent ?? "", td?.tagName === "TH", Math.min(rowHeight*.78, td?.tagName === "TH" ? 14 : 18), !j, !j);
       }
     }
   }
@@ -113,11 +124,12 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   }
 
   let y = margin;
+  const infoWidth = board ? 554 : 468;
   if (board) {
     const meta = [["試合日", notes.date?.replace(/-/g," / ")], ["大会名", notes.event], ["場所", notes.place]];
     meta.forEach(([key,value],i) => {
       cell(margin, y + 30*i, 78, 30, key, true, 14);
-      cell(margin + 78, y + 30*i, 390, 30, value || "", false, 18, true);
+      cell(margin + 78, y + 30*i, infoWidth - 78, 30, value || "", false, 18, true, true);
     });
   } else {
     cell(margin, y, 78, 90, "試合メモ", true, 14);
@@ -125,17 +137,20 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
     if (notes.memo) drawNote(notes.memo, margin + 78, y, 390, 90, 18);
   }
   const summary = board ?? sheet.querySelector<HTMLTableElement>(".comparison table")!;
-  smallTable(summary, margin + 482, y, inner - 482, 90, 3);
+  smallTable(summary, margin + infoWidth + 14, y, inner - infoWidth - 14, 90, 3);
   y += 100;
   cell(margin, y, 76, 38, side, true);
-  cell(margin+76, y, inner - 152, 38, title, false, 23, true);
+  cell(margin+76, y, inner - 152, 38, title, false, 23, true, true);
   cell(width-margin-76, y, 76, 38, (page+1)+" / 2", true, 15);
   y += 38;
 
   const weights = [...grid.querySelectorAll<HTMLElement>("thead .output-col-inning")].map(th => Number(th.dataset.width));
   const innings = weights.length;
-  const unitWidth = (inner - 248 - 6*34 - 130) / weights.reduce((sum, weight) => sum + weight, 0);
-  const sizes = [34,94,24,24,24,24,24,...weights.map(weight => weight * unitWidth),...Array<number>(6).fill(34),130];
+  const statCount = grid.querySelectorAll("thead .bat-stat").length;
+  const remaining = inner - 248 - statCount*34;
+  const noteWidth = Math.max(130, remaining - 66*innings);
+  const unitWidth = (remaining - noteWidth) / weights.reduce((sum, weight) => sum + weight, 0);
+  const sizes = [34,94,24,24,24,24,24,...weights.map(weight => weight * unitWidth),...Array<number>(statCount).fill(34),noteWidth];
   const rows = [...grid.tBodies[0].rows];
   const pitchRows = pitchers.rows.length;
   const pitchHeight = Math.min(248, pitchRows * 24);

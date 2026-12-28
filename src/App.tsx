@@ -24,7 +24,7 @@ import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { buildGameSummary, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
-  addDelivery, battingTotals, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
+  addDelivery, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
   advanceRunner,
   applyFieldOut,
@@ -1034,7 +1034,6 @@ export function App() {
                         <span className="player-name-text">{pitcherText}</span>
                         <span className="edit-cue" aria-hidden="true" />
                       </b>
-                      <small className="live-pitches">{!activePitcher && "不明計 "}{pitchCount}球</small>
                     </button>
                     <div className="batter-row">
                       <img className="batter-icon" src={batterAsset(ownBatting)} alt="" />
@@ -1055,6 +1054,7 @@ export function App() {
 
             <FieldStage
               state={state}
+              pitchCount={pitchCount}
               displayOwnScore={scoreBoardState.game.ownScore}
               displayOpponentScore={scoreBoardState.game.opponentScore}
               fieldSelection={fieldSelection}
@@ -1776,12 +1776,12 @@ function TitleScreen({
 
 const battingColumns = [
   ["appearances", "打席"], ["runs", "得点"], ["hits", "安打"],
-  ["walks", "四球"], ["hbp", "死球"], ["strikeouts", "三振"]
+  ["rbi", "打点"], ["steals", "盗塁"], ["walks", "四球"], ["hbp", "死球"], ["strikeouts", "三振"]
 ] as const;
 
 function Scoreboard({ state, inningCount }: { state: AppState; inningCount: number }) {
   const teams: TeamKey[] = state.ownTeam.battingSide === "top" ? ["own", "opponent"] : ["opponent", "own"];
-  const name = (key: TeamKey) => key === "own" ? state.ownTeam.shortName || state.ownTeam.name || "自チーム" : getOpponentName(state);
+  const name = (key: TeamKey) => key === "own" ? state.ownTeam.name || state.ownTeam.shortName || "自チーム" : getOpponentName(state);
   const innings = Array.from({ length: inningCount }, (_, i) => i + 1);
   const entries = getLatestScoreLogEntries(state.scoreLog).map(item => item.entry);
   const inningHeaders = innings.map(i => <th key={i}>{i}</th>);
@@ -1794,7 +1794,7 @@ function Scoreboard({ state, inningCount }: { state: AppState; inningCount: numb
           <thead><tr><th>回別得点</th>{inningHeaders}<th>計</th><th>安打</th></tr></thead>
           <tbody>{teams.map(key => {
             const group = entries.filter(e => e.teamKey === key);
-            return <tr key={key}><td>{name(key)}</td>{innings.map(i => {
+            return <tr key={key}><td><span className="score-team">{name(key)}</span></td>{innings.map(i => {
               const inning = group.filter(e => e.inning === i);
               return <td key={i}>{played(key, i) || inning.length ? battingTotals(inning).runs : ""}</td>;
             })}<td>{key === "own" ? state.game.ownScore : state.game.opponentScore}</td><td>{battingTotals(group).hits}</td></tr>;
@@ -1811,17 +1811,17 @@ function TeamComparison({ state, teams }: { state: AppState; teams: TeamKey[] })
     <div className="stat-scroll">
       <table className="inning-stats" aria-label="両チームの打撃成績">
         <thead><tr>
-          {["打撃成績", "打席", "安打", "二塁打", "三塁打", "本塁打", "四球", "死球", "三振"].map(label => <th key={label}>{label}</th>)}
+          {["打撃成績", "打席", "安打", "二塁打", "三塁打", "本塁打", "打点", "盗塁", "四球", "死球", "三振"].map(label => <th key={label}>{label}</th>)}
         </tr></thead>
         <tbody>{teams.map(team => {
           const records = entries.filter(e => e.teamKey === team);
           const totals = battingTotals(records);
           const hits = records.map(e => getScoreHitType(e.marks, e.hitType));
-          const name = team === "own" ? state.ownTeam.shortName || state.ownTeam.name || "自チーム" : getOpponentName(state);
+          const name = team === "own" ? state.ownTeam.name || state.ownTeam.shortName || "自チーム" : getOpponentName(state);
           return <tr key={team}>
-            <td>{name}</td><td>{totals.appearances}</td><td>{totals.hits}</td>
+            <td><span className="score-team">{name}</span></td><td>{totals.appearances}</td><td>{totals.hits}</td>
             {["two-base", "three-base", "home-run"].map(type => <td key={type}>{hits.filter(hit => hit === type).length}</td>)}
-            <td>{totals.walks}</td><td>{totals.hbp}</td><td>{totals.strikeouts}</td>
+            <td>{totals.rbi}</td><td>{totals.steals}</td><td>{totals.walks}</td><td>{totals.hbp}</td><td>{totals.strikeouts}</td>
           </tr>;
         })}</tbody>
       </table>
@@ -1836,7 +1836,7 @@ function PitchTable({ state, defense, inningCount, totals, slots }: {
   const innings = Array.from({ length: inningCount }, (_, i) => i + 1);
   const played = (i: number) => i < state.game.inning || (i === state.game.inning &&
     (state.game.half === "裏" || getBattingTeamKey(state) === batting));
-  const name = defense === "own" ? state.ownTeam.shortName || state.ownTeam.name || "自チーム" : getOpponentName(state);
+  const name = defense === "own" ? state.ownTeam.name || state.ownTeam.shortName || "自チーム" : getOpponentName(state);
   const { rows, estimated } = totals;
   const order = defense === "own" ? state.ownOrder : state.opponentOrder;
   const pitchers = [...rows.entries()];
@@ -1881,13 +1881,20 @@ interface SheetProps {
   onRequestConfirm: (message: string, onConfirm: () => void) => void;
 }
 
+function Pencil() {
+  return <svg aria-hidden="true" className="sheet-pencil" width="13" height="13" viewBox="0 0 16 16"
+    fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+    <path d="M2 14l1-4 9-9 3 3-9 9zM10 3l3 3M3 10l3 3" />
+  </svg>;
+}
+
 function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) => void }) {
   const { state, teamKey, setTeamKey, notes } = props;
   const teams: TeamKey[] = state.ownTeam.battingSide === "top" ? ["own", "opponent"] : ["opponent", "own"];
   const root = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const inningCount = Math.max(12, state.game.inning, ...state.scoreLog.map(e => e.inning));
+  const inningCount = Math.max(7, state.game.inning, ...state.scoreLog.map(e => e.inning));
   const pitching = useMemo(() => ({
     own: pitchingTotals(state, "opponent"),
     opponent: pitchingTotals(state, "own")
@@ -1926,13 +1933,13 @@ function ScoreOutputView(props: SheetProps & { setTeamKey: (teamKey: TeamKey) =>
         {i === 0 && <>
           <div className="game-details">
             {([["date","試合日"], ["event","大会名"], ["place","場所"]] as const).map(([field, label]) =>
-              <label key={field}>{label}<input type={field === "date" ? "date" : "text"} value={notes[field] ?? ""}
+              <label key={field}>{label}<Pencil /><input onBlur={e => { e.currentTarget.scrollLeft = 0; }} type={field === "date" ? "date" : "text"} value={notes[field] ?? ""}
                 onChange={e => props.onNote(field, e.currentTarget.value)} /></label>)}
           </div>
           <Scoreboard state={state} inningCount={inningCount} />
         </>}
         {i === 1 && <>
-          <label className="game-memo">試合メモ
+          <label className="game-memo">試合メモ<Pencil />
             <textarea value={notes.memo ?? ""} onChange={e => props.onNote("memo", e.currentTarget.value)} />
           </label>
           <TeamComparison state={state} teams={teams} />
@@ -1949,6 +1956,7 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfir
   const order = teamKey === "own" ? state.ownOrder : state.opponentOrder;
   const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
   const records = entries.map(({entry}) => entry);
+  const credits = runsBattedIn(records);
   const doublePlays = getDoublePlayParts(state.scoreLog);
   const entryByKey = new Map(entries.map((record) => [getScoreLogKey(record.entry), record]));
   const battingOrderSlots = Array.from({ length: 9 }, (_, index) => index + 1);
@@ -1993,7 +2001,7 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfir
   }
 
   function statCells(group: ScoreLogEntry[], total = false) {
-    const stats = battingTotals(group);
+    const stats = battingTotals(group, credits);
     return battingColumns.map(([key]) => <td key={key} className="bat-stat">{group.length || total ? stats[key] : ""}</td>);
   }
 
@@ -2081,6 +2089,7 @@ function ScoreGrid({ state, teamKey, notes, onNote, onRedoAtBat, onRequestConfir
                     })}
                   {statCells(player ? records.filter(e => e.battingOrder === battingOrder && sameBatter(player, e)) : [])}
                   {playerIndex === 0 && <td className="output-cell output-cell-supplement" rowSpan={slotPlayers.length}>
+                    <Pencil />
                     <textarea aria-label={battingOrder + "番の補足"} key={teamKey}
                       value={notes[teamKey + "-" + battingOrder] ?? ""}
                       onChange={event => onNote(teamKey + "-" + battingOrder, event.currentTarget.value)} />
@@ -2233,6 +2242,7 @@ function RunnerScoreStrip({
 
 function FieldStage({
   state,
+  pitchCount,
   displayOwnScore,
   displayOpponentScore,
   fieldSelection,
@@ -2257,6 +2267,7 @@ function FieldStage({
   setFieldSelection
 }: {
   state: AppState;
+  pitchCount: number;
   displayOwnScore: number;
   displayOpponentScore: number;
   fieldSelection: string | null;
@@ -5581,7 +5592,10 @@ function FieldStage({
 
       <aside className="broadcast-board" aria-label="broadcast board">
         <div className="broadcast-inning">
-          {`${state.game.inning} 回 ${state.game.half}`}
+          <span>{state.game.inning}回{state.game.half}</span>
+          <span className="live-pitches" aria-label={(pitcherNumber(state) ? "投球数 " : "投手不明の合計 ") + pitchCount + "球"}>
+            {!pitcherNumber(state) && "計"}{pitchCount}球
+          </span>
         </div>
         <div className="broadcast-score">
           <span className={`team side-left ${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].name}</span>

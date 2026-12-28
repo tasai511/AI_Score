@@ -858,6 +858,7 @@ function countPathCommand(path, command) {
   const classified = rules.classifyCurrentPlaySteals(double);
   assert.deepEqual(double, raw, "Live preview must not mutate the original state");
   assert.equal(classified.scoreLog.length, 2);
+  assert.equal(rules.battingTotals(classified.scoreLog).steals, 2);
   assert.deepEqual(classified.scoreLog.map(stealNotes).map((notes) => notes.map((mark) => [mark.text, mark.area])), [
     [["DS", "third"]], [["DS", "second"]]
   ]);
@@ -908,6 +909,8 @@ function countPathCommand(path, command) {
   const triple = rules.classifyCurrentPlaySteals(moved);
   assert.deepEqual(triple.scoreLog.map((entry) => entry.marks.filter((mark) => mark.kind === "note" && mark.text === "TS").map((mark) => mark.area)),
     [["home"], ["third"], ["second"]]);
+  assert.equal(rules.battingTotals(triple.scoreLog).steals, 3);
+  assert.equal(rules.battingTotals(triple.scoreLog).rbi, 0);
   assert.equal(rules.recountScoresFromLog(triple.scoreLog).own, 1);
   assert.equal(triple.scoreLog[0].marks.filter((mark) => mark.kind === "score").length, 1);
   assert.deepEqual(rules.refreshScoreLogWithRunners(triple).scoreLog, triple.scoreLog);
@@ -1143,6 +1146,7 @@ function countPathCommand(path, command) {
     const preview = rules.classifyCurrentPlay(home(third), [verdict]);
     const settled = confirmLoggedPlate(rules.applyFieldOut(preview, "batter", verdict.resultLabel, verdict.destination, verdict.flyOut));
     assert.equal(number(settled), "②");
+    assert.equal(rules.battingTotals(settled.scoreLog).rbi, 1);
   }
   for (const reason of ["steal", "passed-ball", "balk", "error", "runner-interference"]) {
     assert.equal(number(rules.classifyCurrentPlay(home(third, reason))), "2");
@@ -1372,5 +1376,15 @@ function countPathCommand(path, command) {
   const pick = rules.pitchingTotals(picked, "own");
   assert.equal(pick.rows.get("22").outs, 1);
   assert.equal(pick.sum.batters, 1);
+}
+{
+  const loaded = makeWalkGame(12).state;
+  const slam = confirmLoggedPlate(rules.applyHomeRun(loaded, "8"));
+  const credits = rules.runsBattedIn(slam.scoreLog);
+  assert.equal(rules.battingTotals(slam.scoreLog).rbi, 13);
+  assert.equal(rules.battingTotals([slam.scoreLog[3]], credits).rbi, 1);
+  assert.equal(rules.battingTotals([slam.scoreLog[12]], credits).rbi, 4);
+  const caught = rules.applyFieldOut(makeWalkGame(1).state, "first", "CS 2-4", "second");
+  assert.equal(rules.battingTotals(caught.scoreLog).steals, 0);
 }
 console.log("scoreRules covered tests passed");
