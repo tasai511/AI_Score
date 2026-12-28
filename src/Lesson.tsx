@@ -20,7 +20,7 @@ const steps = {
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球はボール。一塁ランナーが走りました。まず「ボール」をタップ。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁の赤いランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
-  saveSteal: [confirm, "盗塁成功", "二塁でセーフ！「確定」で投球と盗塁を一緒に記録します。打席は引き続き2番です。"],
+  saveSteal: [confirm, "盗塁成功", "二塁でセーフ！二塁のマスの「S」は盗塁の記録です。「確定」で投球と盗塁を一緒に記録しましょう。"],
   advanceTip: [".runner-button.runner-second", "進んだ理由がわからないとき", "盗塁のほかに、キャッチャーがボールをそらして進むこともあります。迷ったら、まずアウトかセーフだけ記録しましょう。あとで「スコア出力」で補足を書いたり、マスをタップして修正できます。"],
   short: [".pos-short", "ショートゴロ", "2番がショートにゴロを打ちました。最初に打球を取った「6」をタップ。"],
   throw: [".pos-first", "一塁手へ送球", "ゴロは「ノーキャッチ」のままです。送球を受けた一塁手の帽子「3」をタップ。"],
@@ -87,11 +87,15 @@ export function lessonDestination(step: keyof typeof steps) {
   return steps[step][3];
 }
 
-export function Lesson({step, waiting, onExit, nextReady, onNext}: {
-  nextReady: boolean; onNext?: () => void;
+export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
+  reviewHit: boolean; nextReady: boolean; onNext?: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
-  const [selector,title,message,destination] = steps[step];
+  // Keep the first hit on step 10 until the learner has reviewed the result.
+  const displayStep = reviewHit ? "center" : step;
+  const [selector,title,message,destination]: Instruction = reviewHit
+    ? [".score-cell", steps.center[1], "右上の「8」はセンター、赤い線はヒットで一塁まで進んだ記録です。確認したら「次へ」をタップしましょう。"]
+    : steps[step];
   const order = Object.keys(steps);
   const editing = step === "opponent" || step === "note";
   const origin = useRef<HTMLDivElement>(null);
@@ -171,7 +175,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
     const guard = (e: Event) => {
       const node = e.target as Element;
-      if (node.closest(".lesson-coach, .play-popup") || (step !== "reviewOrder" && step !== "advanceTip" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup") || (!reviewHit && step !== "reviewOrder" && step !== "advanceTip" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -216,7 +220,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
     };
-  },[step,selector,destination,waiting,onExit,editing]);
+  },[step,reviewHit,selector,destination,waiting,onExit,editing]);
   return <>
     {editing && <div className="lesson-origin" ref={origin} aria-hidden="true" />}
     <div className="lesson-ring" ref={ring} aria-hidden="true" hidden />
@@ -228,7 +232,7 @@ export function Lesson({step, waiting, onExit, nextReady, onNext}: {
       </g>
     </svg>}
     <aside className="lesson-coach" ref={box} aria-label="使い方">
-      <header><span>練習　{order.indexOf(step)+1} / {order.length}</span>
+      <header><span>練習　{order.indexOf(displayStep)+1} / {order.length}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
       {editing && <span className="lesson-prompt">{step === "opponent" ? "背番号に「7」を入力" : "補足を入力"}</span>}

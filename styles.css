@@ -3589,10 +3589,21 @@ button { touch-action: manipulation; }
 main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-origin { position: absolute; top: 0; left: 0; pointer-events: none; }
 .lesson-origin ~ :is(.lesson-ring, .lesson-coach) { position: absolute; }
+/* Keep the first hit framed through 確定 and pair batter/runner updates. */
+[data-guide] [data-updated] .runner-score-matrix::after,
+[data-guide="play"]:has([data-updated]) .score-cell::after,
+[data-guide="hit"] .score-cell::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 3px solid #ffcf4f;
+  border-radius: 12px;
+  box-shadow: 0 0 0 2px #fff7d3;
+}
 [data-guide="pitches"] .score-cell::after {
   content: ""; position: absolute; inset: 0 0 0 25.33%; background: #062621a6;
 }
-[data-guide] .score-cell,
+[data-guide]:not([data-guide="runner"]) .score-cell,
 [data-guide] .runner-score-card[data-updated] .runner-score-matrix {
   transform: translateY(var(--lesson-score-offset, 0px));
   z-index: 3001;

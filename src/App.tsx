@@ -271,6 +271,7 @@ export function App() {
   const historyStackRef = useRef<AppState[]>([]);
   const playSnapshotTaken = useRef(false);
   const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
+  const [hitReviewed, setHitReviewed] = useState(false);
   const [advanceTipDone, setAdvanceTipDone] = useState(false);
   const [lessonNoteDone, setLessonNoteDone] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -358,6 +359,7 @@ export function App() {
     closeDialog();
     setDragging(null);
     setState(initialState);
+    setHitReviewed(false);
     setAdvanceTipDone(false);
     setLessonNoteDone(false);
     setNotes({});
@@ -459,9 +461,7 @@ export function App() {
   const latestHistorySnapshot = historyStackRef.current.length > 0 ? historyStackRef.current[historyStackRef.current.length - 1] : null;
   const scoreDisplayState = needsPlateConfirm && latestHistorySnapshot ? latestHistorySnapshot : state;
   const scoreBoardState = liveScorePreviewActive ? state : scoreDisplayState;
-  // Keep the strip stable against the pre-play arrangement only while an input awaits 確定;
-  // otherwise mirror the live bases (a stale snapshot here left runners showing after the
-  // side change and hid a freshly reached runner after confirm).
+  // Use the pre-play runners for identity, including runners now home or out.
   const runnerScoreBaseState = needsPlateConfirm && latestHistorySnapshot ? latestHistorySnapshot : state;
   const currentPitcher =
     state.ownOrder.find((player) => player.jerseyNumber === state.game.currentPitcherJerseyNumber) ??
@@ -973,6 +973,7 @@ export function App() {
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection,
     lessonNoteDone, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson) : null;
+  const reviewHit = lesson === "saveHit" && !hitReviewed;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">
@@ -1080,8 +1081,9 @@ export function App() {
 
         {activeTab === "score" && (
           <section className="view score-view" data-view="score"
-            data-guide={!lesson ? undefined :
-              ["strike", "saveStrike", "foul", "saveFoul", "ball", "steal", "reason", "saveSteal", "catchFoul"].includes(lesson)
+            data-guide={!lesson ? undefined : lesson === "saveHit" ? "hit" :
+              lesson === "saveSteal" ? "runner" :
+              ["strike", "saveStrike", "foul", "saveFoul", "ball", "steal", "reason", "catchFoul"].includes(lesson)
                 ? "pitches" : needsPlateConfirm ? "play" : undefined}>
             <section className="player-row" aria-label="current players">
               <div className="player-summary-card">
@@ -1234,15 +1236,17 @@ export function App() {
         )}
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
-      {lesson && <Lesson step={lesson} onExit={leaveGame}
-        nextReady={lesson === "opponent" ? state.opponentOrder[0].jerseyNumber === "7"
+      {lesson && <Lesson step={lesson} reviewHit={reviewHit} onExit={leaveGame}
+        nextReady={reviewHit ? Boolean(state.game.runners.first) && !plateActionsLocked
+          : lesson === "opponent" ? state.opponentOrder[0].jerseyNumber === "7"
           : lesson !== "note" || Boolean(notes["own-1"]?.trim())}
-        onNext={lesson === "roster" ? () => setOrderLesson("swap")
+        onNext={reviewHit ? () => setHitReviewed(true)
+          : lesson === "roster" ? () => setOrderLesson("swap")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
           : lesson === "note" ? () => setLessonNoteDone(true) : undefined}
-        waiting={["saveHit","throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
+        waiting={["throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
           <div className="confirm-panel">
@@ -2386,6 +2390,19 @@ function RunnerScoreStrip({
     { key: "second", label: "2塁", ...getCurrentRunnerEntryById(getRunnerForScoreStrip(baseState.game.runners.second)) },
     { key: "first", label: "1塁", ...getCurrentRunnerEntryById(getRunnerForScoreStrip(baseState.game.runners.first)) }
   ];
+  // Show safe runners at their live bases before 確定. Keep the source
+  // for scoring and out decisions. If a finisher still needs that slot,
+  // retain the original arrangement so neither record is hidden.
+  const locations = new Map<BaseKey, typeof runnerCells[number]>();
+  for (const cell of runnerCells) {
+    if (!cell.runner) continue;
+    const at = getPendingRunnerOut(cell.runner, cell.key) ? cell.key : cell.currentBase ?? cell.key;
+    if (locations.has(at)) {
+      locations.clear();
+      break;
+    }
+    locations.set(at, cell);
+  }
   const inningEndingOutIndex = pendingOuts.findIndex((_, index) => Math.min(3, state.game.outs + index + 1) === 3);
   const inningEndsWithPendingOut = inningEndingOutIndex >= 0;
 
@@ -2412,16 +2429,18 @@ function RunnerScoreStrip({
 
   return (
     <section className="runner-score-strip" aria-label="runner score cells">
-      {runnerCells.map((cell) => {
+      {runnerCells.map((slot) => {
+        const cell = !locations.size ? slot : locations.get(slot.key) ??
+          { ...slot, runner: null, currentBase: null, loggedEntry: null };
         const pendingOut = cell.runner ? getPendingRunnerMark(cell.runner, cell.key) : null;
         const loggedMarks = cell.loggedEntry && pendingOut?.destination === "home" && pendingOut.outNumber
           ? buildHomeRunnerOutMarks(cell.loggedEntry.marks, pendingOut.resultLabel, pendingOut.outNumber)
           : cell.loggedEntry?.marks;
         return (
-          <article className={`runner-score-card${cell.runner ? " occupied" : ""}`} key={cell.key}
+          <article className={`runner-score-card${cell.runner ? " occupied" : ""}`} key={slot.key}
             data-updated={cell.runner && (pendingOut || cell.currentBase !== cell.key) ? true : undefined}>
             <div className="runner-score-title">
-              <span>{cell.label}</span>
+              <span>{slot.label}</span>
               {cell.runner && <b>{formatPlayerLabel(cell.runner)}</b>}
             </div>
             {cell.loggedEntry ? (
