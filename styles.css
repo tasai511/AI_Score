@@ -3337,7 +3337,8 @@ i.red {
   text-align: center; font: 400 13px/15px var(--score-pen); color: black; padding: 0;
 }
 .output-grid tfoot th { height: 26px; color: var(--scorebook-green); }
-.output-grid tfoot td.output-cell-supplement { position: relative; height: 40px; }
+.output-grid tfoot td.output-cell-supplement { position: relative; }
+.output-grid tfoot textarea { line-height: 21px; }
 .game-tables.pitching { gap: 2px; }
 .phone-shell:has(.output-view) { overflow: clip; }
 .sheet-toolbar {
@@ -3398,7 +3399,11 @@ i.red {
   .comparison .inning-stats th { font-size: 10px; }
 }
 
-/* Both stat sheets use the same fixed grid, including extra innings. */
+/* Keep each grid uniform, sized for its longest heading. */
+.comparison { --stat-width: 36px; }
+.pitching { --stat-width: 44px; }
+.pitching .inning-stats thead th:nth-child(6) { font-size: 10px; }
+.pitching .inning-stats tr > td:nth-child(3) { font-size: 12px; }
 :is(.comparison, .pitching) .inning-stats {
   table-layout: fixed;
   width: 100%;
@@ -3411,9 +3416,9 @@ i.red {
   text-overflow: ellipsis;
 }
 :is(.comparison, .pitching) .inning-stats tr > :is(td,th):not(:first-child) {
-  width: 52px;
-  min-width: 52px;
-  padding-inline: 2px;
+  width: var(--stat-width);
+  min-width: var(--stat-width);
+  padding-inline: 1px;
   height: 27px;
 }
 .pitching .inning-stats tr > :nth-child(12) { border-left: 2px solid var(--scorebook-green); }
