@@ -2125,7 +2125,9 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
       const left = Math.max(10, Math.min(center - dialog.offsetWidth / 2, window.innerWidth - dialog.offsetWidth - 10));
       const above = cell.top > window.innerHeight - cell.bottom;
       const space = above ? cell.top : window.innerHeight - cell.bottom;
-      const floating = space >= 230;
+      // Keep the practice instructions and both buttons visible on short screens.
+      if (lesson) dialog.style.maxHeight = "none";
+      const floating = space >= (lesson ? dialog.offsetHeight + 26 : 230);
       dialog.style.maxHeight = (floating ? space - 26 : window.innerHeight - 40) + "px";
       dialog.style.left = left + "px";
       dialog.style.top = (floating ? above ? cell.top - dialog.offsetHeight - 12 : cell.bottom + 12 :
@@ -2137,9 +2139,9 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
     place();
     window.addEventListener("resize", place);
     return () => { window.removeEventListener("resize", place); dialog.close(); };
-  }, [anchor]);
+  }, [anchor, lesson]);
   return <dialog ref={ref} className="play-popup" aria-label="打席の解説"
-    onCancel={onClose} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    onCancel={onClose} onClick={e => { if (!lesson && e.target === e.currentTarget) onClose(); }}>
     <div className="play-content">
       <header>{entry.inning}回{half}　{entry.battingOrder}番　{entry.pinchHitFor && "代打 "}
         {entry.playerName || (entry.jerseyNumber ? "#" + entry.jerseyNumber : "")}
@@ -2151,9 +2153,12 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
         {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
         {!lesson && !onEdit && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
+      {lesson && <p className="play-lesson-tip" id="play-lesson-tip">
+        「修正」でこの打席の記録を直せます。<br />今は「閉じる」をタップしましょう。
+      </p>}
       <footer>
-        <button type="button" onClick={onClose}>閉じる</button>
-        {onEdit && <button type="button" onClick={onEdit}><Pencil />修正</button>}
+        <button type="button" onClick={onClose} aria-describedby={lesson ? "play-lesson-tip" : undefined}>閉じる</button>
+        {(lesson || onEdit) && <button type="button" disabled={lesson} onClick={onEdit}><Pencil />修正</button>}
       </footer>
     </div>
   </dialog>;

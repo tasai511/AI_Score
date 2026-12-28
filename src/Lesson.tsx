@@ -49,7 +49,7 @@ const steps = {
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。まずはドリームの5打席を見てみましょう。"],
   note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "記号で表しにくいプレーは、ここに見たままを書き残せます。"],
-  explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップして、ヒットから盗塁、ホームに帰るまでの解説を読みましょう。読み終えたら「閉じる」をタップ。"],
+  explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップして、ヒットから盗塁、ホームに帰るまでの解説を読みましょう。"],
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。よくわからない事が起きた時はスルーして後で修正、補足できます。"]
 } satisfies Record<string, Instruction>;
 
