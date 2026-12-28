@@ -1527,34 +1527,13 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
 }
 
 function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: number, key: string) {
-  if (symbol === "\u2715") {
-    return (
-      <g className="score-symbol-shape score-symbol-stroke" transform={`translate(${x} ${y}) scale(${scale})`} key={key}>
-        <path d="M -26 -26 L 26 26" />
-        <path d="M 26 -26 L -26 26" />
-      </g>
-    );
-  }
-
-  if (symbol === "\u25cf") {
-    return (
-      <g className="score-symbol-shape score-symbol-fill" transform={`translate(${x} ${y}) scale(${scale})`} key={key}>
-        <circle cx="0" cy="0" r="26" />
-      </g>
-    );
-  }
-
-  if (symbol === "\u25b3") {
-    return (
-      <g className="score-symbol-shape score-symbol-stroke" transform={`translate(${x} ${y}) scale(${scale})`} key={key}>
-        <path d="M 0 -31.2 L 36 31.2 L -36 31.2 Z" />
-      </g>
-    );
-  }
-
+  // Keep persisted pitch codes unchanged. Match the ink size across Yomogi's
+  // narrow multiplication sign and full-width circle and triangle.
+  const glyph = symbol === "✕" ? "×" : symbol === "●" ? "○" : symbol;
+  const size = glyph === "×" ? 108 : glyph === "○" ? 74 : glyph === "△" ? 82 : 140;
   return (
-    <text className="score-symbol" x={x} y={y} key={key} style={{ fontSize: `${140 * scale}px` }}>
-      {symbol}
+    <text className="score-symbol" x={x} y={y - 2 * scale} key={key} style={{ fontSize: `${size * scale}px` }}>
+      {glyph}
     </text>
   );
 }

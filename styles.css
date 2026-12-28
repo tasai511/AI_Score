@@ -1160,22 +1160,6 @@ i.red {
   font-size: 128px;
 }
 
-.score-symbol-shape {
-  color: #111;
-}
-
-.score-symbol-stroke path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 10;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.score-symbol-fill circle {
-  fill: currentColor;
-}
-
 .matrix-play {
   fill: #111;
   font-size: 160px;
