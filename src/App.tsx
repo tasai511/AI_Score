@@ -270,6 +270,7 @@ export function App() {
   const [historyDepth, setHistoryDepth] = useState(0);
   const historyStackRef = useRef<AppState[]>([]);
   const playSnapshotTaken = useRef(false);
+  const [showIntro, setShowIntro] = useState(false);
   const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
   const [advanceTipDone, setAdvanceTipDone] = useState(false);
   const [outputLesson, setOutputLesson] = useState<"note" | "explain" | "finish">("note");
@@ -302,6 +303,7 @@ export function App() {
     setHint(false);
     const id = lesson ? practiceId : createNewGameId();
     const freshState = lesson ? practiceState() : structuredClone(initialState);
+    setShowIntro(lesson);
     if (lesson) {
       setOrderLesson("roster");
       freshState.opponentOrder = structuredClone(initialState.opponentOrder);
@@ -318,6 +320,15 @@ export function App() {
     clearPitchHistory();
     setActiveTab("order");
     setCurrentGameId(id);
+  }
+
+  function nextIntroTab() {
+    if (activeTab === "order") setActiveTab("score");
+    else if (activeTab === "score") setActiveTab("output");
+    else {
+      setShowIntro(false);
+      setActiveTab("order");
+    }
   }
 
   function handleResumeGame(id: string) {
@@ -358,6 +369,7 @@ export function App() {
     closeDialog();
     setDragging(null);
     setState(initialState);
+    setShowIntro(false);
     setAdvanceTipDone(false);
     setOutputLesson("note");
     setNotes({});
@@ -972,6 +984,18 @@ export function App() {
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts.length > 0, fieldSelection,
     outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson) : null;
   const reviewHit = lesson === "center" && needsPlateConfirm;
+  const lessonGuide = (() => {
+    if (!lesson || showIntro || activeTab !== "score") return;
+    if (lesson === "saveSteal") return "runner";
+    if (["saveStrike", "foul", "saveFoul", "steal", "reason", "catchFoul"].includes(lesson)) {
+      return state.plate.pitches.some(Boolean) ? "pitches" : undefined;
+    }
+    if (!needsPlateConfirm) return;
+    // A field animation may start before the first mark has been drawn.
+    const marks = buildCurrentScoreCellMarks(state, pendingFieldOuts);
+    if (!marks.some(mark => mark.kind !== "pitch")) return;
+    return reviewHit ? "hit" : "play";
+  })();
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">
@@ -1078,11 +1102,7 @@ export function App() {
         )}
 
         {activeTab === "score" && (
-          <section className="view score-view" data-view="score"
-            data-guide={!lesson ? undefined : reviewHit ? "hit" :
-              lesson === "saveSteal" ? "runner" :
-              ["strike", "saveStrike", "foul", "saveFoul", "ball", "steal", "reason", "catchFoul"].includes(lesson)
-                ? "pitches" : needsPlateConfirm ? "play" : undefined}>
+          <section className="view score-view" data-view="score" data-guide={lessonGuide}>
             <section className="player-row" aria-label="current players">
               <div className="player-summary-card">
                 <div className="player-summary-main">
@@ -1235,9 +1255,10 @@ export function App() {
         )}
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
-      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} reviewHit={reviewHit} onExit={leaveGame}
+      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} onExit={leaveGame}
         nextReady={lesson !== "opponent" || state.opponentOrder[0].jerseyNumber === "7"}
-        onNext={lesson === "roster" ? () => setOrderLesson("swap")
+        onNext={showIntro ? nextIntroTab
+          : lesson === "roster" ? () => setOrderLesson("swap")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
@@ -1795,7 +1816,6 @@ function TitleScreen({
   onDeleteGame: (id: string) => void;
   onRequestConfirm: (message: string, onConfirm: () => void) => void;
 }) {
-  const intro = useRef<HTMLDialogElement>(null);
   const ordered = [...games].sort((a, b) => Number(a.id === sampleId) - Number(b.id === sampleId) || b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   return (
     <main className="phone-shell title-shell" aria-label="試合一覧">
@@ -1826,7 +1846,7 @@ function TitleScreen({
         </h1>
         <button type="button" className="title-new-game-button" onClick={onNewGame}>＋ 新規試合</button>
       </header>
-      <button type="button" className={"lesson-link" + (hint ? " first-visit" : "")} onClick={() => intro.current?.showModal()} aria-haspopup="dialog">
+      <button type="button" className={"lesson-link" + (hint ? " first-visit" : "")} onClick={onLesson}>
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/>
           <path d="M5 9L9 10M5 13L9 14M15 10L19 9M15 14L19 13"/>
@@ -1835,21 +1855,6 @@ function TitleScreen({
           {hint && <small>タップして練習。記録は残りません。</small>}</span>
         <span aria-hidden="true">›</span>
       </button>
-      <dialog ref={intro} className="lesson-coach lesson-intro" aria-labelledby="intro-heading">
-        <header>
-          <strong id="intro-heading">スコアのつけ方</strong>
-          <button type="button" onClick={() => intro.current?.close()}>閉じる</button>
-        </header>
-        <ol>
-          <li><span>試合前</span><div><b>オーダー</b>
-            <p>打順や守備位置を決めます。試合が始まってからでも入力できます。</p></div></li>
-          <li><span>試合中</span><div><b>スコア入力</b>
-            <p>投球や打球、走者の動きを見たまま記録します。</p></div></li>
-          <li><span>試合後</span><div><b>スコア出力</b>
-            <p>スコアを確認します。直したいプレーは、マスをタップして修正できます。</p></div></li>
-        </ol>
-        <button type="button" className="lesson-next" onClick={() => { intro.current?.close(); onLesson(); }}>次へ</button>
-      </dialog>
       <section className="title-game-list" aria-label="試合一覧">
         {games.length === 0 && <div className="title-empty">
           <img alt="" src="assets/school-field.svg" />

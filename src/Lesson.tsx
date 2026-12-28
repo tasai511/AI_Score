@@ -5,6 +5,12 @@ import type { AppState, RunnerDestination, TabKey } from "./types";
 const confirm = ".plate-confirm-button";
 const retire = '[data-play-key="base-first"] .danger-text';
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination];
+const intro = {
+  order: ['[data-tab="order"]', "試合前は「オーダー」", "打順や守備位置を決めます。まだ決まっていなければ、試合が始まってからでも入力できます。"],
+  score: ['[data-tab="score"]', "試合中は「スコア入力」", "投球や打球、ランナーの動きを見たままタップして記録します。"],
+  output: ['[data-tab="output"]', "試合後は「スコア出力」", "スコアを確認します。マスをタップするとプレーの解説が読めて、そこから修正もできます。"]
+} satisfies Record<TabKey, Instruction>;
+
 const steps = {
   roster: [".own-order .order-header", "ドリームの選手は登録済みです", "名前や背番号を入れ直す必要はありません。そのまま始めても、いつでも打順は変更できます。"],
   swap: [`.own-order [data-order-row="${initialState.ownOrder[1].rowId}"] .order-drag-handle`, "2番の選手を1番にしよう", "黄色い枠の中の6つの点を押さえて、上下に動かしてみましょう。最後に1番の行で指を離すと、次に進みます。"],
@@ -42,7 +48,7 @@ const steps = {
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   output: ['[data-tab="output"]', "スコアを見てみよう", "上の「スコア出力」をタップ。まずはドリームの5打席を見てみましょう。"],
-  note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "記号で表しにくいプレーは、ここに見たままを書き残せます。たとえば「センターが日差しでボールを見失った」などです。"],
+  note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "迷ったときは補足欄へ", "記号で表しにくいプレーは、ここに見たままを書き残せます。たとえば「妨害とのことだったけどよくわからなかった」などです。"],
   explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の得点を振り返ろう", "1番のマスをタップして、ヒットから盗塁、ホームに帰るまでの解説を読みましょう。読み終えたら「閉じる」をタップ。"],
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。よくわからない事が起きた時はスルーして後で修正、補足できます。"]
 } satisfies Record<string, Instruction>;
@@ -87,12 +93,12 @@ export function lessonDestination(step: keyof typeof steps) {
   return steps[step][3];
 }
 
-export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
-  reviewHit: boolean; nextReady: boolean; onNext?: () => void;
+export function Lesson({step, introTab, reviewHit, waiting, onExit, nextReady, onNext}: {
+  introTab?: TabKey; reviewHit: boolean; nextReady: boolean; onNext?: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
   // Keep the first hit on step 10 until the learner has reviewed the result.
-  const [selector,title,message,destination]: Instruction = reviewHit
+  const [selector,title,message,destination]: Instruction = introTab ? intro[introTab] : reviewHit
     ? [confirm, steps.center[1], "右上の「8」はセンター、赤い線はヒットで一塁まで進んだ記録です。確認したら「確定」をタップしましょう。"]
     : steps[step];
   const order = Object.keys(steps);
@@ -219,7 +225,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
     const guard = (e: Event) => {
       const node = e.target as Element;
-      if (node.closest(".lesson-coach, .play-popup") || (step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup") || (!introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -265,7 +271,7 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
     };
-  },[step,reviewHit,selector,destination,waiting,onExit,editing]);
+  },[step,introTab,reviewHit,selector,destination,waiting,onExit,editing]);
   return <>
     {editing && <div className="lesson-origin" ref={origin} aria-hidden="true" />}
     <div className="lesson-ring" ref={ring} aria-hidden="true" hidden />
@@ -277,12 +283,12 @@ export function Lesson({step, reviewHit, waiting, onExit, nextReady, onNext}: {
       </g>
     </svg>}
     <aside className="lesson-coach" ref={box} aria-label="使い方">
-      <header><span>練習　{order.indexOf(step)+1} / {order.length}</span>
+      <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite"><strong>{title}</strong><p>{waiting ? "バッターが一塁に向かっています。" : message}</p></div>
       {editing && <span className="lesson-prompt">背番号に「7」を入力</span>}
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
-        onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>次へ</button>}
+        onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>{introTab === "output" ? "練習を始める" : "次へ"}</button>}
     </aside>
   </>;
 }
