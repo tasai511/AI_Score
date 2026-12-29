@@ -159,13 +159,30 @@ const chordX = dx * halfChord / length;
 const chordY = dy * halfChord / length;
 export const INFIELD_ARC = `M ${-offsetX - chordX} ${-offsetY - chordY} A ${radius} ${radius} 0 1 0 ${chordX - offsetX} ${chordY - offsetY}`;
 
-function placeInfieldHit(visual: ScoreMarkVisual, shared: boolean, slash: boolean): ScoreMarkPlacement {
-  // Keep the chord on the line when making space for a pickoff or inning end.
-  const along = shared ? 0.715 : 0.5;
-  const scale = shared ? 0.49 : slash ? 0.74 : 1;
-  return { ...visual, scale,
+function placeInfieldHit(visual: ScoreMarkVisual, others: ScoreMarkVisual[], slash: boolean) {
+  // Slide the loop toward first base while keeping its chord on the hit line.
+  const out = others.length === 1 && others[0].mark.kind === "fielderOut" ? others[0].mark.text : "";
+  const tag = out === "T.O";
+  const withThrow = /^[1-9](?:-[1-9])+ T\.O$/.test(out);
+  let along = 0.5, scale = slash ? 0.74 : 1;
+  if (tag) {
+    along = slash ? 0.68 : 0.635;
+    scale = slash ? 0.68 : 0.78;
+  } else if (withThrow) {
+    along = 0.737;
+    scale = 0.59;
+  } else if (others.length) {
+    along = 0.715;
+    scale = 0.49;
+  }
+  const digit = tag || withThrow ? { text: visual.mark.text, y: 21, fontSize: 206 } : visual.lines[0];
+  const loop = { ...visual, scale, lines: [digit],
     x: FIRST_BASE_LINE.x1 + dx * along + offsetX * scale,
     y: FIRST_BASE_LINE.y1 + dy * along + offsetY * scale };
+  // T.O is outlined and painted last, so only the digit needs clearance.
+  // Half the tallest Yomogi digit including the 1.08 ink scale is < 0.41 em.
+  const clearance = tag ? (digit.y + digit.fontSize * 0.41) * scale + 4 : visual.height * scale / 2 + (withThrow ? 4 : 14);
+  return { loop, minV: loop.y - CELL_CENTER.y + clearance };
 }
 
 // Use conservative glyph widths so the fit also works with iOS/Android fonts.
@@ -388,10 +405,10 @@ export function layoutScoreMarks(
     const infield = items.findIndex(v => v.decoration === "infield");
     if (infield >= 0) {
       const [hit] = items.splice(infield, 1);
-      const loop = placeInfieldHit(hit, items.length > 0, showInningEndSlash);
-      placements.push(loop);
+      const placed = placeInfieldHit(hit, items, showInningEndSlash);
+      placements.push(placed.loop);
       if (!items.length) continue;
-      minV = loop.y - CELL_CENTER.y + loop.height * loop.scale / 2 + 14;
+      minV = placed.minV;
     }
     const pickoff = area !== "center" && area !== "home" && (ownAreas.includes(area) || laterAreas.includes(area))
       ? items.findIndex(v => v.mark.kind === "fielderOut" && /^[12]-[3456]( T\.O)?$/.test(v.mark.text)) : -1;

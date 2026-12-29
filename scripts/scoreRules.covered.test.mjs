@@ -1047,6 +1047,9 @@ function countPathCommand(path, command) {
     { marks: [hit("8", true)], own: ["first", "second", "third"] },
     ...["1","2","3","4","5","6"].map(n => ({ marks: [hit(n, false)], own: ["first"] })),
     { marks: [hit("6", false)], own: ["first"], slash: true },
+    ...["1","2","3","4","5","6"].flatMap(n => [false, true].map(slash => ({
+      marks: [hit(n, false), fielder("T.O", "first")], own: ["first"], slash
+    }))),
     { marks: [hit("6", false), fielder("1-3 T.O", "first")], own: ["first"] },
     { marks: [hit("6", false), fielder("1-3 T.O", "first")], own: ["first"], slash: true },
     { marks: [hit("9", true), note("①", "home"), { kind: "score", text: "E", area: "center" }], type: "home-run", own: ["first", "second", "third", "home"] },
@@ -1103,6 +1106,22 @@ function countPathCommand(path, command) {
     for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
       const a = placed[i], b = placed[j];
       if (a.area !== b.area) continue;
+      if (a.decoration === "infield" && b.mark.kind === "fielderOut" && b.mark.text.endsWith("T.O")) {
+        // Only the red rim may overlap the tag. Preserve the size of both
+        // black labels, including the throw on a pickoff.
+        const digit = a.lines[0], tag = b.lines[0];
+        const digitBottom = a.y + (digit.y + digit.fontSize * 0.41) * a.scale;
+        assert(digitBottom < b.y - b.height * b.scale / 2);
+        if (b.mark.text === "T.O") {
+          assert(digit.fontSize * a.scale >= (slash ? 135 : 155));
+          assert(tag.fontSize * b.scale >= (slash ? 75 : 120));
+        } else {
+          assert(a.y + a.height * a.scale / 2 < b.y - b.height * b.scale / 2);
+          assert(digit.fontSize * a.scale >= 120);
+          assert(tag.fontSize * b.scale >= (slash ? 100 : 135));
+        }
+        continue;
+      }
       const separatedX = Math.abs(b.x - a.x) >= (a.width * a.scale + b.width * b.scale) / 2;
       const separatedY = Math.abs(b.y - a.y) >= (a.height * a.scale + b.height * b.scale) / 2;
       assert(separatedX || separatedY, "labels in the same area never overlap");
