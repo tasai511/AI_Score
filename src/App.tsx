@@ -18,6 +18,7 @@ import type {
   TeamKey
 } from "./types";
 import { startCorrection, mergeCorrection, restoreCorrectionLineup } from "./correction";
+import { fieldHint } from "./fieldHints";
 import { fieldZones, ZoneIcon, BallAtPoint, zoneHitPath, type HitZone } from "./FieldMarks";
 import { downloadSheets } from "./scorePdf";
 import { ScoreLegend } from "./ScoreLegend";
@@ -109,27 +110,27 @@ const FIELD_IMAGE_WIDTH = 1254;
 const FIELD_IMAGE_HEIGHT = 1254;
 
 const FIELD_IMAGE_POINTS = {
-  "base-first": { x: 913.03, y: 657.66 },
-  "base-second": { x: 626.48, y: 370.22 },
-  "base-third": { x: 340.97, y: 657.66 },
-  "base-home": { x: 626.39, y: 966.2 },
-  "foul-zone-left": { x: 274, y: 812 },
-  "foul-zone-right": { x: 980, y: 812 },
-  "foul-zone-back": { x: 627, y: 1168 },
-  "position-1": { x: 627, y: 680 },
-  "position-2": { x: 627, y: 1054 },
-  "position-3": { x: 849, y: 598 },
-  "position-4": { x: 757, y: 413 },
-  "position-5": { x: 405, y: 598 },
-  "position-6": { x: 497, y: 413 },
-  "position-7": { x: 260, y: 294 },
-  "position-8": { x: 627, y: 248 },
-  "position-9": { x: 994, y: 294 },
-  "runner-slot-first": { x: 1030, y: 688 },
-  "runner-slot-second": { x: 753, y: 273 },
-  "runner-slot-third": { x: 224, y: 688 },
-  "batter-box-left": { x: 682.85, y: 920 },
-  "batter-box-right": { x: 571.47, y: 920 }
+  "base-first": { x: 913.03, y: 726.39 },
+  "base-second": { x: 626.48, y: 455.05 },
+  "base-third": { x: 340.97, y: 726.39 },
+  "base-home": { x: 626.39, y: 1017.65 },
+  "foul-zone-left": { x: 274, y: 852 },
+  "foul-zone-right": { x: 980, y: 852 },
+  "foul-zone-back": { x: 627, y: 1192 },
+  "position-1": { x: 627, y: 747 },
+  "position-2": { x: 627, y: 1101 },
+  "position-3": { x: 849, y: 670 },
+  "position-4": { x: 757, y: 495 },
+  "position-5": { x: 405, y: 670 },
+  "position-6": { x: 497, y: 495 },
+  "position-7": { x: 260, y: 271 },
+  "position-8": { x: 627, y: 229 },
+  "position-9": { x: 994, y: 271 },
+  "runner-slot-first": { x: 1030, y: 755 },
+  "runner-slot-second": { x: 753, y: 348 },
+  "runner-slot-third": { x: 224, y: 755 },
+  "batter-box-left": { x: 682.85, y: 974 },
+  "batter-box-right": { x: 571.47, y: 974 }
 } as const;
 
 function batterAsset(ownBatting: boolean) {
@@ -872,6 +873,8 @@ export function App() {
     return !next || getScoreLogKey(next.entry) !== nextKey;
   })();
 
+  const confirmLabel = correctionActive ? (lastCorrection ? "修正を確定" : endsPendingPlate ? "次へ" : "プレーを記録") : "確定";
+
   function handleConfirmPlate(finish = false) {
     if (contactPending) return;
     const withFieldOuts = pendingPlateState();
@@ -1160,6 +1163,9 @@ export function App() {
             </section>
 
             <FieldStage
+              practicing={practicing}
+              confirmLabel={confirmLabel}
+              thirdOut={state.game.outs + pendingFieldOuts.length >= 3}
               practiceDestination={lesson && lessonDestination(lesson)}
               previewRunnerChoices={lesson === "advanceTip"}
               practiceHomeThrow={lesson === "throwHome"}
@@ -1231,7 +1237,7 @@ export function App() {
                   )}
                   {needsPlateConfirm && (
                     <button className="plate-confirm-button" type="button" disabled={contactPending || retryNoCatch || retryFoulCatch} onClick={() => handleConfirmPlate(lastCorrection)}>
-                      {correctionActive ? (lastCorrection ? "修正を確定" : endsPendingPlate ? "次へ" : "プレーを記録") : "確定"}
+                      {confirmLabel}
                     </button>
                   )}
                 </>
@@ -2083,7 +2089,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v167</small>
+      <small className="app-version">v168</small>
     </main>
   );
 }
@@ -2759,6 +2765,9 @@ function RunnerScoreStrip({
 }
 
 function FieldStage({
+  practicing,
+  confirmLabel,
+  thirdOut,
   previewRunnerChoices,
   practiceHomeThrow,
   practiceFoulCatch,
@@ -2792,6 +2801,9 @@ function FieldStage({
   setFieldSelection
 }: {
   state: AppState;
+  practicing: boolean;
+  confirmLabel: string;
+  thirdOut: boolean;
   practiceDestination?: RunnerDestination | null;
   previewRunnerChoices: boolean;
   practiceHomeThrow: boolean;
@@ -3485,7 +3497,9 @@ function FieldStage({
     const point = FIELD_IMAGE_POINTS[key];
     return {
       left: `${(point.x / FIELD_IMAGE_WIDTH) * 100}%`,
-      top: `${(point.y / FIELD_IMAGE_HEIGHT) * 100}%`
+      top: key === "position-7" || key === "position-9"
+        ? `max(94px, ${point.y / FIELD_IMAGE_HEIGHT * 100}%)`
+        : `${point.y / FIELD_IMAGE_HEIGHT * 100}%`
     } as CSSProperties;
   }
 
@@ -3860,10 +3874,13 @@ function FieldStage({
 
   function getDecisionBubbleSize(node: FieldPlayNode) {
     if (isHomeRunDecisionNode(node)) {
-      return { width: 116, height: 42 };
+      return { width: 116, height: 46 };
     }
     if (isFoulCatchNode(node)) return { width: 128, height: 48 };
-    return { width: isInitialHitDecisionNode(node) ? 168 : 144, height: 48 };
+    // Keep the center fielder reachable between two simultaneous calls.
+    const stageWidth = stageRef.current?.clientWidth || 390;
+    const available = Math.max(138, Math.floor(stageWidth / 2) - 23);
+    return { width: Math.min(isInitialHitDecisionNode(node) ? 168 : 144, available), height: 48 };
   }
 
   function getDecisionBubbleEntries() {
@@ -3875,6 +3892,7 @@ function FieldStage({
           (isFoulCatchNode(node) || isInitialHitDecisionNode(node) || (node.kind === "base" && node.decisionEnabled)));
       return canShowDecisionBubble && (node.decision || node.bubbleOpen || node.id === fieldPlay.activeNodeId);
     });
+    if (!visibleNodes.length) return [];
     const placementOrder = [...visibleNodes].sort((a, b) => {
       if (a.id === fieldPlay.activeNodeId) return -1;
       if (b.id === fieldPlay.activeNodeId) return 1;
@@ -3891,7 +3909,7 @@ function FieldStage({
     const placementBounds = {
       left: Math.max(0, -left) + bubbleInset,
       right: Math.min(fieldArtBox?.width ?? 0, (stage?.clientWidth ?? 0) - left) - bubbleInset,
-      top: Math.max(0, -top) + bubbleInset,
+      top: Math.max(0, -top) + (practicing ? bubbleInset : 30),
       bottom: Math.min(fieldArtBox?.height ?? 0, (stage?.clientHeight ?? 0) - top) - bubbleInset
     };
     const candidates: FieldPoint[] = [
@@ -3974,16 +3992,16 @@ function FieldStage({
       const dy = Math.max(rect.top - point.y, 0, point.y - rect.bottom);
       return Math.hypot(dx, dy);
     };
+    const lines = fieldPlay.segments.filter(s => s.kind !== "run").map(segment => {
+      const start = getSegmentSourcePoint(segment);
+      return { kind: segment.kind, start, end: getVisibleLineEnd(start, getSegmentTargetPoint(segment), 24) };
+    });
     const getLinePenalty = (rect: { left: number; right: number; top: number; bottom: number }) => {
-      return fieldPlay.segments.reduce((sum, segment) => {
-        if (segment.kind === "run") return sum;
+      return lines.reduce((sum, segment) => {
         let penalty = 0;
         for (let index = 0; index <= 16; index += 1) {
           const ratio = index / 16;
-          const sourcePoint = getSegmentSourcePoint(segment);
-          const targetPoint = getSegmentTargetPoint(segment);
-          const point =
-            getLinearPoint(sourcePoint, getVisibleLineEnd(sourcePoint, targetPoint, 24), ratio);
+          const point = getLinearPoint(segment.start, segment.end, ratio);
           const distance = getPointRectDistance(point, rect);
           if (distance < 1) penalty += segment.kind === "hit" ? 4200 : 3200;
           else if (distance < 14) penalty += (14 - distance) * 120;
@@ -3995,17 +4013,33 @@ function FieldStage({
     for (const node of placementOrder) {
       const point = getNodeBubblePoint(node);
       const bubbleSize = getDecisionBubbleSize(node);
-      const ranked = candidates
+      // Give calls above shallow fly balls room on either side of the ball.
+      const beside = bubbleSize.width / 2 + 24;
+      const alongsideY = Math.max(placementBounds.top + bubbleSize.height - point.y + 22, 22 + bubbleSize.height / 2);
+      const topRow = placementBounds.top + bubbleSize.height + 22 - point.y;
+      const ranked = [...candidates,
+        { x: placementBounds.left + bubbleSize.width / 2 - point.x, y: topRow },
+        { x: placementBounds.right - bubbleSize.width / 2 - point.x, y: topRow },
+        { x: -beside, y: alongsideY }, { x: beside, y: alongsideY },
+        { x: -beside, y: 0 }, { x: beside, y: 0 }
+      ]
         .map((shift) => {
           const clamped = clampPlacement(point, shift, bubbleSize);
           const rect = clamped.rect;
-          const bubbleOverlap = placedRects.reduce((sum, placed) => sum + getOverlapArea(rect, placed) * 2, 0);
+          const bubbleOverlap = placedRects.some(placed => getOverlapArea(rect, placed) > 0) ? 1500000 : 0;
           const obstacleOverlap = fieldObstacles.reduce((sum, obstacle) => {
             const isAnchorObstacle = obstacle.weakWhenAnchored && getDistance(obstacle.point, point) < 4;
-            return sum + getOverlapArea(rect, rectFromPoint(obstacle.point, obstacle.size)) * (isAnchorObstacle ? 1.6 : 8);
+            // Some overlap with the edges of a touch target is preferable
+            // to blocking a fielder, the ball, or another call entirely.
+            const blocked = getPointRectDistance(obstacle.point, rect) < 12;
+            return sum + (blocked ? 300000 : 0) +
+              getOverlapArea(rect, rectFromPoint(obstacle.point, obstacle.size)) * (isAnchorObstacle ? 1.6 : 8);
           }, 0);
           // A runner must remain reachable for the next drag, even on a narrow field.
-          const runnerPenalty = runners.some(r => getPointRectDistance(r, rect) < 19) ? 1000000 : 0;
+          const runnerPenalty = runners.reduce((penalty, runner) => {
+            const distance = getPointRectDistance(runner, rect);
+            return penalty + (distance < 12 ? 1000000 : Math.max(0, 20 - distance) * 4000);
+          }, 0);
           const linePenalty = getLinePenalty(rect) * 0.72;
           const targetPenalty = Math.max(0, 14 - getPointRectDistance(point, rect)) * 50;
           const farPenalty = Math.max(0, Math.abs(shift.y) - 36) * 34 + Math.max(0, Math.abs(shift.x) - 34) * 28;
@@ -5853,6 +5887,53 @@ function FieldStage({
     );
   }
 
+  const decisionBubbles = getDecisionBubbleEntries();
+  const droppedStrikeCall = needsPlateConfirm && state.plate.result === advanceReasonLabels["dropped-third-strike"] &&
+    isScorebookCurrentBatterRunner(state, state.game.runners.first);
+  const last = fieldPlay.nodes[fieldPlay.nodes.length - 1];
+  const hint = !practicing && fieldHint({
+    confirmLabel, needsPlateConfirm, thirdOut, canRunOnThirdStrike, droppedStrikeCall,
+    hasRunners: Object.values(state.game.runners).some(Boolean),
+    runnerDrag: !runnerDrag ? undefined : runnerDrag.source === "batter" && !currentBatterIsOnBase ? "box" : "runner",
+    choosingAdvance: Boolean(menu),
+    pitchAdvancing: Boolean(pitchAdvanceRequest), deadBall: deadBallPending,
+    homeRunAnimating, homeRun: homeRunPlayLocked,
+    pendingBunt: Boolean(pendingBunt), awaitingPickup,
+    homeRunOffered: decisionBubbles.some(({node}) => isHomeRunDecisionNode(node)),
+    first: zoneStart,
+    // A throw after a passed ball can re-open the existing call at the bag.
+    last: fieldPlay.nodes.find(n => n.kind === "base" && n.id === fieldPlay.activeNodeId) ?? last,
+    baseCalls: decisionBubbles.filter(({node}) => node.kind === "base").map(({node}) => node)
+  });
+
+  // Only a hit or a throw puts a ball on the field. A runner's drag also
+  // creates a base node but must never move the ball away from its fielder.
+  function fieldBall() {
+    if (homeRunPlayLocked || homeRunAnimating) return null;
+    if (pendingBunt) return <BallAtPoint point={landingPoint(pendingBunt)} picked={false}/>;
+    if (!fieldPlay.ballNodeId) return null;
+    const holder = last && isFoulCatchNode(last) ? last : getCurrentBallHolderNode();
+    if (!holder) return null;
+    const moving = positionMovePoints[holder.id];
+    if (holder.marker || holder.kind === "foul") return <BallAtPoint point={holder.point} picked={false}/>;
+    const pickingUp = holder.pickupPoint && holder.displayPoint === holder.pickupPoint;
+    if (moving && (pickingUp || isFoulCatchNode(holder)) && !hasOutgoingThrowSegment(holder.id)) {
+      return <BallAtPoint point={holder.pickupPoint ?? holder.displayPoint ?? holder.point} picked={false}/>;
+    }
+    const point = moving ?? getNodeDisplayPoint(holder);
+    // Put the ball on the inside of the cap, flipping it if a nearby call
+    // would hide it on a narrow field.
+    const preferLeft = point.x > (fieldArtBox?.width ?? 0) / 2 + 2;
+    const covered = (left: boolean) => decisionBubbles.some(({node, point: origin, shift}) => {
+      const {width, height} = getDecisionBubbleSize(node);
+      const dx = point.x + (left ? -13 : 13) - (origin.x + shift.x);
+      const dy = point.y + 10 - (origin.y + shift.y - 22);
+      return Math.abs(dx) < width / 2 + 9 && dy < 9 && dy > -height - 9;
+    });
+    const left = covered(preferLeft) && !covered(!preferLeft) ? !preferLeft : preferLeft;
+    return <BallAtPoint point={point} picked left={left}/>;
+  }
+
   return (
     <section
       ref={stageRef}
@@ -5999,17 +6080,8 @@ function FieldStage({
         </button>
       ))}
 
-      {pendingBunt && <BallAtPoint point={landingPoint(pendingBunt)} picked={false}/>}
-      {zoneStart && (zoneStart.marker || zoneStart.pickupPoint) &&
-        fieldPlay.segments.length === 1 && !zoneStart.decision && !homeRunPlayLocked && (
-          <BallAtPoint point={zoneStart.pickupPoint ?? zoneStart.point}
-            picked={Boolean(zoneStart.pickupPoint && !positionMovePoints[zoneStart.id])}/>
-        )}
-      {!homeRunPlayLocked && (pendingBunt || (fieldPlay.zone && fieldPlay.segments.length === 1 &&
-        !isHomeRunDecisionNode(zoneStart) && !fieldPlay.nodes.some(n => n.kind === "base" && n.bubbleOpen))) &&
-        <span className="field-hint" role="status">{pendingBunt ? "バントを処理した野手をタップ" :
-          awaitingPickup ? "そのまま確定　または　拾った野手をタップ" :
-          positionMovePoints[zoneStart.id] ? "野手が移動中" : "送球先の野手か、踏んだベースをタップ"}</span>}
+      {fieldBall()}
+      {hint && <span className="field-hint" role="status">{hint}</span>}
 
       {fieldPlay.nodes
         .filter((node) => node.kind === "position" && !node.marker)
@@ -6128,8 +6200,7 @@ function FieldStage({
         );
       })}
 
-      {needsPlateConfirm && state.plate.result === advanceReasonLabels["dropped-third-strike"] &&
-        isScorebookCurrentBatterRunner(state, state.game.runners.first) && (
+      {droppedStrikeCall && (
           <div className="play-decision-bubble dropped-strike-call" style={getFieldAnchorStyle("runner-slot-first")}
             role="group" aria-label="振り逃げ" data-verdict={droppedStrikeOut ? "アウト" : droppedStrikeError ? "エラー" : "セーフ"}>
             <div className="play-decision-subject">振り逃げ</div>
@@ -6219,7 +6290,7 @@ function FieldStage({
       )}
 
       <div className="field-bubble-layer">
-        {getDecisionBubbleEntries().map(({ node, point, shift, zIndex }) => {
+        {decisionBubbles.map(({ node, point, shift, zIndex }) => {
           const verdict = bubbleVerdict(node);
           return (
             <div
@@ -6233,6 +6304,7 @@ function FieldStage({
                   left: `${point.x}px`,
                   top: `${point.y}px`,
                   zIndex,
+                  width: getDecisionBubbleSize(node).width,
                   "--bubble-shift-x": `${shift.x}px`,
                   "--bubble-shift-y": `${shift.y}px`
                 } as CSSProperties & Record<"--bubble-shift-x" | "--bubble-shift-y", string>

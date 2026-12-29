@@ -2904,3 +2904,31 @@ assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-versi
   assert.equal(replay.state.game.runners.second.scoreCard.hitLocation, "8");
 }
 // End v167 pinch runners.
+
+// v168 field prompts follow the current play, including a cancelled or revised call.
+{
+  const { fieldHint } = await importTypeScript("src/fieldHints.ts");
+  const hint = overrides => fieldHint({ confirmLabel: "確定", baseCalls: [], ...overrides });
+  const hit = { kind: "position" };
+  const call = { kind: "base", advanceReason: "passed-ball" };
+  assert.match(hint({}), /投球/);
+  assert.match(hint({ hasRunners: true }), /けん制/);
+  assert.match(hint({ pendingBunt: true }), /バント/);
+  assert.match(hint({ awaitingPickup: true }), /拾った野手/);
+  assert.match(hint({ awaitingPickup: true, homeRunOffered: true }), /ホームラン.*確定/);
+  assert.match(hint({ homeRun: true }), /得点/);
+  assert.match(hint({ first: hit, last: hit }), /自分で/);
+  assert.match(hint({ first: hit, last: { kind: "position" } }), /次の送球先/);
+  assert.match(hint({ first: { ...hit, decision: "error" } }), /拾った野手/);
+  assert.match(hint({ first: { ...hit, decision: "fly-out" }, hasRunners: true }), /タッチアップ/);
+  assert.match(hint({ last: { kind: "foul" } }), /ファウル/);
+  assert.match(hint({ runnerDrag: "box" }), /一塁/);
+  assert.match(hint({ runnerDrag: "runner", first: hit }), /進んだベース/);
+  assert.match(hint({ choosingAdvance: true }), /理由/);
+  assert.match(hint({ first: call, last: { kind: "position" }, baseCalls: [call] }), /次の送球先/);
+  assert.match(hint({ first: call, last: call, baseCalls: [call] }), /判定後/);
+  assert.match(hint({ baseCalls: [{ advanceReason: "steal" }] }), /盗塁/);
+  assert.match(hint({ thirdOut: true }), /３アウト/);
+  assert.match(hint({ thirdOut: true, canRunOnThirdStrike: true }), /振り逃げ/);
+  assert.match(hint({ needsPlateConfirm: true, confirmLabel: "修正を確定" }), /「修正を確定」/);
+}

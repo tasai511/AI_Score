@@ -1434,23 +1434,34 @@ i.red {
   transition:transform .14s ease;
 }
 .field-ball.picked { transform:translate(-50%,-50%) translate(13px,10px) scale(.89); }
+.field-ball.picked[data-left] { transform:translate(-50%,-50%) translate(-13px,10px) scale(.89); }
 .field-hint {
   position:absolute;
   z-index:10;
   pointer-events:none;
-  top:4.7%;
+  top:0;
   left:50%;
-  transform:translate(-50%,-50%);
-  padding:7px 11px;
+  transform:translateX(-50%);
+  padding:5px 9px;
   white-space:nowrap;
   color:#153f3c;
-  font-size:12px;
+  font-size:clamp(10px, 3.36cqw, 12px);
   line-height:1;
   font-weight:700;
   background:#fffdf3;
   border-radius:16px;
   border:1.4px solid #153f3c;
   box-shadow:0 2px #153f3c;
+}
+
+@container (max-height: 400px) {
+  .field-hint { padding-block:3px; }
+}
+@container (max-width: 345px) {
+  .play-decision-bubble[data-call="hit"] .play-decision-actions button {
+    padding-inline:0;
+    font-size:9px;
+  }
 }
 
 .play-decision-bubble {
@@ -2687,12 +2698,13 @@ i.red {
 
 .score-shell .field-stage {
   min-height: 0;
-  max-height: 542px;
+  max-height: 566px;
+  container-type: size;
 }
 
 .score-shell .field-art {
-  width: auto;
-  height: auto;
+  width: min(126%, 110cqh);
+  height: 100%;
   max-width: 126%;
   max-height: 100%;
 }
@@ -2708,7 +2720,7 @@ i.red {
 
 @media (max-width: 430px) {
   .score-shell .field-stage {
-    max-height: min(126vw, 542px);
+    max-height: min(135vw, 566px);
   }
 
   .score-shell .plate-actions {
@@ -2718,7 +2730,7 @@ i.red {
 
 @media (max-width: 380px) {
   .score-shell .field-stage {
-    max-height: 124vw;
+    max-height: 135vw;
   }
 
   .score-shell .field-art {

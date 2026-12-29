@@ -10,18 +10,18 @@ export type HitZone = Point & {
 };
 
 export const fieldZones: HitZone[] = [
-  {key:"gap-left", name:"三遊間", kind:"gap", location:"5・6", x:405, y:470, end:{x:359,y:334}, angle:-24},
-  {key:"gap-middle", name:"二遊間", kind:"gap", location:"6・4", x:627, y:480, end:{x:627,y:305}},
-  {key:"gap-right", name:"一二塁間", kind:"gap", location:"4・3", x:849, y:470, end:{x:895,y:334}, angle:24},
-  {key:"position-7-over", name:"レフトオーバー", kind:"landing", location:"7+", x:260, y:184},
-  {key:"position-8-over", name:"センターオーバー", kind:"landing", location:"8+", x:627, y:138},
-  {key:"position-9-over", name:"ライトオーバー", kind:"landing", location:"9+", x:994, y:184},
-  {key:"left-center", name:"左中間", kind:"landing", location:"7・8", x:438, y:232},
-  {key:"right-center", name:"右中間", kind:"landing", location:"8・9", x:816, y:232},
-  {key:"left-line", name:"左線", kind:"landing", location:"・7", x:203, y:447},
-  {key:"right-line", name:"右線", kind:"landing", location:"9・", x:1051, y:447},
-  {key:"bt-left", name:"三塁側バント", kind:"bt", location:"", x:507, y:761},
-  {key:"bt-right", name:"一塁側バント", kind:"bt", location:"", x:747, y:761}
+  {key:"gap-left", name:"三遊間", kind:"gap", location:"5・6", x:405, y:549, end:{x:359,y:373}, angle:-24},
+  {key:"gap-middle", name:"二遊間", kind:"gap", location:"6・4", x:627, y:562, end:{x:627,y:337}},
+  {key:"gap-right", name:"一二塁間", kind:"gap", location:"4・3", x:849, y:549, end:{x:895,y:373}, angle:24},
+  {key:"position-7-over", name:"レフトオーバー", kind:"landing", location:"7+", x:260, y:158},
+  {key:"position-8-over", name:"センターオーバー", kind:"landing", location:"8+", x:627, y:125},
+  {key:"position-9-over", name:"ライトオーバー", kind:"landing", location:"9+", x:994, y:158},
+  {key:"left-center", name:"左中間", kind:"landing", location:"7・8", x:438, y:220},
+  {key:"right-center", name:"右中間", kind:"landing", location:"8・9", x:816, y:220},
+  {key:"left-line", name:"左線", kind:"landing", location:"・7", x:203, y:446},
+  {key:"right-line", name:"右線", kind:"landing", location:"9・", x:1051, y:446},
+  {key:"bt-left", name:"三塁側バント", kind:"bt", location:"", x:507, y:824},
+  {key:"bt-right", name:"一塁側バント", kind:"bt", location:"", x:747, y:824}
 ];
 
 export function ZoneIcon({zone}: {zone: HitZone}) {
@@ -33,8 +33,8 @@ export function ZoneIcon({zone}: {zone: HitZone}) {
     : <svg width="40" height="39" viewBox="-20 -19.5 40 39" aria-hidden="true"><ellipse rx="15" ry="7"/></svg>;
 }
 
-export function BallAtPoint({point, picked}: {point: Point; picked: boolean}) {
-  return <svg className={"field-ball" + (picked ? " picked" : "")} aria-hidden="true"
+export function BallAtPoint({point, picked, left}: {point: Point; picked: boolean; left?: boolean}) {
+  return <svg className={"field-ball" + (picked ? " picked" : "")} data-left={left || undefined} aria-hidden="true"
     viewBox="-16 -16 32 32" style={{left:point.x, top:point.y}} strokeLinecap="round">
     {!picked && <circle r="14" stroke="#fffdf3" strokeWidth="1.3" fill="#ffd15c"/>}
     <circle r="9.15" fill="#fffdf3" stroke="#163e3a" strokeWidth="1.55"/>
