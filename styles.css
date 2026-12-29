@@ -2841,7 +2841,7 @@ i.red {
 .score-shell .pitch-buttons .strike {
   --pitch-bg: #ffca54; --pitch-fg: #452d05; --pitch-wash: #fff0c9;
 }
-.score-shell .pitch-buttons :is(.ball, .strike.swinging, .strike.looking) {
+.score-shell .pitch-buttons .ball {
   --pitch-bg: #13765d; --pitch-fg: #fffdf3; --pitch-wash: #ddf0e4;
 }
 .score-shell .pitch-buttons .dead {
