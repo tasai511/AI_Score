@@ -145,6 +145,29 @@ export type ScoreMarkPlacement = ScoreMarkVisual & { x: number; y: number; scale
 const CELL_CENTER = { x: 856, y: 510 };
 const LABEL_GAP = 26;
 
+// The first-base stroke is the chord closing the red loop around the fielder.
+export const FIRST_BASE_LINE = { x1: 856, y1: 955, x2: 1315, y2: 510 };
+const dx = FIRST_BASE_LINE.x2 - FIRST_BASE_LINE.x1;
+const dy = FIRST_BASE_LINE.y2 - FIRST_BASE_LINE.y1;
+const length = Math.hypot(dx, dy);
+const radius = 166;
+const distance = 96;
+const halfChord = Math.sqrt(radius ** 2 - distance ** 2);
+const offsetX = -dy * distance / length;
+const offsetY = dx * distance / length;
+const chordX = dx * halfChord / length;
+const chordY = dy * halfChord / length;
+export const INFIELD_ARC = `M ${-offsetX - chordX} ${-offsetY - chordY} A ${radius} ${radius} 0 1 0 ${chordX - offsetX} ${chordY - offsetY}`;
+
+function placeInfieldHit(visual: ScoreMarkVisual, shared: boolean, slash: boolean): ScoreMarkPlacement {
+  // Keep the chord on the line when making space for a pickoff or inning end.
+  const along = shared ? 0.715 : 0.5;
+  const scale = shared ? 0.49 : slash ? 0.74 : 1;
+  return { ...visual, scale,
+    x: FIRST_BASE_LINE.x1 + dx * along + offsetX * scale,
+    y: FIRST_BASE_LINE.y1 + dy * along + offsetY * scale };
+}
+
 // Use conservative glyph widths so the fit also works with iOS/Android fonts.
 // Geometry includes extra allowance for the white outline of fielder marks.
 function labelWidth(line: ScoreMarkLine) {
@@ -190,7 +213,10 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
   }
   if (mark.kind === "hitLocation") {
     const decoration = getHitLocationDecoration(mark, hitType);
-    if (decoration === "infield") return make([{ text: mark.text, y: -12, fontSize: 150, strokeWidth: 12 }], 205, 205, decoration);
+    if (decoration === "infield") {
+      const diameter = 2 * radius + 20;
+      return make([{ text: mark.text, y: 10, fontSize: 192 }], diameter, diameter, decoration);
+    }
     if (decoration === "front" || decoration === "over") {
       return make([{ text: mark.text, y: decoration === "front" ? -31 : 31, fontSize: 168, strokeWidth: 12 }], 234, 140, decoration);
     }
@@ -281,7 +307,7 @@ function pickoffVisual(visual: ScoreMarkVisual): ScoreMarkVisual {
   return { ...visual, lines, height: tag ? 316 : 218, width: labelWidth(lines[0]) };
 }
 
-type SectorShape = { alignWidth?: number; sx: number; sy: number; maxU: number; maxV: number; own: boolean; slash: boolean };
+type SectorShape = { alignWidth?: number; sx: number; sy: number; maxU: number; minV: number; maxV: number; own: boolean; slash: boolean };
 
 function fitSector(
   rows: ReturnType<typeof groupRows>, shape: SectorShape, scale: number, targetU: number, targetV: number
@@ -290,12 +316,12 @@ function fitSector(
   // a common axis unless a pickoff shares a corner. Align those rows
   // against the outer edge so the narrow arrival mark fits beside the line.
   const min = 38;
-  let vLow = min;
+  let vLow = shape.minV;
   let vHigh = shape.maxV;
   rows.forEach(({ height, offset }) => {
     const shift = shape.sy * offset * scale;
     const half = height * scale / 2;
-    vLow = Math.max(vLow, min - shift + half);
+    vLow = Math.max(vLow, shape.minV - shift + half);
     vHigh = Math.min(vHigh, shape.maxV - shift - half);
   });
   if (vLow > vHigh) return undefined;
@@ -358,6 +384,15 @@ export function layoutScoreMarks(
   for (const area of areas) {
     const items = visuals.filter((visual) => visual.area === area);
     if (!items.length) continue;
+    let minV = 38;
+    const infield = items.findIndex(v => v.decoration === "infield");
+    if (infield >= 0) {
+      const [hit] = items.splice(infield, 1);
+      const loop = placeInfieldHit(hit, items.length > 0, showInningEndSlash);
+      placements.push(loop);
+      if (!items.length) continue;
+      minV = loop.y - CELL_CENTER.y + loop.height * loop.scale / 2 + 14;
+    }
     const pickoff = area !== "center" && area !== "home" && (ownAreas.includes(area) || laterAreas.includes(area))
       ? items.findIndex(v => v.mark.kind === "fielderOut" && /^[12]-[3456]( T\.O)?$/.test(v.mark.text)) : -1;
     if (pickoff >= 0) {
@@ -383,7 +418,7 @@ export function layoutScoreMarks(
     const maxU = later ? (sx === 1 ? 371 : 363) : (sx === 1 ? 458 : 453);
     const maxV = later ? (sy === 1 ? 407 : 387) : 445;
     const alignWidth = pickoff >= 0 && own && !slash ? Math.max(...rows.map(row => row.width)) : 0;
-    const shape = { sx, sy, maxU, maxV, own, slash, alignWidth };
+    const shape = { sx, sy, maxU, minV, maxV, own, slash, alignWidth };
     // Optical center of the available corner: closer to the outside for a
     // diagonal hit, otherwise centered in the larger open quadrant.
     const targetU = own ? 326 : later ? 239 : 265;

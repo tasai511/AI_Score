@@ -98,7 +98,7 @@ function LegendDialog({ Matrix, onClose }: { Matrix: MatrixComponent; onClose: (
 
       {heading(2)}
       {item({ marks: single }, "赤い直線と守備番号", "赤い線が一塁までなら単打。赤い数字は打球が飛んだ方向で、8 の下に点があればセンター前です。")}
-      {item({ marks: [hit("6")], hitType: "single" }, "数字の右下に赤い弧　内野安打", "見本はショートへの打球で一塁にセーフ。")}
+      {item({ marks: [hit("6")], hitType: "single" }, "赤い弧で囲んだ数字　内野安打", "黒い数字は打球を処理した選手の守備番号です。見本はショートへの内野安打です。")}
       {item({ marks: [hit("7", true)], hitType: "two-base" }, "赤い線が二塁まで　二塁打", "外野の数字の上の点は、頭上を越えた打球。見本はレフトオーバーです。")}
       {item({ marks: [hit("9", true)], hitType: "three-base" }, "赤い線が三塁まで　三塁打", "見本はライトの頭上を越え、一気に三塁まで進んだ打球です。")}
       {item({ marks: [hit("8", true), note("④", "home"), { kind: "score", text: "E" }], hitType: "home-run" }, "赤い線が一周　ホームラン", "ホームまで赤い線がつながり、外野の数字の上に赤い弧が付きます。")}

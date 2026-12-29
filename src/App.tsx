@@ -23,7 +23,7 @@ import { ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState } from "./data";
-import { buildLaterAdvancePathD, getFlyOutArcPath, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
+import { buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, INFIELD_ARC, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
 import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
@@ -1640,7 +1640,7 @@ function getPitchSymbolLayout(total: number) {
 }
 
 const SCORE_MATRIX_BASE_PATHS: Record<RunnerDestination, { x1: number; y1: number; x2: number; y2: number }> = {
-  first: { x1: 856, y1: 955, x2: 1315, y2: 510 },
+  first: FIRST_BASE_LINE,
   second: { x1: 1315, y1: 510, x2: 856, y2: 65 },
   third: { x1: 856, y1: 65, x2: 402, y2: 510 },
   home: { x1: 402, y1: 510, x2: 856, y2: 955 }
@@ -1666,7 +1666,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
   const textClass = mark.kind === "hitLocation" ? "matrix-hit-location" :
     mark.kind === "result" ? "matrix-play" :
     mark.kind === "out" ? "matrix-out" : "matrix-note";
-  const textFill = mark.kind === "hitLocation" ? "#e83b2e" :
+  const textFill = mark.kind === "hitLocation" && decoration !== "infield" ? "#e83b2e" :
     mark.text === "B" || mark.text === "HP" ? "#006fc9" : "#111";
 
   return (
@@ -1690,10 +1690,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
         </g>
       )}
       {decoration === "infield" && (
-        <g transform="translate(-15 -15)">
-          <path d="M -72 72 A 102 102 0 0 0 72 -72" fill="none" stroke="#fff" strokeWidth="24" strokeLinecap="round" />
-          <path d="M -72 72 A 102 102 0 0 0 72 -72" fill="none" stroke="#e83b2e" strokeWidth="13" strokeLinecap="round" />
-        </g>
+        <path className="matrix-infield-arc" d={INFIELD_ARC} fill="none" stroke="#e83b2e" strokeWidth="20" strokeLinecap="round" />
       )}
       {(decoration === "front" || decoration === "over") && (
         <circle className="matrix-hit-dot" data-location={decoration} cx="0" cy={decoration === "front" ? 82 : -82} r="18" />
@@ -1985,7 +1982,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v160</small>
+      <small className="app-version">v161</small>
     </main>
   );
 }

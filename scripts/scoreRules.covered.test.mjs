@@ -1045,7 +1045,10 @@ function countPathCommand(path, command) {
     { marks: [{ kind: "result", text: "HP", area: "first" }], own: ["first"] },
     { marks: [hit("7", false)], own: ["first"] },
     { marks: [hit("8", true)], own: ["first", "second", "third"] },
-    { marks: [hit("4", false)], own: ["first"] },
+    ...["1","2","3","4","5","6"].map(n => ({ marks: [hit(n, false)], own: ["first"] })),
+    { marks: [hit("6", false)], own: ["first"], slash: true },
+    { marks: [hit("6", false), fielder("1-3 T.O", "first")], own: ["first"] },
+    { marks: [hit("6", false), fielder("1-3 T.O", "first")], own: ["first"], slash: true },
     { marks: [hit("9", true), note("①", "home"), { kind: "score", text: "E", area: "center" }], type: "home-run", own: ["first", "second", "third", "home"] },
     { marks: [fielder("F5", "first", true), { kind: "out", text: "III", area: "center" }], slash: true },
     { marks: [fielder("K 2-3", "first")], slash: true },
@@ -1073,6 +1076,25 @@ function countPathCommand(path, command) {
       const bottom = area === "first" || area === "home";
       const u = (right ? 1 : -1) * (x - 856), v = (bottom ? 1 : -1) * (y - 510);
       assert(u - halfW >= 37.99 && v - halfH >= 37.99);
+      if (item.mark.kind === "hitLocation" && /^[1-6]$/.test(item.mark.text)) {
+        assert.equal(item.decoration, "infield");
+        assert.equal(area, "first");
+        // The loop meets the advance line intentionally. Test its two
+        // endpoints after translation and scaling, including crowded cells.
+        const { x1, x2, y1, y2 } = geometry.FIRST_BASE_LINE;
+        const [ax, ay, rx, ry, rotation, large, sweep, bx, by] = geometry.INFIELD_ARC
+          .replace(/[MA]/g, "").trim().split(/\s+/).map(Number);
+        assert.deepEqual([rx, rotation, large, sweep], [ry, 0, 1, 0]);
+        for (const [a,b] of [[ax,ay],[bx,by]]) {
+          const along = (x + a*scale - x1) / (x2 - x1);
+          assert(along > 0 && along < 1);
+          assert(Math.abs(y + b*scale - (y1 + along*(y2 - y1))) < 0.01);
+          assert(Math.abs(Math.hypot(a,b) - rx) < 0.01);
+        }
+        assert(x + halfW < 1340 && y + halfH < 984);
+        if (slash) assert(u + v + Math.SQRT2 * halfW < 750);
+        continue;
+      }
       assert(u + halfW <= (later.includes(area) ? right ? 371 : 363 : right ? 458 : 453) + 0.01);
       assert(v + halfH <= (later.includes(area) ? bottom ? 407 : 387 : 445) + 0.01);
       assert(own.includes(area) ? u - halfW + 1.033 * (v - halfH) >= 499.99 : u - halfW + v - halfH >= 288.99);
