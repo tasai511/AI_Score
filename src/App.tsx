@@ -1,4 +1,5 @@
 ﻿import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { bindSingleTap } from "./singleTap";
 import type { CSSProperties, Dispatch, KeyboardEvent, PointerEvent, SetStateAction } from "react";
 import type {
   AdvanceReason,
@@ -544,36 +545,17 @@ export function App() {
     const previousHtmlOverflow = html.style.overflow;
     const previousHtmlOverscrollBehavior = html.style.overscrollBehavior;
     const previousBodyOverflow = body.style.overflow;
-    const previousBodyPosition = body.style.position;
-    const previousBodyInset = body.style.inset;
-    const previousBodyTop = body.style.top;
-    const previousBodyLeft = body.style.left;
-    const previousBodyWidth = body.style.width;
-    const previousBodyHeight = body.style.height;
-
     html.style.overflow = "hidden";
     html.style.overscrollBehavior = "none";
     body.style.overflow = "hidden";
-    // Keep the lesson controls and overlay in normal document coordinates.
-    // The score view already has its own scroll container.
-    if (practicing) window.scrollTo(0, 0);
-    else body.style.position = "fixed";
-    body.style.inset = "0";
-    body.style.top = "0";
-    body.style.left = "0";
-    body.style.width = "100%";
-    body.style.height = "100%";
+    // Keep touch hit testing in normal document coordinates after iOS rotates.
+    // The score view provides its own internal scroll container.
+    window.scrollTo(0, 0);
 
     return () => {
       html.style.overflow = previousHtmlOverflow;
       html.style.overscrollBehavior = previousHtmlOverscrollBehavior;
       body.style.overflow = previousBodyOverflow;
-      body.style.position = previousBodyPosition;
-      body.style.inset = previousBodyInset;
-      body.style.top = previousBodyTop;
-      body.style.left = previousBodyLeft;
-      body.style.width = previousBodyWidth;
-      body.style.height = previousBodyHeight;
       window.scrollTo(scrollPosition.x, scrollPosition.y);
     };
   }, [currentGameId, activeTab, practicing]);
@@ -2089,7 +2071,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v168</small>
+      <small className="app-version">v169</small>
     </main>
   );
 }
@@ -2923,6 +2905,8 @@ function FieldStage({
     top: number;
     width: number;
     height: number;
+    splitPitchCount: boolean;
+    landscape: boolean;
   };
 
   const stageRef = useRef<HTMLElement | null>(null);
@@ -2937,7 +2921,7 @@ function FieldStage({
   const advanceTargetTimerRef = useRef<number | null>(null);
   const homeRunAnimationTimerRefs = useRef<number[]>([]);
   const handledPitchAdvanceRequestRef = useRef<number | null>(null);
-  const dragLockScrollRef = useRef<{ x: number; y: number } | null>(null);
+  const boardRef = useRef<HTMLElement | null>(null);
   const ownBatting = isOwnBattingNow(state);
   const currentBatterBox = getCurrentBatter(state)?.batterBox ?? "right";
   const battingTeamKey = getBattingTeamKey(state);
@@ -2967,6 +2951,7 @@ function FieldStage({
   const currentBatterScored = scoredRunners.some((runner) => runner.source === "batter");
   const showBatterRunner = !currentBatterIsOnBase && !currentBatterScored && (!state.plate.result || canRunOnThirdStrike);
   const [fieldArtBox, setFieldArtBox] = useState<FieldArtBox | null>(null);
+  const previousArtBox = useRef<FieldArtBox | null>(null);
   const isPendingAdvanceDisplayNode = (node: FieldPlayNode) => {
     if (node.kind !== "base" || !node.runnerSource || node.decision || node.decisionEnabled) return false;
 
@@ -3116,65 +3101,127 @@ function FieldStage({
     };
   }, [onPlateActionLockChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const stage = stageRef.current;
     const fieldArt = fieldArtRef.current;
-    if (!stage || !fieldArt) return;
+    const board = boardRef.current;
+    if (!stage || !fieldArt || !board) return;
 
     const syncFieldArtBox = () => {
       const stageRect = stage.getBoundingClientRect();
       const fieldArtRect = fieldArt.getBoundingClientRect();
       if (!fieldArtRect.width || !fieldArtRect.height) return;
 
-      setFieldArtBox({
+      const foulY = fieldArtRect.top + fieldArtRect.height * FIELD_IMAGE_POINTS["foul-zone-left"].y / FIELD_IMAGE_HEIGHT;
+      const badgeHeight = board.querySelector(".live-pitches")!.getBoundingClientRect().height;
+      const next = {
         left: fieldArtRect.left - stageRect.left,
         top: fieldArtRect.top - stageRect.top,
         width: fieldArtRect.width,
-        height: fieldArtRect.height
-      });
+        height: fieldArtRect.height,
+        landscape: window.innerWidth > window.innerHeight,
+        // Leave room for the 38px target, the ball beside the cap and the badge gap.
+        splitPitchCount: board.getBoundingClientRect().top - foulY < badgeHeight + 28
+      };
+      setFieldArtBox(current => current && current.left === next.left && current.top === next.top &&
+        current.width === next.width && current.height === next.height &&
+        current.landscape === next.landscape && current.splitPitchCount === next.splitPitchCount ? current : next);
     };
 
-    const frameId = window.requestAnimationFrame(syncFieldArtBox);
+    // Safari may update the visual viewport after the orientation event.
+    let settle = 0;
+    const rotated = () => {
+      clearTimeout(settle);
+      settle = window.setTimeout(syncFieldArtBox, 400);
+    };
+    syncFieldArtBox();
     const resizeObserver = new ResizeObserver(syncFieldArtBox);
     resizeObserver.observe(stage);
     resizeObserver.observe(fieldArt);
+    resizeObserver.observe(board);
+    window.addEventListener("orientationchange", rotated);
+    window.visualViewport?.addEventListener("resize", syncFieldArtBox);
     fieldArt.addEventListener("load", syncFieldArtBox);
     window.addEventListener("resize", syncFieldArtBox);
 
     return () => {
-      window.cancelAnimationFrame(frameId);
+      clearTimeout(settle);
+      window.removeEventListener("orientationchange", rotated);
+      window.visualViewport?.removeEventListener("resize", syncFieldArtBox);
       resizeObserver.disconnect();
       fieldArt.removeEventListener("load", syncFieldArtBox);
       window.removeEventListener("resize", syncFieldArtBox);
     };
   }, []);
 
+  // Recheck the visible button at both ends of a touch. Leave runner drags,
+  // keyboard/mouse input and the lesson's own tap handling alone.
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || practicing) return;
+    const taps = bindSingleTap(stage, touch => {
+      const button = document.elementFromPoint(touch.clientX, touch.clientY)?.closest<HTMLButtonElement>("button:enabled");
+      if (!button || !stage.contains(button)) return;
+      if (button.matches(".position, .base-marker, .foul-zone-marker, .hit-zone, .play-decision-bubble button, .advance-bubble button")) {
+        return button;
+      }
+    });
+    window.addEventListener("orientationchange", taps.resetTap);
+    return () => {
+      window.removeEventListener("orientationchange", taps.resetTap);
+      taps.unbind();
+    };
+  }, [practicing]);
+
+  // Nodes and throw segments are in artwork pixels, while the buttons use
+  // percentages. Re-anchor the in-progress play after React sizes the layer.
+  useLayoutEffect(() => {
+    const before = previousArtBox.current;
+    previousArtBox.current = fieldArtBox;
+    if (!before || !fieldArtBox || (before.width === fieldArtBox.width && before.height === fieldArtBox.height)) return;
+    const scaleX = fieldArtBox.width / before.width;
+    const scaleY = fieldArtBox.height / before.height;
+    const anchors = new Map<FieldPoint, FieldPoint>();
+    for (const node of fieldPlay.nodes) {
+      if (!node.marker && targetRefs.current[node.key]) anchors.set(node.point, getTargetPoint(node.key));
+    }
+    const project = (point: FieldPoint) => {
+      const anchor = anchors.get(point);
+      if (anchor) return anchor;
+      const next = { x: point.x * scaleX, y: point.y * scaleY };
+      anchors.set(point, next);
+      return next;
+    };
+    if (fieldPlay.nodes.length) setFieldPlay(current => ({
+      ...current,
+      nodes: current.nodes.map(n => ({
+        ...n, point: project(n.point),
+        displayPoint: n.displayPoint && project(n.displayPoint),
+        pickupPoint: n.pickupPoint && project(n.pickupPoint)
+      })),
+      segments: current.segments.map(s => ({ ...s, from: project(s.from), to: project(s.to) }))
+    }));
+    if (runnerAnimations.length) setRunnerAnimations(current => current.map(a => ({
+      ...a, from: project(a.from), to: project(a.to)
+    })));
+  }, [fieldArtBox]);
+
+  const draggingRunner = !!runnerDrag;
   useEffect(() => {
-    if (!runnerDrag) return;
+    if (!draggingRunner) return;
 
     const scrollPosition = { x: window.scrollX, y: window.scrollY };
-    dragLockScrollRef.current = scrollPosition;
 
     const html = document.documentElement;
     const body = document.body;
     const previousHtmlOverflow = html.style.overflow;
     const previousHtmlOverscrollBehavior = html.style.overscrollBehavior;
     const previousBodyOverflow = body.style.overflow;
-    const previousBodyPosition = body.style.position;
-    const previousBodyTop = body.style.top;
-    const previousBodyLeft = body.style.left;
-    const previousBodyWidth = body.style.width;
     const previousBodyTouchAction = body.style.touchAction;
 
     html.style.overflow = "hidden";
     html.style.overscrollBehavior = "none";
     body.style.overflow = "hidden";
-    if (!practiceDestination) {
-      body.style.position = "fixed";
-      body.style.top = `-${scrollPosition.y}px`;
-    }
-    body.style.left = "0";
-    body.style.width = "100%";
     body.style.touchAction = "none";
 
     const preventDefault = (event: Event) => event.preventDefault();
@@ -3196,17 +3243,11 @@ function FieldStage({
       html.style.overflow = previousHtmlOverflow;
       html.style.overscrollBehavior = previousHtmlOverscrollBehavior;
       body.style.overflow = previousBodyOverflow;
-      body.style.position = previousBodyPosition;
-      body.style.top = previousBodyTop;
-      body.style.left = previousBodyLeft;
-      body.style.width = previousBodyWidth;
       body.style.touchAction = previousBodyTouchAction;
 
-      const lockedScroll = dragLockScrollRef.current;
-      if (lockedScroll) window.scrollTo(lockedScroll.x, lockedScroll.y);
-      dragLockScrollRef.current = null;
+      window.scrollTo(scrollPosition.x, scrollPosition.y);
     };
-  }, [runnerDrag, practiceDestination]);
+  }, [draggingRunner]);
 
   useEffect(() => {
     if (!runnerDrag) return;
@@ -4312,6 +4353,11 @@ function FieldStage({
       const progress = Math.min(1, (time - startTime) / duration);
       const easedProgress = 1 - (1 - progress) ** 3;
       const point = getLinearPoint(from, to, easedProgress);
+      const box = previousArtBox.current;
+      if (box && fieldArtBox && box !== fieldArtBox) {
+        point.x *= box.width / fieldArtBox.width;
+        point.y *= box.height / fieldArtBox.height;
+      }
 
       setPositionMovePoints((current) => ({
         ...current,
@@ -5954,7 +6000,9 @@ function FieldStage({
       <img ref={fieldArtRef} className="field-art" src="assets/school-field.svg" alt="" />
 
       {fieldArtBox && (
-        <div ref={fieldLayerRef} className="field-anchor-layer" style={getFieldLayerStyle()}>
+        // Rebuild WebKit's touch regions on rotation, keeping the play in FieldStage.
+        <div key={practicing ? "lesson" : fieldArtBox.landscape ? "wide" : "tall"}
+          ref={fieldLayerRef} className="field-anchor-layer" style={getFieldLayerStyle()}>
       <svg className="field-play-lines" aria-hidden="true">
         <defs>
           <marker id="field-hit-arrow" viewBox="0 0 10 10" refX="8.1" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse">
@@ -6343,7 +6391,8 @@ function FieldStage({
         />
       )}
 
-      <aside className="broadcast-board" aria-label="broadcast board">
+      <aside ref={boardRef} className="broadcast-board" aria-label="broadcast board"
+        data-split={fieldArtBox?.splitPitchCount || undefined}>
         <div className="live-pitches">
           <span>投球数</span><strong>{pitchCount}</strong>
         </div>

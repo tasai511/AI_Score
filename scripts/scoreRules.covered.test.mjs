@@ -2932,3 +2932,48 @@ assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-versi
   assert.match(hint({ thirdOut: true, canRunOnThirdStrike: true }), /振り逃げ/);
   assert.match(hint({ needsPlateConfirm: true, confirmLabel: "修正を確定" }), /「修正を確定」/);
 }
+
+// v169: a field tap must work without a synthesized click, and must not
+// activate a new target after rotation, scrolling or a cancelled touch.
+{
+  const { bindSingleTap } = await importTypeScript("src/singleTap.ts");
+  const root = new EventTarget();
+  const taps = [];
+  const cap = { isConnected: true, click: () => taps.push("cap") };
+  const base = { isConnected: true, click: () => taps.push("base") };
+  const touch = { identifier: 1, clientX: 30, clientY: 50 };
+  const send = (name, changes = {}) => {
+    const point = { ...touch, ...changes };
+    const e = Object.assign(new Event(name, { cancelable: true }), {
+      touches: name === "touchend" ? [] : [point], changedTouches: [point]
+    });
+    root.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  globalThis.document = { querySelector: () => null };
+  try {
+    let target = cap;
+    const { resetTap, unbind } = bindSingleTap(root, () => target);
+    send("touchstart");
+    assert.ok(send("touchend"), "suppress the duplicate native click");
+    send("touchstart");
+    resetTap();
+    send("touchend");
+    send("touchstart");
+    target = base;
+    send("touchend");
+    send("touchstart");
+    send("touchmove", { clientX: 46 });
+    send("touchend");
+    send("touchstart");
+    send("touchcancel");
+    send("touchend");
+    assert.deepEqual(taps, ["cap"]);
+    send("touchstart");
+    send("touchend", { clientY: 53 });
+    unbind();
+    send("touchstart");
+    send("touchend");
+    assert.deepEqual(taps, ["cap", "base"]);
+  } finally { delete globalThis.document; }
+}

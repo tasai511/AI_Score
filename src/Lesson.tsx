@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { bindSingleTap } from "./singleTap";
 import { initialState } from "./data";
 import type { AppState, RunnerDestination, TabKey } from "./types";
 
@@ -325,7 +326,6 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
     };
     // WebKit may hit-test the previous layout or omit the compatibility click
     // after rotating. Resolve a single tap against the visible lesson controls.
-    let pendingTap: { button: HTMLButtonElement; x: number; y: number; id: number } | null = null;
     const buttonAt = (touch: Touch) => {
       // Both overlays live directly under the root, outside inner scrollers.
       // Match page coordinates without reusing a stale visual viewport offset.
@@ -357,29 +357,6 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
           step === "swap" || step === "reviewOrder" || !ring.current || ring.current.hidden) return;
       if (target instanceof HTMLButtonElement && target.isConnected && !target.disabled &&
           inside(ring.current)) return target;
-    };
-    const resetTap = () => { pendingTap = null; };
-    const startTap = (e: TouchEvent) => {
-      resetTap();
-      if (e.touches.length !== 1 || document.querySelector("dialog[open]")) return;
-      const touch = e.touches[0];
-      const button = buttonAt(touch);
-      if (!button) return;
-      pendingTap = {button, x: touch.clientX, y: touch.clientY, id: touch.identifier};
-    };
-    const moveTap = (e: TouchEvent) => {
-      const t = e.touches[0];
-      if (pendingTap && (!t || Math.hypot(t.clientX-pendingTap.x, t.clientY-pendingTap.y) > 9)) resetTap();
-    };
-    const endTap = (e: TouchEvent) => {
-      const tap = pendingTap;
-      resetTap();
-      const touch = e.changedTouches[0];
-      if (!tap || !touch || !e.cancelable || touch.identifier !== tap.id ||
-          Math.hypot(touch.clientX - tap.x, touch.clientY - tap.y) > 9 ||
-          buttonAt(touch) !== tap.button) return;
-      e.preventDefault();
-      tap.button.click();
     };
     const guard = (e: Event) => {
       const node = e.target as Element;
@@ -420,10 +397,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
     if (target) resize.observe(target);
     const field = document.querySelector(".score-view .field-stage");
     if (field) resize.observe(field);
-    window.addEventListener("touchstart", startTap, {capture:true, passive:true});
-    window.addEventListener("touchmove", moveTap, {capture:true, passive:true});
-    window.addEventListener("touchend", endTap, {capture:true, passive:false});
-    window.addEventListener("touchcancel", resetTap, true);
+    const { resetTap, unbind } = bindSingleTap(window, buttonAt);
     window.addEventListener("orientationchange",onRotate);
     viewport?.addEventListener("resize",onResize);
     viewport?.addEventListener("scroll",update);
@@ -439,10 +413,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
       resize.disconnect();
       cancelAnimationFrame(frame);
       clearTimeout(settleRotation);
-      window.removeEventListener("touchstart", startTap, true);
-      window.removeEventListener("touchmove", moveTap, true);
-      window.removeEventListener("touchend", endTap, true);
-      window.removeEventListener("touchcancel", resetTap, true);
+      unbind();
       window.removeEventListener("orientationchange",onRotate);
       viewport?.removeEventListener("resize",onResize);
       viewport?.removeEventListener("scroll",update);

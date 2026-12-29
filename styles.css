@@ -902,7 +902,7 @@ thead .output-col-inning {
 }
 .title-header {
   justify-content: space-between;
-  padding: calc(15px + var(--header-inset)) 16px 15px;
+  padding: calc(15px + var(--safe-top) + var(--edge-gap)) 16px 15px;
   color: var(--paper-card);
   background: var(--paper-ink);
 }
@@ -1214,10 +1214,10 @@ i.red {
   user-select: none;
 }
 
+/* Keep the field, scoreboard and calls in one stacking context. */
 .field-anchor-layer {
   position: absolute;
   inset: auto;
-  z-index: 1;
 }
 
 .field-play-lines {
@@ -1589,7 +1589,7 @@ i.red {
 
 .advance-bubble {
   position: absolute;
-  z-index: 9;
+  z-index: 40;
   display: grid;
   width: 144px;
   overflow: hidden;
@@ -1912,7 +1912,7 @@ i.red {
 
 .runner-drag-preview {
   position: fixed;
-  z-index: 2000;
+  z-index: 18;
   width: 38px;
   height: 44px;
   object-fit: contain;
@@ -2394,12 +2394,12 @@ i.red {
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
   --edge-gap: 0px;
-  --header-inset: calc(var(--safe-top) + var(--edge-gap));
+  --header-inset: var(--safe-top);
   --app-top-offset: calc(56px + var(--header-inset));
 }
 
-/* Leave only solid color in the iOS edge treatment, even when the
-   browser reports a zero inset below an already reserved status bar. */
+/* Keep the iPhone status inset above the tabs. Move the extra clearance
+   below the diamond, leaving the scoreboard and pitch controls in place. */
 @supports (-webkit-touch-callout: none) {
   @media (pointer: coarse) {
     :root { --edge-gap: 20px; }
@@ -2688,7 +2688,7 @@ i.red {
 
 .score-shell .score-view {
   min-height: 0;
-  grid-template-rows: auto minmax(calc(360px - var(--edge-gap)), 1fr) auto auto;
+  grid-template-rows: auto minmax(360px, 1fr) auto auto;
   align-content: stretch;
   overflow-x: hidden;
   overflow-y: auto;
@@ -2699,6 +2699,7 @@ i.red {
 .score-shell .field-stage {
   min-height: 0;
   max-height: 566px;
+  margin-bottom: var(--edge-gap);
   container-type: size;
 }
 
@@ -2985,7 +2986,7 @@ i.red {
 
 /* Keep the score legible against both the mint field and the dirt. */
 .score-shell .broadcast-board {
-  bottom: 11px;
+  bottom: calc(11px - var(--edge-gap));
   left: 8px;
   right: auto;
   background: var(--paper-green);
@@ -3023,6 +3024,13 @@ i.red {
   background: var(--paper-green);
   box-shadow: 1px 1px var(--paper-ink);
   font: 700 12px/18px system-ui, sans-serif;
+}
+/* On short fields the pitch count would cover the foul ball. */
+.score-shell .broadcast-board[data-split] .live-pitches {
+  left: calc(100cqw - 17px);
+  right: auto;
+  bottom: -1px;
+  transform: translateX(-100%);
 }
 .live-pitches strong { font-size: 16px; font-variant-numeric: tabular-nums; }
 .score-shell .broadcast-inning {
@@ -3069,7 +3077,7 @@ i.red {
 .broadcast-counts :is(span,strong) { display: grid; place-items: center; }
 .broadcast-counts strong { background: var(--paper); color: var(--paper-ink); font-size: 15px; }
 @media (max-height: 760px) {
-  .score-shell .broadcast-board { bottom: 4px; gap: 2px; padding: 5px; }
+  .score-shell .broadcast-board { bottom: calc(4px - var(--edge-gap)); gap: 2px; padding: 5px; }
   .score-shell .broadcast-board { grid-template-rows: repeat(3, 18px); }
   .score-shell .broadcast-inning { line-height: 18px; }
   .score-shell .broadcast-score strong { font-size: 1.06rem; }
@@ -3674,7 +3682,6 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
   pointer-events: none;
 }
 /* Only the decision being taught rises above the lesson shade. */
-.field-anchor-layer:has([data-lesson-call]),
 .field-bubble-layer:has([data-lesson-call]) { z-index: auto; }
 .advance-bubble[data-lesson-call] {
   transform: translate(-50%, calc(-100% - 49px));
@@ -4055,7 +4062,7 @@ html:has(.score-legend[open]) { overflow: hidden; }
 /* Reserve the entire row of actions on short portrait screens. */
 @media (orientation: portrait) and (max-height: 705px) {
   .score-shell .score-view {
-    grid-template-rows: auto minmax(328px, 1fr) auto auto;
+    grid-template-rows: auto minmax(calc(328px + var(--edge-gap)), 1fr) auto auto;
   }
   .score-shell .player-row { padding-top: 3px; }
   .score-shell .player-summary-card { padding-block: 5px; gap: 6px; }
