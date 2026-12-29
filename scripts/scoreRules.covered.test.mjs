@@ -1568,7 +1568,28 @@ for (const slot of [0, 2]) {
   assert.deepEqual(description.moves, ["盗塁で二塁に進みました。", "2番の打席でホームに帰りました。"]);
   const picked = explainAtBat(applyFieldOut(single, "first", "1-3 T.O", "first").scoreLog[0]);
   assert.equal(picked.play, "センターにヒットを打ちました。");
-  assert.match(picked.moves[0], /ピッチャーがファーストに牽制し、一塁でタッチアウト/);
+  assert.equal(picked.moves[0], "ピッチャーからファーストへの送球で、一塁ランナーが牽制死しました。");
+  // The same T.O notation can be a pickoff, a tag on an advance or a
+  // return after contact. Keep the original notation even across a reload.
+  const tag = (s, from, to, label, pickoff) => {
+    const entry = applyFieldOut(s, from, label, to, false, pickoff).scoreLog[0];
+    return explainAtBat(JSON.parse(JSON.stringify(entry))).moves.at(-1);
+  };
+  const infield = confirmLoggedPlate(advanceRunner(clone(data.initialState), "batter", "hit", "5"));
+  assert.equal(tag(infield, "first", "first", "走死"), "一塁に戻りきれず、牽制死しました。");
+  assert.match(tag(infield, "first", "first", "2-3 T.O", true), /キャッチャーからファースト.*牽制死/);
+  assert.match(tag(stolen, "second", "second", "1-6 T.O", true), /二塁ランナーが牽制死/);
+  const third = rules.confirmPlateAppearance(advanceRunner(stolen, "second", "steal"));
+  assert.match(tag(third, "third", "third", "1-5 T.O", true), /三塁ランナーが牽制死/);
+  assert.equal(tag(infield, "first", "first", "走死", false), "一塁でタッチアウトになりました。");
+  assert.match(tag(single, "first", "first", "1-3 T.O", false), /一塁でタッチアウト/);
+  assert.equal(tag(single, "first", "second", "走死"), "二塁でタッチアウトになりました。");
+  assert.match(tag(single, "first", "second", "2-4 T.O"), /二塁でタッチアウト/);
+  assert.match(tag(stolen, "second", "second", "8-4 T.O"), /二塁でタッチアウト/);
+  assert.match(tag(third, "third", "home", "3-2 T.O"), /本塁でタッチアウト/);
+  const lineDrive = applyFieldOut(single, "batter", "1", undefined, true);
+  const doubled = confirmLoggedPlate(applyFieldOut(lineDrive, "first", "1-3 T.O", "first"));
+  assert.match(explainAtBat(doubled.scoreLog[0]).moves[0], /一塁でタッチアウト/);
   const walk = makeWalkGame(1).state;
   assert.equal(explainAtBat(walk.scoreLog[0]).play, "四球で一塁に出ました。");
   assert.match(explainAtBat(applyFieldOut(walk, "first", "CS 2-4", "second").scoreLog[0]).moves[0], /盗塁を試みましたが、キャッチャーがセカンドに送球し、二塁でアウト/);

@@ -108,6 +108,7 @@ const scoreAdvanceLabels: Record<AdvanceReason, string> = {
 
 export type ScoreCellPendingOut = {
   playGroup?: ScorePlayGroup;
+  pickoff?: boolean;
   source: RunnerSource;
   destination?: RunnerDestination;
   runnerId?: string;
@@ -518,6 +519,8 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
         kind: "fielderOut",
         text: pendingOutLabel,
         area: noteArea,
+        ...(pendingOutLabel.endsWith("T.O") && pendingOut.pickoff !== undefined
+          ? { pickoff: pendingOut.pickoff && pendingOut.source === pendingOut.destination } : {}),
         ...(isBatterCaughtOutResult(pendingOutLabel) ? { flyOut: pendingOut.source === "batter" && pendingOut.flyOut === true } : {})
       });
     }
@@ -1396,7 +1399,7 @@ function cancelRunsOnThirdOut(state: AppState, invalidatesRuns: boolean) {
   delete state.plate.scoringRunners;
 }
 
-export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel?: string, destination?: RunnerDestination, flyOut?: boolean): AppState {
+export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel?: string, destination?: RunnerDestination, flyOut?: boolean, pickoff?: boolean): AppState {
   const next: AppState = structuredClone(state);
   next.game.firstPitchEntered = true;
   next.game.gameStarted = true;
@@ -1417,7 +1420,7 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
       updateRunnerScoreLogEntryInPlace(
         next,
         runner,
-        { source, playGroup: getCurrentAdvancePlayGroup(next), destination: destination ?? nextBaseMap[source], resultLabel, outNumber: Math.min(3, next.game.outs + 1) },
+        { source, playGroup: getCurrentAdvancePlayGroup(next), destination: destination ?? nextBaseMap[source], resultLabel, pickoff, outNumber: Math.min(3, next.game.outs + 1) },
         source
       );
       next.game.runners[source] = null;
@@ -2267,8 +2270,17 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     const retired = marks.find(m => m.kind === "fielderOut" && m.area === area && (m !== result || isCaughtStealingResult(m.text)));
     if (retired && out) {
       const chain = fielders(retired.text);
-      const pickoff = path && area !== "home" && /^1-[3456] T\.O$/.test(retired.text);
-      const relay = pickoff ? `ピッチャーが${chain[1]}に牽制し、` : chain.length > 1 ? fielding(retired.text) : "";
+      // Older saves only have the notation. An attempted advance loses its
+      // path, but an out returning to an already reached base keeps it.
+      const legacyPickoff = retired.text === "T.O" || /^[12]-[3456] T\.O$/.test(retired.text);
+      if (path && area !== "home" && !String(out.playGroup).startsWith("dp:") &&
+          (retired.pickoff ?? legacyPickoff)) {
+        moves.push(chain.length === 2
+          ? `${chain[0]}から${chain[1]}への送球で、${bases[area]}ランナーが牽制死しました。`
+          : `${bases[area]}に戻りきれず、牽制死しました。`);
+        continue;
+      }
+      const relay = chain.length > 1 ? fielding(retired.text) : "";
       const action = retired.text.includes("T.O") ? "タッチアウト" : "アウト";
       const attempt = isCaughtStealingResult(retired.text) ? "盗塁を試みましたが、" : "";
       moves.push(attempt + relay + bases[area] + "で" + action + "になりました。");

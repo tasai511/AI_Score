@@ -81,14 +81,7 @@ import {
 
 type DialogMode = "batter" | "pitcher" | null;
 type PendingFieldError = { nodeId: string; homeRunnerId?: string };
-type PendingFieldOut = {
-  nodeId: string;
-  source: RunnerSource;
-  destination?: RunnerDestination;
-  runnerId?: string;
-  resultLabel?: string;
-  flyOut?: boolean;
-};
+type PendingFieldOut = ScoreCellPendingOut & { nodeId: string };
 type PitchAdvanceType = Extract<PitchType, "ball" | "dead">;
 type PendingPitchContext = "live-count" | "dead-ball" | null;
 type PitchInputOrigin = "button" | "field-foul";
@@ -737,18 +730,11 @@ export function App() {
     setNeedsPlateConfirm(true);
   }
 
-  function handleFieldOutDecision(
-    nodeId: string,
-    source: RunnerSource,
-    resultLabel?: string,
-    runnerId?: string,
-    destination?: RunnerDestination,
-    flyOut?: boolean
-  ) {
-    setPendingFieldErrors((current) => current.filter(error => error.nodeId !== nodeId));
+  function handleFieldOutDecision(decision: PendingFieldOut) {
+    setPendingFieldErrors((current) => current.filter(error => error.nodeId !== decision.nodeId));
     setPendingFieldOuts((current) => [
-      ...current.filter((fieldOut) => fieldOut.nodeId !== nodeId),
-      { nodeId, source, destination, runnerId, resultLabel, flyOut }
+      ...current.filter((fieldOut) => fieldOut.nodeId !== decision.nodeId),
+      decision
     ]);
     setNeedsPlateConfirm(true);
   }
@@ -825,7 +811,7 @@ export function App() {
       return applyHomeRunnerOut(current, fieldOut.source, fieldOut.resultLabel, fieldOut.runnerId);
     }
 
-    const next = applyFieldOut(current, resolvePendingFieldOutSource(current, fieldOut), fieldOut.resultLabel, fieldOut.destination, fieldOut.flyOut);
+    const next = applyFieldOut(current, resolvePendingFieldOutSource(current, fieldOut), fieldOut.resultLabel, fieldOut.destination, fieldOut.flyOut, fieldOut.pickoff);
     // A third out at first cancels the automatic force advances from the drag.
     if (fieldOut.nodeId === DROPPED_STRIKE_CALL && next.game.outs === 3 && latestHistorySnapshot?.game.runners.first) {
       next.game.runners = structuredClone(latestHistorySnapshot.game.runners);
@@ -1982,7 +1968,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v163</small>
+      <small className="app-version">v164</small>
     </main>
   );
 }
@@ -2644,14 +2630,7 @@ function FieldStage({
     hitLocation?: string,
     resultLabel?: string
   ) => void;
-  onFieldOutDecision: (
-    nodeId: string,
-    source: RunnerSource,
-    resultLabel?: string,
-    runnerId?: string,
-    destination?: RunnerDestination,
-    flyOut?: boolean
-  ) => void;
+  onFieldOutDecision: (decision: PendingFieldOut) => void;
   onInitialFieldErrorDecision: (fieldingPosition?: string) => void;
   onThrowErrorDecision: (resultLabel: string, destination: RunnerDestination) => void;
   onRestorePlay: (snapshot: AppState) => void;
@@ -2687,6 +2666,7 @@ function FieldStage({
     runnerId?: string;
     decision?: FieldDecision;
     decisionEnabled?: boolean;
+    pickoff?: boolean;
     advanceReason?: AdvanceReason;
     bubbleOpen?: boolean;
   };
@@ -5188,6 +5168,7 @@ function FieldStage({
         subject: isInitialHit ? (target.kind === "foul" ? "\u30d5\u30a1\u30fc\u30eb" : "\u6253\u7403") : currentFoulCatchMode ? "\u30d5\u30e9\u30a4" : getRunnerSubject(runnerSource),
         runnerSource,
         runnerId: nodeRunnerId,
+        pickoff: isFirstTarget && pickoffModeActive && runnerSource === baseDestination,
         ...(currentFoulCatchMode ? { decision: "fly-out" as FieldDecision } : {}),
         decisionEnabled:
           (isInitialHit && target.kind === "position") ||
@@ -5231,10 +5212,10 @@ function FieldStage({
         runnerAnimationTimerRef.current = null;
       }
       setRunnerAnimations([]);
-      onFieldOutDecision(
-        createdNodeId,
-        "batter",
-        getFieldFlyOutResultLabel({
+      onFieldOutDecision({
+        nodeId: createdNodeId,
+        source: "batter",
+        resultLabel: getFieldFlyOutResultLabel({
           ...target,
           id: createdNodeId,
           point: targetPoint,
@@ -5243,8 +5224,8 @@ function FieldStage({
           decision: "fly-out",
           decisionEnabled: true
         } as FieldPlayNode),
-        getRunnerIdForSource("batter")
-      );
+        runnerId: getRunnerIdForSource("batter")
+      });
     }
 
     if (target.kind === "position" && target.label === "2" && fieldHitModeActive) {
@@ -5353,14 +5334,13 @@ function FieldStage({
         onRestorePlay(preForcedAdvanceRef.current);
         setScoredRunners([]);
       }
-      onFieldOutDecision(
-        decidedNode.id,
-        resolvedRunnerSource,
-        getFieldFlyOutResultLabel({ ...decidedNode, runnerSource: resolvedRunnerSource }),
-        resolvedRunnerId,
-        undefined,
-        true
-      );
+      onFieldOutDecision({
+        nodeId: decidedNode.id,
+        source: resolvedRunnerSource,
+        resultLabel: getFieldFlyOutResultLabel({ ...decidedNode, runnerSource: resolvedRunnerSource }),
+        runnerId: resolvedRunnerId,
+        flyOut: true
+      });
       return;
     }
 
@@ -5371,14 +5351,15 @@ function FieldStage({
         setRunnerAnimations([]);
       }
       setManualAdvancePlay(null);
-      onFieldOutDecision(
-        decidedNode.id,
-        resolvedRunnerSource,
-        getFieldOutResultLabel({ ...decidedNode, runnerSource: resolvedRunnerSource }),
-        resolvedRunnerId,
-        decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : undefined,
-        false
-      );
+      onFieldOutDecision({
+        nodeId: decidedNode.id,
+        source: resolvedRunnerSource,
+        resultLabel: getFieldOutResultLabel({ ...decidedNode, runnerSource: resolvedRunnerSource }),
+        runnerId: resolvedRunnerId,
+        destination: decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : undefined,
+        flyOut: false,
+        pickoff: decidedNode.pickoff === true && !hasHitPlay()
+      });
       return;
     }
 
@@ -5886,7 +5867,7 @@ function FieldStage({
                 onClick={() => onFieldDecisionCleared(DROPPED_STRIKE_CALL, "safe")}>セーフ</button>
               <button type="button" aria-pressed={droppedStrikeOut} className={droppedStrikeOut ? "selected danger-text" : "danger-text"}
                 onClick={() => {
-                  if (!droppedStrikeOut) onFieldOutDecision(DROPPED_STRIKE_CALL, "batter", "2-3", undefined, "first");
+                  if (!droppedStrikeOut) onFieldOutDecision({ nodeId: DROPPED_STRIKE_CALL, source: "batter", resultLabel: "2-3", destination: "first" });
                 }}>アウト</button>
             </div>
           </div>

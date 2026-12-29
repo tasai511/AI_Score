@@ -79,6 +79,8 @@ export type ScoreCellMark = {
   nonHit?: boolean;
   /** Whether a fielder-out label represents an explicitly caught fly. */
   flyOut?: boolean;
+  /** A tag on a direct throw to an occupied base. Older saves lack this flag. */
+  pickoff?: boolean;
   arrow?: boolean;
   playGroup?: ScorePlayGroup;
 };
