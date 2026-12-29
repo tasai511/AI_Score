@@ -782,6 +782,11 @@ thead .output-col-inning {
   background: #fff;
 }
 
+.output-grid .fielding-time {
+  font-size: .82em;
+  letter-spacing: -.04em;
+}
+
 .output-grid td.output-col-order,
 .output-grid th.output-col-order {
   position: sticky;
@@ -1106,10 +1111,6 @@ i.red {
   stroke: #e83b2e;
   stroke-width: 22;
   stroke-linecap: round;
-}
-
-.matrix-advance-lines line.matrix-non-hit-line {
-  stroke: #111;
 }
 
 .matrix-overlay text {
@@ -2831,7 +2832,16 @@ i.red {
   padding: 0 1px 3px;
   white-space: nowrap;
 }
-.score-shell .strike-options .strike span {
+.score-shell .strike-options .swinging span {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.7px solid currentColor;
+  border-radius: 50%;
+  font: 800 15px/1 system-ui, sans-serif;
+}
+.score-shell .strike-options .looking span {
   font: 800 18px/20px system-ui, sans-serif;
 }
 @media (orientation: landscape) and (max-width: 700px) {

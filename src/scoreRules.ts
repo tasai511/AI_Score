@@ -1,6 +1,6 @@
 ﻿import type { HitType, AdvanceReason, AppState, BaseKey, PitchType, RunnerDestination, RunnerSource, RunnerState, TeamKey } from "./types";
 
-import type { BatterRecord, EarnedRunState, PlateStep, Player, ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
+import type { BatterRecord, EarnedRunState, PitchTiming, PlateStep, Player, ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
 
 export const hitMarkAssets = {
   single: "assets/single.svg",
@@ -114,16 +114,87 @@ export type ScoreCellPendingOut = {
   runnerId?: string;
   resultLabel?: string;
   flyOut?: boolean;
+  flyThrow?: boolean;
   outNumber?: number;
   leftOnBase?: boolean;
 };
 
-function buildPitchMarks(pitches: string[]): ScoreCellMark[] {
-  return pitches.map((text) => ({
-    kind: "pitch",
-    text,
-    area: "pitch"
-  }));
+// Use only explicit pitch-side links as the history. Runner cells are rewritten
+// before confirmation, so counting them would split a simultaneous steal.
+export function nextTiming(state: AppState) {
+  const { plate } = state;
+  if ((plate.steps?.length ?? 0) !== (plate.confirmedPlayCount ?? 0)) return;
+  let latest = 0;
+  for (const step of plate.steps ?? []) latest = Math.max(latest, step.timing ?? 0);
+  for (const { entry } of getLatestScoreLogEntries(state.scoreLog)) {
+    if (entry.teamKey !== getBattingTeamKey(state) || entry.inning !== state.game.inning ||
+        getScoreLogKey(entry) === getCurrentScoreLogKey(state)) continue;
+    for (const mark of entry.marks) {
+      if (mark.kind === "pitch" || mark.kind === "timing") latest = Math.max(latest, mark.timing ?? 0);
+    }
+  }
+  return latest + 1;
+}
+
+/** Reconstruct only explicit pitch-side links when a correction changes a
+ * runner's original plate appearance. Older records without links stay blank. */
+export function savedPitchTimings(marks: ScoreCellMark[]) {
+  const timings: PitchTiming[] = [];
+  let pitch = 0;
+  for (const mark of marks) {
+    if (mark.kind === "pitch") {
+      pitch++;
+      if (mark.timing) timings.push({ timing: mark.timing, pitch });
+    } else if (mark.kind === "timing" && mark.timing && mark.pitchIndex !== undefined) {
+      timings.push({ timing: mark.timing, pitch: mark.pitchIndex, between: true });
+    }
+  }
+  return timings.sort((a,b) => a.timing - b.timing);
+}
+
+function timedOut(out: ScoreCellPendingOut) {
+  return out.source !== "batter" && (isCaughtStealingResult(out.resultLabel) ||
+    (out.pickoff && out.destination === out.source && getPendingOutLabel(out.resultLabel).endsWith("T.O")));
+}
+
+function currentTiming(state: AppState, pendingOuts: ScoreCellPendingOut[] = []): PitchTiming | undefined {
+  const { plate } = state;
+  const group = getCurrentAdvancePlayGroup(state);
+  const runners = [...Object.values(state.game.runners), ...(plate.scoringRunners ?? [])];
+  const moves = runners.flatMap(r => r?.scoreAdvances.filter(a => a.playGroup === group && a.timing) ?? []);
+  const outs = plate.runnerOutKeys?.length ? getLatestScoreLogEntries(state.scoreLog)
+    .filter(({ entry }) => plate.runnerOutKeys?.includes(getScoreLogKey(entry)))
+    .flatMap(({ entry }) => entry.marks.filter(m => m.kind === "fielderOut" && m.timing)) : [];
+  if (!moves.length && !outs.length && !pendingOuts.some(timedOut)) return;
+  const timing = nextTiming(state);
+  if (!timing) return;
+  const pitch = plate.pitches.length;
+  const previous = plate.steps?.[plate.steps.length - 1]?.pitch ?? 0;
+  // A balk or a pitcher throwing over is not itself a pitch. A catcher
+  // throwing behind a runner on a newly entered delivery can link to it.
+  const between = pitch === previous || moves.some(a => a.reason === "balk") ||
+    outs.some(m => m.pickoff && !m.text.startsWith("2-")) ||
+    pendingOuts.some(o => timedOut(o) && o.pickoff && !o.resultLabel?.startsWith("2-"));
+  return { timing, pitch, ...(between && { between: true }) };
+}
+
+function plateTimings(state: AppState, pendingOuts?: ScoreCellPendingOut[]) {
+  const timings: PitchTiming[] = [];
+  for (const { timing, pitch, between } of state.plate.steps ?? []) {
+    if (timing) timings.push({ timing, pitch, ...(between && { between }) });
+  }
+  const active = currentTiming(state, pendingOuts);
+  if (active) timings.push(active);
+  return timings;
+}
+
+function buildPitchMarks(pitches: string[], timings: PitchTiming[] = []): ScoreCellMark[] {
+  const marks: ScoreCellMark[] = pitches.map(text => ({ kind: "pitch", text, area: "pitch" }));
+  for (const { timing, pitch, between } of timings) {
+    if (between) marks.push({ kind: "timing", text: "", area: "pitch", timing, pitchIndex: pitch });
+    else if (marks[pitch - 1]?.kind === "pitch") marks[pitch - 1].timing = timing;
+  }
+  return marks;
 }
 
 function getRunnerDestinationArea(destination?: RunnerDestination): ScoreCellMark["area"] | undefined {
@@ -158,6 +229,26 @@ function isBatterBaseStepOutResult(result: string) {
 
 function isBatterFieldOutResult(result: string) {
   return isBatterGroundOutResult(result) || isBatterCaughtOutResult(result) || isBatterBaseStepOutResult(result);
+}
+
+// Only a known infield play at first identifies a grounder. A bare fielder
+// number at another base, an error or an unspecified tag doesn't establish it.
+function isGrounderAtFirst(result: string) {
+  return isBatterGroundOutResult(result) || /^[1-6](?:-[1-9])?A$/.test(result);
+}
+
+function isFlyThrow(catchLabel: string | undefined, runnerLabel: string | undefined) {
+  const from = catchLabel?.match(/^F?([1-9])$/)?.[1];
+  const throwTo = runnerLabel?.match(/^([1-9])-([1-9])(?: T\.O)?$/);
+  return Boolean(from && throwTo && from === throwTo[1] && from !== throwTo[2]);
+}
+
+/** A caught fly followed by a throw retiring another runner on this play.
+ * A throw to a different fielder must be present in the recorded outcome. */
+export function getFlyThrowOut(outs: ScoreCellPendingOut[]) {
+  const [batter, runner] = outs;
+  if (batter?.source === "batter" && batter.flyOut && runner && runner.source !== "batter" &&
+      !runner.pickoff && isFlyThrow(batter.resultLabel, runner.resultLabel)) return runner;
 }
 
 function isForceOutResult(result?: string) {
@@ -282,7 +373,8 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
   const currentBatterRunner = currentBatterBase ? state.game.runners[currentBatterBase] :
     state.plate.batterScored && state.plate.result !== "本"
       ? state.plate.scoringRunners?.find(r => isCurrentBatterRunner(state, r)) : undefined;
-  const marks = buildPitchMarks(state.plate.pitches.length > 0 ? state.plate.pitches : currentBatterRunner?.scoreCard.pitches ?? []);
+  const pitchTimings = plateTimings(state, pendingOuts);
+  const marks = buildPitchMarks(state.plate.pitches.length > 0 ? state.plate.pitches : currentBatterRunner?.scoreCard.pitches ?? [], pitchTimings);
   const pendingBatterOutEntry = pendingOuts
     .map((fieldOut, index) => ({ fieldOut, index }))
     .find(({ fieldOut }) => fieldOut.source === "batter");
@@ -296,7 +388,7 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
       const limit = runnerProgressRank[attempt.destination];
       const safe = batter.scoreAdvances.filter(a => runnerProgressRank[a.destination] < limit);
       if (safe.length) {
-        const card = { ...batter.scoreCard, pitches: state.plate.pitches, hitType: runnerHitType(safe) };
+        const card = { ...batter.scoreCard, pitches: state.plate.pitches, pitchTimings, hitType: runnerHitType(safe) };
         return buildRunnerScoreCellMarks({ ...batter, scoreCard: card, scoreAdvances: safe },
           { ...attempt, flyOut: false, outNumber: previewOutNumber });
       }
@@ -324,6 +416,7 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
     (currentBatterRunner?.scoreAdvances ?? []).map((advance) => advanceReasonLabels[advance.reason]).filter(Boolean)
   );
 
+  const flyOut = pendingBatterOutEntry?.fieldOut.flyOut ?? state.plate.flyOut;
   if (isBatterFieldOutResult(result)) {
     marks.push({
       kind: "fielderOut",
@@ -332,8 +425,13 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
       // A single digit can also be the result of a non-fly out at a base.
       // Retain legacy behavior only when the old record has no out-type detail.
       ...(isBatterCaughtOutResult(result) ? {
-        flyOut: pendingBatterOutEntry?.fieldOut.flyOut ?? state.plate.flyOut ?? true
-      } : {})
+        flyOut: flyOut ?? true,
+        ...(flyOut && (pendingBatterOutEntry?.fieldOut.flyThrow || getFlyThrowOut(pendingOuts) ||
+          state.plate.flyThrow) && { flyThrow: true })
+      } : {}),
+      // In a relay such as 6-4, 4-3 the second baseman didn't field the grounder.
+      ...(!flyOut && (!attempt?.destination || attempt.destination === "first") && isGrounderAtFirst(result) &&
+        !pendingBatterOutEntry?.index && !state.plate.runnerOutKeys?.length && { grounder: true })
     });
   } else if (currentBatterDroppedThirdStrike) {
     const throwOut = pendingBatterOutEntry?.fieldOut.resultLabel === "2-3" || result === "K 2-3";
@@ -350,7 +448,9 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
     marks.push({
       kind: "result",
       text: resultLabel,
-      area: resultArea
+      area: resultArea,
+      ...(/^[1-6]-$/.test(result) && (currentBatterRunner?.scoreCard.grounder ||
+        isForceOutResult(pendingRunnerOutEntry?.resultLabel)) && { grounder: true })
     });
   }
 
@@ -430,10 +530,10 @@ export function buildCurrentScoreCellMarks(state: AppState, pendingOuts: ScoreCe
   return marks;
 }
 
-export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut?: ScoreCellPendingOut | null, currentBase?: BaseKey | null): ScoreCellMark[] {
+export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut?: ScoreCellPendingOut | null, currentBase?: BaseKey | null, state?: AppState): ScoreCellMark[] {
   if (!runner) return [];
 
-  const marks = buildPitchMarks(runner.scoreCard.pitches);
+  const marks = buildPitchMarks(runner.scoreCard.pitches, runner.scoreCard.pitchTimings);
   const outNumber = pendingOut?.outNumber ?? runner.scoreCard.outNumber;
   const noteArea = getRunnerDestinationArea(pendingOut?.destination) || currentBase || "result";
   const scoreAdvances = getRunnerScoreAdvances(runner);
@@ -451,7 +551,8 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
     marks.push({
       kind: "fielderOut",
       text: result,
-      area: "first"
+      area: "first",
+      ...(isGrounderAtFirst(result) && { grounder: true })
     });
   } else if (runnerDroppedThirdStrike) {
     marks.push({ kind: "result", text: "振逃", area: "first" });
@@ -467,7 +568,8 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
     marks.push({
       kind: "result",
       text: resultLabel,
-      area: isFielderChoiceResult(result) ? "first" : "result"
+      area: isFielderChoiceResult(result) ? "first" : "result",
+      ...(runner.scoreCard.grounder && isFielderChoiceResult(result) && { grounder: true })
     });
   }
 
@@ -496,6 +598,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
         kind: "note",
         text: label,
         area: advance.destination,
+        ...(advance.timing && { timing: advance.timing }),
         ...(advance.reason === "steal" && advance.playGroup !== undefined ? { playGroup: advance.playGroup } : {})
       });
     }
@@ -519,6 +622,8 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
         kind: "fielderOut",
         text: pendingOutLabel,
         area: noteArea,
+        ...(state && timedOut(pendingOut) && { timing: nextTiming(state) }),
+        ...(pendingOut.flyThrow && { flyThrow: true }),
         ...(pendingOutLabel.endsWith("T.O") && pendingOut.pickoff !== undefined
           ? { pickoff: pendingOut.pickoff && pendingOut.source === pendingOut.destination } : {}),
         ...(isBatterCaughtOutResult(pendingOutLabel) ? { flyOut: pendingOut.source === "batter" && pendingOut.flyOut === true } : {})
@@ -593,10 +698,13 @@ export function updateLineup(state: AppState, team: TeamKey, rows: Player[], rec
   }
   // Retain changes even when neither player gets another plate appearance.
   if (record && state.game.gameStarted) {
+    const defense = team !== getBattingTeamKey(state) ? {
+      inning: state.game.inning, outs: state.game.outs, pitch: state.plate.pitches.length
+    } : undefined;
     const changes = order.slice(0,9).flatMap((p,i) => {
       const old = before[i];
       if (p.rowId === old.rowId && p.positionNumber === old.positionNumber) return [];
-      return [{ team, slot: i+1, at: state.scoreLog.length, before: batterRecord(old), after: batterRecord(p) }];
+      return [{ team, slot: i+1, at: state.scoreLog.length, before: batterRecord(old), after: batterRecord(p), defense }];
     });
     if (changes.length) next.lineupChanges = [...(state.lineupChanges ?? []), ...changes];
   }
@@ -631,14 +739,17 @@ function batterKey(player: BatterRecord) {
 
 /** Only compare consecutive known batters in one lineup slot. A changed
  * identity alone does not tell us whether this was a pinch hitter. */
-export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: number, history: AppState["lineupChanges"] = []) {
+export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: number, history: AppState["lineupChanges"] = [], live?: AppState) {
   const events = history.filter(e => e.team === team && e.slot === slot);
   const appearances = getLatestScoreLogEntries(entries)
     .filter(({entry}) => entry.teamKey === team && entry.battingOrder === slot)
     .sort(({entry:a}, {entry:b}) => a.inning - b.inning || (a.inningPlateIndex ?? 0) - (b.inningPlateIndex ?? 0));
   const changes = new Set<string>();
-  const players: (BatterRecord & { positions: string[] })[] = [];
-  function add(player: BatterRecord, pinch = false) {
+  const players: (BatterRecord & { positions: string[]; fieldedAt?: string[] })[] = [];
+  let pinchIndex = -1;
+  const defendedSincePinch = (end: number) => pinchIndex >= 0 &&
+    entries.slice(pinchIndex + 1, end).some(e => e.teamKey !== team);
+  function add(player: BatterRecord, pinch = false, fieldedAt?: string) {
     const key = batterKey(player);
     if (!key) return;
     let row = players.find(item => batterKey(item) === key);
@@ -648,14 +759,19 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
     }
     const position = player.positionNumber;
     if (position && row.positions[row.positions.length - 1] !== position) row.positions.push(position);
+    if (fieldedAt && !row.fieldedAt?.includes(fieldedAt)) (row.fieldedAt ??= []).push(fieldedAt);
   }
   let previous = "";
   let cursor = 0;
   function addChanges(until: number) {
     while (cursor < events.length && events[cursor].at <= until) {
       const change = events[cursor++];
-      add(change.before);
-      add(change.after);
+      const time = change.defense;
+      // A pinch hitter inherits a roster position immediately, but may be replaced
+      // before playing any defense. Do not credit that position prematurely.
+      if (pinchIndex < 0 || defendedSincePinch(change.at) || time?.pitch || time?.outs) add(change.before);
+      pinchIndex = -1;
+      add(change.after, false, time ? `${time.inning}回${time.outs ? " " + time.outs + "/3" : ""}` : undefined);
       if (!previous) previous = batterKey(change.before);
     }
   }
@@ -667,11 +783,59 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
     if (pinch || (current && previous && current.split(":")[0] === previous.split(":")[0] && previous !== current)) {
       changes.add(getScoreLogKey(entry));
     }
-    add(entry, pinch);
+    if (pinch) pinchIndex = index;
+    add(pinchIndex >= 0 && !defendedSincePinch(index) ? { ...entry, positionNumber: "" } : entry, pinch);
     previous = current;
   }
   addChanges(Infinity);
+  if (live && pinchIndex >= 0 && (defendedSincePinch(entries.length) ||
+      (getBattingTeamKey(live) !== team && live.plate.confirmedPlayCount))) {
+    const active = batterRecord((team === "own" ? live.ownOrder : live.opponentOrder)[slot - 1]);
+    if (sameBatter(active, entries[pinchIndex])) add(active);
+  }
   return { players, changes };
+}
+
+export type PitcherChange = { afterPitch: number; label: string };
+
+/** A reliever appears on the opponent's sheet. Use the actual delivery owner
+ * for saved games too, including a final contact pitch without a pitch symbol. */
+export function getPitcherChanges(state: AppState, batting: TeamKey) {
+  const order = batting === "own" ? state.opponentOrder : state.ownOrder;
+  const changes = new Map<string, PitcherChange[]>();
+  let previous = "";
+  for (const { entry, index } of getLatestScoreLogEntries(state.scoreLog)) {
+    if (entry.teamKey !== batting) continue;
+    // Re-selecting a pitcher before a delivery replaces the previous selection.
+    const recorded = new Map<number, BatterRecord>();
+    for (const c of state.lineupChanges ?? []) {
+      if (c.team !== batting && c.at === index && c.defense?.inning === entry.inning && c.after.positionNumber === "1") {
+        recorded.set(c.defense.pitch, c.after);
+      }
+    }
+    const owners = entry.pitchOwners ?? [];
+    const relievers: PitcherChange[] = [];
+    function notePitcher(number: string, i: number) {
+      const selected = recorded.get(i);
+      const pitcher = selected?.jerseyNumber === number ? selected : undefined;
+      const changed = number && previous ? number !== previous : Boolean(pitcher);
+      if (changed) {
+        const label = pitcher?.playerName || (number && order.find(p => p.jerseyNumber === number)?.name) ||
+          formatJerseyNumber(number);
+        if (label) relievers.push({ afterPitch: i, label });
+      }
+      previous = number;
+    }
+    owners.forEach(notePitcher);
+    // A final pickoff may be the new pitcher's only play, with no delivery.
+    const last = recorded.get(owners.length);
+    if (last && entry.showInningEndSlash &&
+        entry.marks.some(m => m.kind === "timing" && m.pitchIndex === owners.length)) {
+      notePitcher(last.jerseyNumber, owners.length);
+    } else if (!owners.length) previous = "";
+    if (relievers.length) changes.set(getScoreLogKey(entry), relievers);
+  }
+  return changes;
 }
 
 export function buildScoreLogEntry(state: AppState, pendingOuts: ScoreCellPendingOut[] = []): ScoreLogEntry {
@@ -916,7 +1080,7 @@ function updateRunnerScoreLogEntryInPlace(
     {
       ...entry,
       runnerId: runner.id,
-      marks: [...buildRunnerScoreCellMarks(runner, pendingOut, currentBase), ...extraMarks],
+      marks: [...buildRunnerScoreCellMarks(runner, pendingOut, currentBase, state), ...extraMarks],
       hitType: runner.scoreCard.hitType
     },
     ...state.scoreLog.slice(index + 1)
@@ -1040,8 +1204,10 @@ function getBatterScoreCardResult(state: AppState, reachReason?: AdvanceReason) 
 
 function getCurrentBatterScoreCard(state: AppState, reachReason?: AdvanceReason, hitLocation?: string) {
   const normalizedHitLocation = reachReason === "hit" ? normalizeNumber(hitLocation) : "";
+  const pitchTimings = plateTimings(state);
   return {
     pitches: [...state.plate.pitches],
+    ...(pitchTimings.length && { pitchTimings }),
     result: getBatterScoreCardResult(state, reachReason),
     outNumber: state.plate.outNumber,
     hitType: reachReason === "hit" ? state.game.hitType : "",
@@ -1161,6 +1327,8 @@ export function classifyCurrentPlaySteals(state: AppState, pendingOuts: ScoreCel
 function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceReason, destination: RunnerDestination): RunnerState {
   const label = advanceReasonLabels[reason];
   const laterPlay = !isCurrentBatterRunner(state, runner);
+  const timing = laterPlay && (reason === "steal" || reason === "passed-ball" || reason === "balk")
+    ? nextTiming(state) : undefined;
   const scoreAdvances = runner.scoreAdvances ?? [];
   const existingDestinations = new Set(scoreAdvances.map((advance) => advance.destination));
   const nextAdvances = runnerDestinationOrder
@@ -1171,6 +1339,7 @@ function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceRe
       ...(laterPlay ? {
         laterPlay: true,
         byBattingOrder: state.game.battingOrder,
+        ...(timing && { timing }),
         playGroup: getCurrentAdvancePlayGroup(state)
       } : {})
     }));
@@ -1369,6 +1538,7 @@ function markCurrentBatterReachedOnFieldersChoice(state: AppState, resultLabel?:
     scoreCard: {
       ...runner.scoreCard,
       result,
+      ...(isForceOutResult(resultLabel) && /^[1-6]-$/.test(result) && { grounder: true }),
       hitType: "",
       hitLocation: undefined
     },
@@ -1399,6 +1569,12 @@ function cancelRunsOnThirdOut(state: AppState, invalidatesRuns: boolean) {
   delete state.plate.scoringRunners;
 }
 
+function recordFlyThrow(plate: AppState["plate"], resultLabel?: string) {
+  if (!plate.flyOut || plate.runnerOutKeys?.length || !isFlyThrow(plate.result, resultLabel)) return false;
+  plate.flyThrow = true;
+  return true;
+}
+
 export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel?: string, destination?: RunnerDestination, flyOut?: boolean, pickoff?: boolean): AppState {
   const next: AppState = structuredClone(state);
   next.game.firstPitchEntered = true;
@@ -1416,11 +1592,13 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
   } else {
     const runner = next.game.runners[source];
     if (runner) {
+      const flyThrow = !pickoff && recordFlyThrow(next.plate, resultLabel);
       (next.plate.runnerOutKeys ??= []).push(runnerCellKey(next, runner));
       updateRunnerScoreLogEntryInPlace(
         next,
         runner,
-        { source, playGroup: getCurrentAdvancePlayGroup(next), destination: destination ?? nextBaseMap[source], resultLabel, pickoff, outNumber: Math.min(3, next.game.outs + 1) },
+        { source, playGroup: getCurrentAdvancePlayGroup(next), destination: destination ?? nextBaseMap[source],
+          resultLabel, pickoff, flyThrow, outNumber: Math.min(3, next.game.outs + 1) },
         source
       );
       next.game.runners[source] = null;
@@ -1440,13 +1618,18 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
 
 /** Remove a provisional home run-of-the-bases from the previously logged runner's cell.
  * Preserve completed advances and the original plate appearance. */
-export function buildHomeRunnerOutMarks(marks: ScoreCellMark[], resultLabel: string | undefined, outNumber: number): ScoreCellMark[] {
+export function buildHomeRunnerOutMarks(marks: ScoreCellMark[], resultLabel: string | undefined, outNumber: number, state?: AppState, flyThrow = false): ScoreCellMark[] {
   const result = marks.filter((mark) =>
     mark.kind !== "score" && mark.kind !== "out" &&
     !(mark.area === "home" && (mark.kind === "advance" || mark.kind === "note" || mark.kind === "fielderOut"))
   );
   const outLabel = getPendingOutLabel(resultLabel);
-  if (outLabel) result.push({ kind: "fielderOut", text: outLabel, area: "home", ...(isBatterCaughtOutResult(outLabel) ? { flyOut: false } : {}) });
+  if (outLabel) result.push({
+    kind: "fielderOut", text: outLabel, area: "home",
+    ...(state && isCaughtStealingResult(outLabel) && { timing: nextTiming(state) }),
+    ...(flyThrow && { flyThrow: true }),
+    ...(isBatterCaughtOutResult(outLabel) ? { flyOut: false } : {})
+  });
   if (outNumber > 0) result.push({ kind: "out", text: outSymbols[outNumber] ?? "?", area: "center" });
   return result;
 }
@@ -1475,10 +1658,11 @@ export function applyHomeRunnerOut(state: AppState, source: RunnerSource, result
       entry.marks.some((mark) => mark.kind === "advance" && mark.area === "home" && mark.playGroup === group)
     );
     if (scored) {
+      const flyThrow = recordFlyThrow(next.plate, resultLabel);
       (next.plate.runnerOutKeys ??= []).push(getScoreLogKey(scored.entry));
       next.scoreLog[scored.index] = {
         ...scored.entry,
-        marks: buildHomeRunnerOutMarks(scored.entry.marks, resultLabel, Math.min(3, next.game.outs + 1))
+        marks: buildHomeRunnerOutMarks(scored.entry.marks, resultLabel, Math.min(3, next.game.outs + 1), next, flyThrow)
       };
     }
   }
@@ -1836,14 +2020,14 @@ function recordPlateStep(state: AppState) {
   const { plate, game } = state;
   // Do not attach a partial history to an in-progress plate from an older save.
   if ((plate.steps?.length ?? 0) !== (plate.confirmedPlayCount ?? 0)) return;
-  const step: PlateStep = { pitch: plate.pitches.length };
+  const step: PlateStep = currentTiming(state) ?? { pitch: plate.pitches.length };
   const group = getCurrentAdvancePlayGroup(state);
   if (plate.runnerOutKeys?.length) step.outs = [...plate.runnerOutKeys];
   for (const runner of [...Object.values(game.runners), ...(plate.scoringRunners ?? [])]) {
     if (!runner) continue;
     const path = runner.scoreAdvances.filter(a => a.playGroup === group)
-      .map(({ destination, reason, stealLabel, errorLabel }) => ({
-        destination, reason, ...(stealLabel && { stealLabel }), ...(errorLabel && { errorLabel })
+      .map(({ destination, reason, stealLabel, errorLabel, timing }) => ({
+        destination, reason, ...(stealLabel && { stealLabel }), ...(errorLabel && { errorLabel }), ...(timing && { timing })
       }));
     if (path.length) (step.moves ??= []).push({ key: runnerCellKey(state, runner), path });
   }
@@ -2188,6 +2372,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
   else if (result?.flyOut || (result?.flyOut === undefined && isBatterCaughtOutResult(code))) {
     const who = fielders(code)[0];
     play = (who ? who + "が" : "守備側が") + (code.startsWith("F") ? "ファウルフライ" : "フライ") + "を捕り、バッターはアウトになりました。";
+    if (result?.flyThrow) play += "続けてほかのランナーを狙って送球しました。";
   } else if (result?.kind === "fielderOut" && !isCaughtStealingResult(code)) {
     const players = fielders(code);
     if (players.length === 1 && code.endsWith("A")) play = players[0] + "が一塁を踏み、バッターはアウトになりました。";

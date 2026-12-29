@@ -2,7 +2,7 @@ import type { AppState, BaseKey, PlateStep, RunnerState, ScoreCellMark, ScoreLog
 import type { GameRecord, StateSnapshot } from "./persistence";
 import {
   advanceReasonLabels, buildRunnerScoreCellMarks, buildScoreLogEntry, getBattingTeamKey, getCurrentBatterRunner, settleEarnedRuns,
-  getCurrentScoreLogKey, getLatestScoreLogEntries,
+  getCurrentScoreLogKey, getLatestScoreLogEntries, buildCurrentScoreCellMarks, nextTiming, savedPitchTimings,
   getScoreLogKey, isStrikeout, outSymbols, recountScoresFromLog, refreshScoreLogWithRunners
 } from "./scoreRules";
 
@@ -42,7 +42,7 @@ function occupants(s: StateSnapshot) {
 function laterMarks(entry: ScoreLogEntry, old: Occupant) {
   const before = buildRunnerScoreCellMarks(old.runner, null, old.base);
   return entry.marks.filter(mark => {
-    if (mark.kind === "pitch" || mark.kind === "hitLocation" || mark.kind === "result") return false;
+    if (mark.kind === "pitch" || mark.kind === "timing" || mark.kind === "hitLocation" || mark.kind === "result") return false;
     const index = before.findIndex(m => m.kind === mark.kind && m.text === mark.text &&
       m.area === mark.area && m.playGroup === mark.playGroup);
     if (index < 0) return true;
@@ -309,12 +309,30 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   // A separate runner play may have been combined with a pitch or vice versa.
   // Shift only the remaining events by the difference in confirmed actions.
   const groupPrefix = "play:" + getCurrentScoreLogKey(edited) + ":";
+  // The prefix can add/remove a timed event or combine it with a pitch.
+  // Shift only the saved suffix, including simultaneous steals, and only
+  // through the end of this half. The edited prefix is already numbered.
+  const savedPlate = cells[count]?.entry ?? original.state.plate;
+  const prefix = savedPlate.steps?.slice(0, consumed) ?? [];
+  const before = nextTiming({ ...boundary, plate: { ...boundary.plate, steps: prefix, confirmedPlayCount: prefix.length },
+    scoreLog: cells.slice(0,count).map(c => c.entry) }) ?? 1;
+  const timingDelta = (nextTiming(edited) ?? before) - before;
+  function shiftTiming(item: { timing?: number }) {
+    if (item.timing && item.timing >= before) item.timing += timingDelta;
+  }
+  function shiftSteps(steps: PlateStep[] | undefined, start: number) {
+    for (const step of steps?.slice(start) ?? []) {
+      shiftTiming(step);
+      for (const move of step.moves ?? []) move.path.forEach(shiftTiming);
+    }
+  }
   function shiftPlay(item: Pick<ScoreCellMark, "playGroup">) {
     if (!partial || typeof item.playGroup !== "string" || !item.playGroup.startsWith(groupPrefix)) return;
     const index = Number(item.playGroup.slice(groupPrefix.length));
     if (Number.isInteger(index) && index >= consumed) item.playGroup = groupPrefix + (index + partial - consumed);
   }
   function shiftOut(mark: ScoreCellMark) {
+    shiftTiming(mark);
     if (outDelta && mark.kind === "out") mark.text = outSymbols[outSymbols.indexOf(mark.text) + outDelta];
   }
   for (const [key, prior] of old) {
@@ -366,8 +384,19 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   }
   for (const { entry } of later) {
     const copy = structuredClone(entry);
-    if (copy.teamKey === getBattingTeamKey(boundary)
-        && copy.inning === boundary.game.inning) copy.marks.forEach(shiftOut);
+    if (copy.teamKey === getBattingTeamKey(boundary) && copy.inning === boundary.game.inning) {
+      const replace = partial && entry === later[0].entry;
+      shiftSteps(copy.steps, replace ? partial : 0);
+      if (replace) {
+        const head = buildCurrentScoreCellMarks(edited);
+        const pitches = copy.marks.filter(m => m.kind === "pitch").slice(edited.plate.pitches.length);
+        const gaps = copy.marks.filter(m => m.kind === "timing" && (m.timing ?? 0) >= before);
+        const other = copy.marks.filter(m => m.kind !== "pitch" && m.kind !== "timing");
+        [...pitches, ...gaps, ...other].forEach(shiftOut);
+        copy.marks = [...head.filter(m => m.kind === "pitch"), ...pitches,
+          ...head.filter(m => m.kind === "timing"), ...gaps, ...other];
+      } else copy.marks.forEach(shiftOut);
+    }
     log.push(copy);
   }
 
@@ -378,7 +407,7 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   const patched = future.map(s => structuredClone(s));
   if (currentSteps) {
     const active = patched[patched.length - 1].plate;
-    active.steps = currentSteps;
+    active.steps = structuredClone(currentSteps);
     active.confirmedPlayCount = currentSteps.length;
     active.pitches.splice(0, edited.plate.pitches.length, ...edited.plate.pitches);
   }
@@ -391,8 +420,19 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
     if (game.outs >= 3 || game.outs < 0) return { conflict: "アウトの数が変わり、後の打席をそのまま続けられません。" };
     const players = occupants(snap);
     // A later advance regenerates this batter's entire cell from their card.
+    shiftSteps(snap.plate.steps, currentSteps ? partial : 0);
+    for (const { runner } of players.values()) {
+      runner.scoreAdvances.forEach(shiftTiming);
+      runner.scoreCard.pitchTimings?.forEach(shiftTiming);
+    }
     const batter = partial && players.get(getCurrentScoreLogKey(edited));
-    if (batter) batter.runner.scoreCard.pitches.splice(0, edited.plate.pitches.length, ...edited.plate.pitches);
+    if (batter) {
+      const card = batter.runner.scoreCard;
+      card.pitches.splice(0, edited.plate.pitches.length, ...edited.plate.pitches);
+      const timings = savedPitchTimings(log[count]?.marks ?? []);
+      if (timings.length) card.pitchTimings = timings;
+      else delete card.pitchTimings;
+    }
     for (const [key, prior] of old) {
       const player = players.get(key);
       if (!player) continue;

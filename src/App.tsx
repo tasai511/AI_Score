@@ -23,7 +23,7 @@ import { ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState } from "./data";
-import { buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, INFIELD_ARC, isNonHitAdvance, layoutScoreMarks } from "./scorebookGeometry";
+import { buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, INFIELD_ARC, isNonHitAdvance, layoutScoreMarks, scoreDisplayMarks } from "./scorebookGeometry";
 import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
@@ -52,6 +52,7 @@ import {
   formatPlayerLabel,
   getBattingTeamKey,
   getBatterHistory,
+  getPitcherChanges, type PitcherChange,
   selectBenchBatter, assignPosition, exchangePlayers, changePitcher, updateLineup,
   getCurrentBatter,
   getCurrentBattingIndex,
@@ -68,6 +69,7 @@ import {
   getDoublePlayParts,
   type DoublePlayPart,
   getForceOutCoveringPosition,
+  getFlyThrowOut,
   getRelayFieldingPosition,
   isCurrentBatterPlateAppearanceComplete,
   isCurrentBatterRunner as isScorebookCurrentBatterRunner,
@@ -171,7 +173,7 @@ function ScoreMarkIcon({ type, className = "" }: { type: "strike" | "ball" | "fo
   return (
     <svg className={`pitch-mark-icon text-mark dead-mark ${className}`.trim()} viewBox="0 0 28 20" aria-hidden="true">
       <text x="14" y="10.5">
-        HP
+        DB
       </text>
     </svg>
   );
@@ -749,8 +751,9 @@ export function App() {
     setNeedsPlateConfirm(true);
   }
 
-  function clearFieldOutDecision(nodeId: string, decision?: "safe" | "error", homeRunnerId?: string) {
-    setPendingFieldOuts((current) => current.filter((fieldOut) => fieldOut.nodeId !== nodeId));
+  function clearFieldOutDecision(nodeId: string, decision?: "safe" | "error", homeRunnerId?: string, flyThrowFrom?: string) {
+    setPendingFieldOuts((current) => current.filter((fieldOut) => fieldOut.nodeId !== nodeId)
+      .map(out => out.nodeId === flyThrowFrom && out.flyOut ? { ...out, flyThrow: true } : out));
     if (decision) {
       setPendingFieldErrors((current) => [
         ...current.filter((error) => error.nodeId !== nodeId),
@@ -1163,7 +1166,7 @@ export function App() {
                     onKeyDown={event => handlePitchKey(type, event)}
                   >
                     {type === "strike" ? <ScoreMarkIcon type="strike" /> :
-                      <span aria-hidden="true">{type === "swinging" ? "SK" : "K"}</span>}
+                      <span aria-hidden="true">K</span>}
                     {type === "strike" ? "ストライク" : type === "swinging" ? "空振り" : "見逃し"}
                   </button>
                 ))}
@@ -1627,9 +1630,9 @@ function getPitchSymbolLayout(total: number) {
 
 const SCORE_MATRIX_BASE_PATHS: Record<RunnerDestination, { x1: number; y1: number; x2: number; y2: number }> = {
   first: FIRST_BASE_LINE,
-  second: { x1: 1315, y1: 510, x2: 856, y2: 65 },
-  third: { x1: 856, y1: 65, x2: 402, y2: 510 },
-  home: { x1: 402, y1: 510, x2: 856, y2: 955 }
+  second: { x1: 1180, y1: 510, x2: 856, y2: 186 },
+  third: { x1: 856, y1: 186, x2: 532, y2: 510 },
+  home: { x1: 532, y1: 510, x2: 856, y2: 834 }
 };
 
 const SCORE_MATRIX_HIT_PATHS: Record<Exclude<HitType, "">, RunnerDestination[]> = {
@@ -1639,6 +1642,19 @@ const SCORE_MATRIX_HIT_PATHS: Record<Exclude<HitType, "">, RunnerDestination[]> 
   "home-run": ["first", "second", "third", "home"]
 };
 
+// SVG paths keep the timing ticks identical in the live cell and canvas PDF.
+function TimingTicks({ number, x, y, width, height }: {
+  number: number; x: number; y: number; width: number; height: number;
+}) {
+  const count = Math.max(1, Math.min(99, Math.trunc(number)));
+  const scale = Math.min(height / 60, width / (count * 40));
+  return <g className="matrix-timing" data-timing={count}
+    transform={`translate(${x} ${y}) scale(${scale}) translate(${-20 * count} -30)`} fill="#111">
+    {Array.from({ length: count }, (_, i) => <path key={i} transform={`translate(${i * 40} 0)`}
+      d="M 14 5 Q 35 -1 33 22 Q 31 44 9 57 L 3 49 Q 18 34 15 29 C 2 28 1 10 14 5 Z" />)}
+  </g>;
+}
+
 // All result/note/compound glyphs use the same quadrant-aware layout. Their
 // local artwork stays centered in its measured design box before positioning.
 function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
@@ -1646,9 +1662,10 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
   // Yomogi has generous internal whitespace. Enlarge only the lettering,
   // leaving the placement, circles, dots and base paths fixed.
   const leftOnBase = mark.kind === "note" && mark.text === "l";
-  const reachedOnStrike = mark.text === "振逃" && mark.kind === "result";
   const inkScale = decoration || mark.kind === "out" || lines.length > 1 ? 1.08 : 1.13;
   const arcPath = decoration === "fly" ? getFlyOutArcPath(mark) : undefined;
+  const size = (lines[0]?.fontSize ?? 0) * inkScale;
+  const firstDigitX = -(lines[0]?.text.length - 1 || 0) * size / 4;
   const textClass = mark.kind === "hitLocation" ? "matrix-hit-location" :
     mark.kind === "result" ? "matrix-play" :
     mark.kind === "out" ? "matrix-out" : "matrix-note";
@@ -1662,15 +1679,25 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
       data-kind={mark.kind}
       data-mark={mark.text}
       transform={`translate(${x} ${y}) scale(${scale})`}
-      aria-label={leftOnBase ? "残塁" : mark.text === "振逃" ? "振り逃げ" : mark.text}
+      aria-label={leftOnBase ? "残塁" : mark.text === "振逃" ? "振り逃げ" :
+        decoration === "swing" ? "空振り三振" : lines.map(line => line.text).join(" ") || mark.text}
       key={key}
     >
       {decoration === "score" && (
         <circle className={`matrix-score-mark${mark.text === "E" ? " earned" : ""}`} cx="0" cy="0" r="86" />
       )}
-      {decoration === "rbi" && <circle cx="0" cy="0" r="94" fill="none" stroke="#111" strokeWidth="11" />}
+      {decoration === "rbi" && <circle cx="0" cy="0" r="109" fill="none" stroke="#111" strokeWidth="12" />}
+      {decoration === "swing" && <circle className="matrix-swing" r="132" fill="none" stroke="#111" strokeWidth="14"/>}
+      {decoration === "ground" && (
+        <path className="matrix-ground-arc" d="M-64 0 Q0 60 64 0"
+          transform={`translate(${firstDigitX} ${-24 + size * .465}) scale(${size / 222})`}
+          stroke="#111" strokeWidth="16" strokeLinecap="round" fill="none"/>
+      )}
+      {mark.timing && lines.length > 0 && <TimingTicks number={mark.timing}
+        x={Math.min(placement.width / 2 - 25, (lines[0].textLength ?? lines[0].text.length * size / 2) / 2)}
+        y={lines[0].y - size * .45} width={Math.min(155, placement.width * .82)} height={63}/>}
       {arcPath && (
-        <g className="matrix-fly-arc" transform="translate(0 35)" aria-hidden="true">
+        <g className="matrix-fly-arc" transform={`translate(${mark.flyThrow ? -size / 4 : 0} 25)`} aria-hidden="true">
           <path d={arcPath} fill="none" stroke="#fff" strokeWidth="30" strokeLinecap="round" />
           <path d={arcPath} fill="none" stroke="#111" strokeWidth="18" strokeLinecap="round" />
         </g>
@@ -1679,10 +1706,10 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
         <path className="matrix-infield-arc" d={INFIELD_ARC} fill="none" stroke="#e83b2e" strokeWidth="20" strokeLinecap="round" />
       )}
       {(decoration === "front" || decoration === "over") && (
-        <circle className="matrix-hit-dot" data-location={decoration} cx="0" cy={decoration === "front" ? 82 : -82} r="18" />
+        <circle className="matrix-hit-dot" data-location={decoration} cx="0" cy={decoration === "front" ? 100 : -100} r="21" />
       )}
       {decoration === "home-run" && (
-        <path className="matrix-hit-home-run-arc" d="M -72 -96 Q 0 -208 72 -96" transform="translate(0 35)"
+        <path className="matrix-hit-home-run-arc" d="M -72 -96 Q 0 -208 72 -96" transform="translate(0 23)"
           fill="none" stroke="#e83b2e" strokeWidth="16" strokeLinecap="round" />
       )}
       {leftOnBase ? (
@@ -1690,10 +1717,9 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
           fill="none" stroke="#111" strokeWidth="15" strokeLinecap="round" />
       ) : lines.map((line, index) => line.reversedK ? (
         <g key={index} className="matrix-reversed-k" transform={`translate(0 ${line.y})`}>
-          <g transform={reachedOnStrike ? "translate(-22 0) scale(-1 1)" : "scale(-1 1)"}>
+          <g transform="scale(-1 1)">
             <ScoreInk className={textClass} text="K" size={line.fontSize * inkScale} outline={line.strokeWidth} />
           </g>
-          {reachedOnStrike && <path d="M91 -98 Q91 -76 74 -59" fill="none" stroke="#111" strokeWidth="15" strokeLinecap="round" />}
         </g>
       ) : (
         <ScoreInk key={index} className={textClass} text={line.text} y={line.y}
@@ -1737,12 +1763,33 @@ function DoublePlayBracket({ part }: { part: DoublePlayPart }) {
   );
 }
 
+function PitcherChangeMarks({ changes, total, marks }: {
+  changes: PitcherChange[]; total: number; marks: ScoreCellMark[];
+}) {
+  const layout = getPitchSymbolLayout(total);
+  return changes.map(({ afterPitch, label }) => {
+    const last = getPitchSymbolCoordinate(Math.max(0, afterPitch - 1), total);
+    const timed = marks.some(m => m.kind === "timing" && m.pitchIndex === afterPitch);
+    const y = Math.min(984, last.y + layout.yGap / 2);
+    // On a shared gap leave the right half for the runner-event mark.
+    const width = layout.columnCount === 1 ? 244 : 106;
+    return afterPitch > 0 && (
+      <g key={afterPitch} className="pitcher-change-wave" data-after-pitch={afterPitch} aria-label={label}
+        transform={`translate(${last.x - width/2} ${y}) scale(${width / 240} 1)`}
+        stroke="#db352c" fill="none" strokeWidth="15" strokeLinecap="round">
+        <path d={"M0 0 q12 -18 24 0" + " t24 0".repeat(timed ? 3 : 9)} />
+      </g>
+    );
+  });
+}
+
 function ScoreMatrixMarksLayer({
   marks,
   hitType = "",
   showInningEndSlash = false,
   doublePlay,
   leftDP,
+  pitching,
   pitchOffset = 0,
   pitchTotal
 }: {
@@ -1751,50 +1798,66 @@ function ScoreMatrixMarksLayer({
   showInningEndSlash?: boolean;
   doublePlay?: DoublePlayPart;
   leftDP?: DoublePlayPart;
+  pitching?: PitcherChange[];
   pitchOffset?: number;
   pitchTotal?: number;
 }) {
   const pitchMarks = marks.filter((mark) => mark.kind === "pitch");
   const advanceMarks = marks.filter((mark) => mark.kind === "advance" && mark.area);
   const effectivePitchTotal = pitchTotal ?? pitchOffset + pitchMarks.length;
-  const advanceLineEntries =
-    advanceMarks.length > 0
-      ? advanceMarks.filter((mark) => !mark.arrow).map((mark) => ({ area: mark.area as RunnerDestination, nonHit: isNonHitAdvance(mark, marks) }))
-      : hitType
-        ? SCORE_MATRIX_HIT_PATHS[hitType].map((area) => ({ area, nonHit: false }))
-        : [];
+  const relievers = pitching?.map(c => c.label).join("→");
+  const hitAreas = advanceMarks.length
+    ? advanceMarks.filter(m => !m.arrow && m.area !== "pitch" && !isNonHitAdvance(m, marks))
+        .map(m => m.area as RunnerDestination)
+    : hitType ? SCORE_MATRIX_HIT_PATHS[hitType] : [];
   const arrowEntries = advanceMarks
     .filter((mark) => mark.arrow)
     .map((mark) => ({ area: mark.area as RunnerDestination, group: mark.playGroup }));
-  const pitchSymbolScale = getPitchSymbolLayout(effectivePitchTotal).symbolScale;
-  const placements = layoutScoreMarks(marks, hitType,
-    advanceLineEntries.map((entry) => entry.area),
-    arrowEntries.map((entry) => entry.area),
-    showInningEndSlash
-  );
+  const laterPath = buildLaterAdvancePathD(arrowEntries);
+  const { symbolScale: pitchSymbolScale, yGap, columnCount } = getPitchSymbolLayout(effectivePitchTotal);
+  const placements = layoutScoreMarks(scoreDisplayMarks(marks), hitType, hitAreas,
+    laterPath ? arrowEntries.map(entry => entry.area) : [], showInningEndSlash);
 
   return (
     <>
         <g className="matrix-advance-lines">
-          {advanceLineEntries.map(({ area, nonHit }, index) => {
-            const path = SCORE_MATRIX_BASE_PATHS[area];
-            if (!path) return null;
-            return <line className={nonHit ? "matrix-non-hit-line" : undefined} x1={path.x1} y1={path.y1} x2={path.x2} y2={path.y2} key={`${area}-${index}`} />;
-          })}
+          {hitAreas.map(area => <line {...SCORE_MATRIX_BASE_PATHS[area]} key={area} />)}
         </g>
-        {arrowEntries.length > 0 && (
-          <g className="matrix-advance-arrows">
-            <path d={buildLaterAdvancePathD(arrowEntries)} />
-          </g>
-        )}
+        {laterPath && <g className="matrix-advance-arrows"><path d={laterPath} /></g>}
         {doublePlay && <DoublePlayBracket part={doublePlay} />}
+        {pitching?.[0]?.afterPitch === 0 && (
+          <path className="pitcher-change-wave" data-after-pitch="0" stroke="#db352c" strokeWidth="19" fill="none"
+            strokeLinecap="round" d={"M 374 29 q 26 -32 52 0" + " t 52 0".repeat(18)} />
+        )}
         {/* Leave room for the previous column's bracket and label without widening the grid. */}
         <g transform={leftDP ? (leftDP === "top" || leftDP === "split"
           ? "translate(84 0) scale(.75 .83)" : "translate(84 0) scale(.75 1)") : undefined}>
-          {pitchMarks.map((mark, index) => {
-            const coordinate = getPitchSymbolCoordinate(pitchOffset + index, effectivePitchTotal);
-            return renderScorePitchSymbol(mark.text, coordinate.x, coordinate.y, pitchSymbolScale, `${mark.text}-${index}`);
-          })}
+          {relievers && <text className="pitcher-change-name" x="196" y="83" fill="#111"
+            fontSize="136" textLength={Math.min(263, relievers.length * (relievers.startsWith("#") ? 80 : 130))}
+            lengthAdjust="spacingAndGlyphs">{relievers}</text>}
+          <g transform={relievers ? "translate(0 111) scale(1 .89)" : undefined}>
+            {pitching && <PitcherChangeMarks changes={pitching} total={effectivePitchTotal} marks={marks} />}
+            {pitchMarks.map((mark, index) => {
+              const { x, y } = getPitchSymbolCoordinate(pitchOffset + index, effectivePitchTotal);
+              const gap = columnCount === 1 ? 87 : 62;
+              return <g key={index}>
+                {renderScorePitchSymbol(mark.text, x - (mark.timing ? gap * .25 : 0), y, pitchSymbolScale, mark.text)}
+                {mark.timing && <TimingTicks number={mark.timing} x={x + gap * .8} y={y - yGap * .27}
+                  width={columnCount === 1 ? 114 : 74} height={Math.min(59, yGap * .44)}/>}
+              </g>;
+            })}
+            {marks.filter(m => m.kind === "timing").map((mark, index, between) => {
+              const before = mark.pitchIndex ?? 0;
+              const { x, y } = getPitchSymbolCoordinate(Math.max(0, before - 1), effectivePitchTotal);
+              const group = between.filter(m => m.pitchIndex === mark.pitchIndex);
+              const shared = before > 0 && pitching?.some(c => c.afterPitch === before);
+              const space = columnCount === 1 ? 246 : 112;
+              const width = space * (shared ? .5 : 1) / group.length;
+              return <TimingTicks key={index} number={mark.timing ?? 1}
+                x={x + (shared ? space/4 : 0) + (group.indexOf(mark) - (group.length - 1) / 2) * width}
+                y={y + (before ? .5 : -.5) * yGap} width={width * .85} height={Math.min(54, yGap * .39)} />;
+            })}
+          </g>
         </g>
         {showInningEndSlash && (
           <g className="matrix-inning-end-slash">
@@ -1818,6 +1881,7 @@ function ScoreMatrixGraphic({
   ghostShowInningEndSlash = false,
   doublePlay,
   leftDP,
+  pitching,
   paper = false
 }: {
   marks: ScoreCellMark[];
@@ -1829,12 +1893,13 @@ function ScoreMatrixGraphic({
   ghostShowInningEndSlash?: boolean;
   doublePlay?: DoublePlayPart;
   leftDP?: DoublePlayPart;
+  pitching?: PitcherChange[];
   paper?: boolean;
 }) {
   const recordedHit = getScoreHitType(marks, hitType);
   const hitName = recordedHit === "two-base" ? "二塁打" : recordedHit === "three-base" ? "三塁打" : undefined;
   const mainPitchCount = marks.filter((mark) => mark.kind === "pitch").length;
-  const mainHasOutcome = marks.some((mark) => mark.kind !== "pitch" && !(mark.kind === "advance" && mark.area === "pitch"));
+  const mainHasOutcome = marks.some((mark) => mark.kind !== "pitch" && mark.kind !== "timing" && !(mark.kind === "advance" && mark.area === "pitch"));
   const ghostPitchRemainder = (ghostMarks ?? []).filter((mark) => mark.kind === "pitch").slice(mainPitchCount);
   const ghostOutcomeMarks = mainHasOutcome ? [] : (ghostMarks ?? []).filter((mark) => mark.kind !== "pitch");
   const ghostLayerMarks = [...ghostPitchRemainder, ...ghostOutcomeMarks];
@@ -1868,7 +1933,7 @@ function ScoreMatrixGraphic({
             />
           </g>
         )}
-        <ScoreMatrixMarksLayer marks={marks} doublePlay={doublePlay} leftDP={leftDP} hitType={hitType} showInningEndSlash={showInningEndSlash} pitchTotal={pitchTotal} />
+        <ScoreMatrixMarksLayer marks={marks} doublePlay={doublePlay} leftDP={leftDP} pitching={pitching} hitType={hitType} showInningEndSlash={showInningEndSlash} pitchTotal={pitchTotal} />
       </svg>
     </div>
   );
@@ -1968,7 +2033,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v164</small>
+      <small className="app-version">v165</small>
     </main>
   );
 }
@@ -2201,7 +2266,14 @@ function ScoreOutputView(props: SheetProps & { onPdfError?: (error: string) => v
   </section>;
 }
 
-function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson }: {
+function pitcherChangeText(changes?: PitcherChange[]) {
+  return changes?.map(({ afterPitch, label }) =>
+    `${afterPitch ? afterPitch + "球目の後" : "この打席の前"}に、投手が${label}に交代しました。`
+  ).join("");
+}
+
+function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson, pitching }: {
+  pitching?: PitcherChange[];
   lesson?: boolean;
   anchor: HTMLElement; entry: ScoreLogEntry; records: ScoreLogEntry[]; half: string; rbi: number;
   onClose: () => void; onEdit?: () => void;
@@ -2238,6 +2310,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson 
         {entry.playerName || (entry.jerseyNumber ? "#" + entry.jerseyNumber : "")}
         {!!entry.pitchOwners?.length && <span>　{entry.pitchOwners.length}球</span>}</header>
       <div className="play-body">
+        {pitching && <p>{pitcherChangeText(pitching)}</p>}
         {play && <strong>{play}</strong>}
         {moves.length > 0 && <p>{moves.join("")}</p>}
         {finish && <p className="play-finish">{finish}</p>}
@@ -2257,6 +2330,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
   const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
   const records = entries.map(({entry}) => entry);
   const credits = runsBattedIn(records);
+  const pitcherChanges = getPitcherChanges(state, teamKey);
   const doublePlays = getDoublePlayParts(state.scoreLog);
   const entryByKey = new Map(entries.map((record) => [getScoreLogKey(record.entry), record]));
   const battingOrderSlots = Array.from({ length: 9 }, (_, index) => index + 1);
@@ -2279,7 +2353,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
   const SLOT_POSITION_COUNT = 3;
 
   function getSlotPlayers(battingOrder: number) {
-    const { players, changes } = getBatterHistory(state.scoreLog, teamKey, battingOrder, state.lineupChanges);
+    const { players, changes } = getBatterHistory(state.scoreLog, teamKey, battingOrder, state.lineupChanges, state);
     const unknown = entries.find(({entry}) => entry.battingOrder === battingOrder &&
       !players.some(player => sameBatter(player, entry)))?.entry;
     if (unknown) players.push({ ...unknown, positions: unknown.positionNumber ? [unknown.positionNumber] : [] });
@@ -2314,6 +2388,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
   return (
     <>
       {selected && current && <PlayPopup anchor={selected.anchor} entry={current} records={records}
+        pitching={pitcherChanges.get(getScoreLogKey(current))}
         half={(state.ownTeam.battingSide === "top") === (teamKey === "own") ? "表" : "裏"}
         rbi={credits.get(getScoreLogKey(current)) ?? 0}
         lesson={Boolean(onExplanationClose)} onClose={() => { setSelected(null); onExplanationClose?.(); }}
@@ -2351,7 +2426,10 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                       {battingOrder}
                     </td>
                   )}
-                  <td className="output-col-name">{player ? player.playerName : ""}</td>
+                  <td className="output-col-name">
+                    {player?.playerName}
+                    {player?.fieldedAt && <small className="fielding-time">（{player.fieldedAt.join("、")}）</small>}
+                  </td>
                   {positions.map((position, positionIndex) => (
                     <td className="output-col-position-cell" key={positionIndex}>
                       {position ?? ""}
@@ -2364,6 +2442,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                       const found = getEntry(battingOrder, inning, column);
                       const dp = parts[battingOrder - 1];
                       const changed = found && changes.has(getScoreLogKey(found.entry));
+                      const pitching = found && pitcherChanges.get(getScoreLogKey(found.entry));
                       return (
                         <td key={`${inning}-${column}`} className="output-cell" data-dp={dp} rowSpan={slotPlayers.length}>
                           {found ? (
@@ -2372,6 +2451,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                               className={found.entry.showInningEndSlash ? "output-cell-button inning-end" : "output-cell-button"}
                               aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席の解説`}
                               aria-description={[
+                                pitcherChangeText(pitching),
                                 dp && dp !== "middle" && dp !== "through" ? "併殺 DP" : "",
                                 found.entry.hitType === "two-base" ? "二塁打" : found.entry.hitType === "three-base" ? "三塁打" : ""
                               ].filter(Boolean).join(" ") || undefined}
@@ -2385,6 +2465,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                                 </svg>
                               )}
                               <ScoreMatrixGraphic
+                                pitching={pitching}
                                 doublePlay={dp}
                                 leftDP={columns[columnIndex - 1]?.parts[battingOrder - 1]}
                                 marks={found.entry.marks}
@@ -2469,6 +2550,7 @@ function RunnerScoreStrip({
   pendingErrors?: PendingFieldError[];
 }) {
   const state = classifyCurrentPlay(rawState, pendingOuts, pendingErrors);
+  const flyThrowOut = getFlyThrowOut(pendingOuts);
   function getRunnerForScoreStrip(runner: RunnerState | null) {
     if (isScorebookCurrentBatterRunner(state, runner)) return null;
     return runner;
@@ -2522,6 +2604,7 @@ function RunnerScoreStrip({
     if (index < 0) return null;
     return {
       ...pendingOuts[index],
+      flyThrow: pendingOuts[index] === flyThrowOut,
       playGroup: getCurrentAdvancePlayGroup(state),
       outNumber: Math.min(3, state.game.outs + index + 1)
     };
@@ -2540,7 +2623,7 @@ function RunnerScoreStrip({
           { ...slot, runner: null, currentBase: null, loggedEntry: null };
         const pendingOut = cell.runner ? getPendingRunnerMark(cell.runner, cell.key) : null;
         const loggedMarks = cell.loggedEntry && pendingOut?.destination === "home" && pendingOut.outNumber
-          ? buildHomeRunnerOutMarks(cell.loggedEntry.marks, pendingOut.resultLabel, pendingOut.outNumber)
+          ? buildHomeRunnerOutMarks(cell.loggedEntry.marks, pendingOut.resultLabel, pendingOut.outNumber, state, pendingOut.flyThrow)
           : cell.loggedEntry?.marks;
         return (
           <article className={`runner-score-card${cell.runner ? " occupied" : ""}`} key={slot.key}
@@ -2561,7 +2644,8 @@ function RunnerScoreStrip({
                 marks={buildRunnerScoreCellMarks(
                   cell.runner,
                   pendingOut,
-                  cell.currentBase
+                  cell.currentBase,
+                  state
                 )}
                 hitType={cell.runner?.scoreCard.hitType ?? ""}
                 className="runner-score-matrix"
@@ -2634,7 +2718,7 @@ function FieldStage({
   onInitialFieldErrorDecision: (fieldingPosition?: string) => void;
   onThrowErrorDecision: (resultLabel: string, destination: RunnerDestination) => void;
   onRestorePlay: (snapshot: AppState) => void;
-  onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error", homeRunnerId?: string) => void;
+  onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error", homeRunnerId?: string, flyThrowFrom?: string) => void;
   onBatterBoxChange: (box: BatterBox) => void;
   onFieldFoulStart: () => boolean;
   onPitchAdvanceAnimationComplete: (type: PitchAdvanceType) => void;
@@ -5215,6 +5299,7 @@ function FieldStage({
       onFieldOutDecision({
         nodeId: createdNodeId,
         source: "batter",
+        flyOut: true,
         resultLabel: getFieldFlyOutResultLabel({
           ...target,
           id: createdNodeId,
@@ -5374,8 +5459,15 @@ function FieldStage({
       return;
     }
 
+    // A safe runner has no out label. Keep the dash on the catch only for
+    // an actual throw to the covering fielder (or the home decision opened by 2).
+    const atHome = getJudgementDestination(decidedNode) === "home";
+    const receiver = coverPositionNode ?? (atHome ? getCurrentBallHolderNode() : null);
+    const sender = decision === "safe" && resolvedRunnerSource && resolvedRunnerSource !== "batter" &&
+      receiver?.kind === "position" && (coverPositionNode || receiver.label === "2")
+      ? getPreviousPositionNode(receiver) : null;
     onFieldDecisionCleared(nodeId, decision === "safe" || decision === "error" ? decision : undefined,
-      getJudgementDestination(decidedNode) === "home" ? resolvedRunnerId ?? undefined : undefined);
+      atHome ? resolvedRunnerId ?? undefined : undefined, sender?.decision === "fly-out" ? sender.id : undefined);
 
     if ((decision === "safe" || decision === "error") && resolvedRunnerSource) {
       const destination = decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : getClosestBaseDestination(decidedNode.point);

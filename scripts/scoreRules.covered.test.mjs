@@ -659,6 +659,44 @@ function makeWalkGame(count, startOrder = 1) {
 }
 
 
+// v165 keeps the semantic codes for old games and statistics, but updates the ink.
+{
+  const glyph = (text, kind = "result", extra = {}) => geometry.getScoreMarkVisual({ kind, text, area: "first", ...extra });
+  const ink = (...args) => glyph(...args).lines.map(l => l.text);
+  assert.deepEqual(ink("HP"), ["DB"]);
+  assert.deepEqual(ink("IF"), ["IF2"]);
+  assert.deepEqual(ink("P","note"), ["PB"]);
+  assert.deepEqual(ink("CS 2-4","fielderOut"), ["ST", "2-4TO"]);
+  assert.deepEqual(ink("CS","fielderOut"), ["ST"]);
+  assert.equal(glyph("SK","fielderOut").decoration,"swing");
+  assert.equal(glyph("K","fielderOut").decoration,undefined);
+  assert.equal(glyph("振逃").lines[0].reversedK,true);
+  assert.deepEqual(ink("K 2-3","fielderOut"), ["K","2-3"]);
+  assert(!glyph("K 2-3","fielderOut").lines[0].reversedK);
+  assert.equal(glyph("6-3","fielderOut",{grounder:true}).decoration,"ground");
+  assert.deepEqual(ink("9","fielderOut",{flyOut:true,flyThrow:true}),["9-"]);
+  assert.deepEqual(ink("9-2 T.O","fielderOut",{flyThrow:true}),["9-2"]);
+  assert.deepEqual(ink("9-2 T.O","fielderOut"),["9-2","TO"]);
+  assert.deepEqual(ink("1-3 T.O","fielderOut",{pickoff:true}),["1-3TO"]);
+  for (const [area,dest] of [["first","second"],["second","third"],["third","home"]]) {
+    const out = {kind:"fielderOut",text:"1-3 T.O",area,pickoff:true,timing:2};
+    const shown = geometry.scoreDisplayMarks([out])[0];
+    assert.deepEqual(shown,{...out,area:dest});
+    assert.equal(out.area,area);
+    assert.equal(geometry.scoreDisplayMarks([{...out,pickoff:false}])[0].area,area);
+  }
+  const notes = (area,...labels) => geometry.scoreDisplayMarks(labels.map(text=>({kind:"note",area,text}))).map(m=>m.text);
+  for (const code of ["B","HP","IF"]) {
+    assert.deepEqual(notes("second",code,"(2)"),["(2)"]);
+    assert.deepEqual(notes("home",code,"④"),["④"]);
+  }
+  for (const code of ["S","DS","TS","P","BK"]) assert.deepEqual(notes("second",code,"(3)"),[code]);
+  for (const code of ["振逃","B","HP","IF","6E","6-3E","6-"]) {
+    assert(geometry.isNonHitAdvance({kind:"advance",text:"",area:"first"},[{kind:"result",text:code}]));
+  }
+  assert.deepEqual(geometry.FIRST_BASE_LINE,{x1:856, y1:834, x2:1180, y2:510});
+}
+
 // Later-play progress geometry: the batting order is a display annotation, not a play ID.
 function laterAdvanceMarks(marks) {
   return marks.filter((mark) => mark.kind === "advance" && mark.arrow);
@@ -678,7 +716,7 @@ function countPathCommand(path, command) {
   let { state } = makeWalkGame(1);
   const firstSteal = rules.moveRunnerToDestination(state, "first", "second", "steal");
   const firstAdvance = firstSteal.game.runners.second.scoreAdvances.at(-1);
-  assert.equal(laterAdvancePath(firstSteal.scoreLog[0].marks), "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 920 80");
+  assert.equal(laterAdvancePath(firstSteal.scoreLog[0].marks), "");
   assert.equal(firstAdvance.byBattingOrder, 2);
 
   // The first steal is confirmed, and another play happens with the same batter.
@@ -696,21 +734,21 @@ function countPathCommand(path, command) {
   assert.deepEqual(laterAdvanceMarks(logMarks), laterAdvanceMarks(liveMarks));
   assert.deepEqual(liveMarks.filter((mark) => mark.kind === "note" && mark.text === "(2)").map((mark) => mark.area), ["second", "third"]);
   const path = laterAdvancePath(liveMarks);
-  assert.equal(path, "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 920 80 M 792 80 L 540 80 Q 450 80 450 170 L 450 420");
-  assert.equal(countPathCommand(path, "M"), 2);
-  assert.equal(countPathCommand(path, "Q"), 2);
+  assert.equal(path, "");
+  assert.equal(countPathCommand(path, "M"), 0);
+  assert.equal(countPathCommand(path, "Q"), 0);
   assert.equal(laterAdvancePath(logMarks), path);
 
   // Saved/resumed state must keep the same play identity: a third confirmed advance
-  // to home remains a third separate stroke even under the same batter.
+  // to home remains separate without adding a stroke.
   const resumed = JSON.parse(JSON.stringify(rules.confirmPlateAppearance(secondSteal)));
   assert.equal(resumed.plate.confirmedPlayCount, 2);
   const scored = rules.moveRunnerToDestination(resumed, "third", "home", "steal");
   const scoredMarks = scored.scoreLog[0].marks;
   assert.equal(scored.game.ownScore, 1);
   assert.equal(new Set(laterAdvanceMarks(scoredMarks).map((mark) => mark.playGroup)).size, 3);
-  assert.equal(countPathCommand(laterAdvancePath(scoredMarks), "M"), 3);
-  assert.equal(countPathCommand(laterAdvancePath(scoredMarks), "Q"), 3);
+  assert.equal(countPathCommand(laterAdvancePath(scoredMarks), "M"), 0);
+  assert.equal(countPathCommand(laterAdvancePath(scoredMarks), "Q"), 0);
   assert.equal(scoredMarks.filter((mark) => mark.kind === "note" && mark.text === "(2)" && mark.area === "home").length, 0);
 }
 
@@ -723,16 +761,16 @@ function countPathCommand(path, command) {
   for (const next of [jumped, twoMovesBeforeConfirm]) {
     const marks = rules.buildRunnerScoreCellMarks(next.game.runners.third, null, "third");
     assert.equal(new Set(laterAdvanceMarks(marks).map((mark) => mark.playGroup)).size, 1);
-    assert.equal(laterAdvancePath(marks), "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 856 80 L 540 80 Q 450 80 450 170 L 450 420");
+    assert.equal(laterAdvancePath(marks), "M 1180 476 V 214 Q 1180 134 1100 134 H 820");
     assert.equal(laterAdvancePath(next.scoreLog[0].marks), laterAdvancePath(marks));
     assert.equal(countPathCommand(laterAdvancePath(marks), "M"), 1);
-    assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 2);
+    assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 1);
     assert.deepEqual(marks.filter((mark) => mark.kind === "note" && mark.text === "(2)").map((mark) => mark.area), ["third"]);
   }
-  // A two-base play followed by a confirmed, separate move home has two strokes.
+  // A two-base play followed by a confirmed, separate move home leaves just the first bend.
   const scored = rules.moveRunnerToDestination(rules.confirmPlateAppearance(jumped), "third", "home", "steal");
-  assert.equal(countPathCommand(laterAdvancePath(scored.scoreLog[0].marks), "M"), 2);
-  assert.equal(countPathCommand(laterAdvancePath(scored.scoreLog[0].marks), "Q"), 3);
+  assert.equal(countPathCommand(laterAdvancePath(scored.scoreLog[0].marks), "M"), 1);
+  assert.equal(countPathCommand(laterAdvancePath(scored.scoreLog[0].marks), "Q"), 1);
 }
 
 {
@@ -762,11 +800,11 @@ function countPathCommand(path, command) {
   assert.equal(state.plate.confirmedPlayCount ?? 0, 0);
   const next = rules.moveRunnerToDestination(state, "second", "third", "steal");
   assert.notEqual(next.game.runners.third.scoreAdvances.at(-1).playGroup, firstGroup);
-  assert.equal(countPathCommand(laterAdvancePath(next.scoreLog[0].marks), "M"), 2);
+  assert.equal(countPathCommand(laterAdvancePath(next.scoreLog[0].marks), "M"), 0);
 }
 
 {
-  // Legacy saves only include the batter order. Keep their prior geometry and labels,
+  // Legacy saves only include the batter order. Keep their prior grouping and labels,
   // rather than inventing event boundaries that cannot be recovered.
   const runner = makeRunner("legacy", 1, [
     { destination: "first", reason: "walk" },
@@ -776,33 +814,34 @@ function countPathCommand(path, command) {
   const marks = rules.buildRunnerScoreCellMarks(runner, null, "third");
   assert.deepEqual(laterAdvanceMarks(marks).map((mark) => mark.playGroup), [2, 2]);
   assert.equal(countPathCommand(laterAdvancePath(marks), "M"), 1);
-  assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 2);
+  assert.equal(countPathCommand(laterAdvancePath(marks), "Q"), 1);
   assert.deepEqual(marks.filter((mark) => mark.kind === "note" && mark.text === "(2)").map((mark) => mark.area), ["third"]);
 
   // New play IDs never accidentally join old numeric groups under the same batter.
   const mixed = clone(runner);
   mixed.scoreAdvances[2].playGroup = "play:own-1-0-2:1";
   const mixedMarks = rules.buildRunnerScoreCellMarks(mixed, null, "third");
-  assert.equal(countPathCommand(laterAdvancePath(mixedMarks), "M"), 2);
-  assert.equal(countPathCommand(laterAdvancePath(mixedMarks), "Q"), 2);
+  assert.equal(countPathCommand(laterAdvancePath(mixedMarks), "M"), 0);
+  assert.equal(countPathCommand(laterAdvancePath(mixedMarks), "Q"), 0);
 }
 
 {
-  // Every single leg uses a complete rounded quadrant. The home leg finishes
-  // near home rather than stopping midway at third.
+  // Only passed bases receive a rounded bend. The home arrow stops before the RBI.
   const g = "play:test:0";
+  assert.equal(countPathCommand(geometry.buildLaterAdvancePathD([{area:"third", group:g},{area:"home", group:g}]), "Q"), 1);
+  assert.equal(geometry.buildLaterAdvancePathD([{area:"second"},{area:"third"}]), "");
   assert.equal(geometry.buildLaterAdvancePathD([{area: "third", group: g}]),
-    "M 792 80 L 540 80 Q 450 80 450 170 L 450 420");
+    "");
   assert.equal(geometry.buildLaterAdvancePathD([{area: "home", group: g}]),
-    "M 450 600 L 450 870 Q 450 960 540 960 L 792 960");
+    "");
   assert.equal(geometry.buildLaterAdvancePathD([{area: "second", group: g}, {area: "third", group: g}, {area: "home", group: g}]),
-    "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 856 80 L 540 80 Q 450 80 450 170 L 450 510 L 450 870 Q 450 960 540 960 L 792 960");
+    "M 1180 476 V 214 Q 1180 134 1100 134 H 612 Q 532 134 532 214 V 542 m -34 -36 l 34 36 34 -36");
 
   const { state } = makeWalkGame(1);
   const scored = rules.moveRunnerToDestination(state, "first", "home", "hit");
   assert.equal(laterAdvanceMarks(scored.scoreLog[0].marks).length, 3);
   assert.equal(laterAdvancePath(scored.scoreLog[0].marks),
-    "M 1270 420 L 1270 170 Q 1270 80 1180 80 L 856 80 L 540 80 Q 450 80 450 170 L 450 510 L 450 870 Q 450 960 540 960 L 792 960");
+    "M 1180 476 V 214 Q 1180 134 1100 134 H 612 Q 532 134 532 214 V 542 m -34 -36 l 34 36 34 -36");
 }
 
 // A steal explicitly marked out must not be displayed or counted as a success.
@@ -816,7 +855,7 @@ function countPathCommand(path, command) {
   const runner = moved.game.runners.second;
   const preview = rules.buildRunnerScoreCellMarks(runner, {
     source: "second", destination: "second", outNumber: 1, resultLabel: "CS 2-6"
-  }, "second");
+  }, "second", moved);
   assert(preview.some((mark) => mark.kind === "fielderOut" && mark.area === "second" && mark.text === "CS 2-6"));
   assert(preview.some((mark) => mark.kind === "out" && mark.text === "I"));
   assert(!preview.some((mark) => mark.area === "second" && (mark.kind === "advance" || mark.kind === "note")));
@@ -853,7 +892,7 @@ function countPathCommand(path, command) {
   assert.equal(home.game.ownScore, 1);
   assert.equal(rules.recountScoresFromLog(home.scoreLog).own, 1);
   assert.equal(home.scoreLog[0].runnerId, runner.id);
-  const preview = rules.buildHomeRunnerOutMarks(home.scoreLog[0].marks, "CS", 1);
+  const preview = rules.buildHomeRunnerOutMarks(home.scoreLog[0].marks, "CS", 1, home);
   const caught = rules.applyHomeRunnerOut(home, "third", "CS", runner.id);
   assert.equal(caught.game.ownScore, 0);
   assert.equal(caught.game.outs, 1);
@@ -1034,7 +1073,7 @@ function countPathCommand(path, command) {
     .map(reach => ({ marks: [reach, fielder("1-3 T.O", "first")], own: ["first"] }));
   for (const { marks, own } of pickoffs) {
     const label = geometry.layoutScoreMarks(marks, "", own, []).find(p => p.mark.kind === "fielderOut");
-    assert.deepEqual(label.lines.map(l => l.text), ["1-3", "T.O"]);
+    assert.deepEqual(label.lines.map(l => l.text), ["1-3", "TO"]);
     assert(label.lines[0].fontSize * label.scale > 115);
   }
   const cases = [
@@ -1100,7 +1139,7 @@ function countPathCommand(path, command) {
       }
       assert(u + halfW <= (later.includes(area) ? right ? 371 : 363 : right ? 458 : 453) + 0.01);
       assert(v + halfH <= (later.includes(area) ? bottom ? 407 : 387 : 445) + 0.01);
-      assert(own.includes(area) ? u - halfW + 1.033 * (v - halfH) >= 499.99 : u - halfW + v - halfH >= 288.99);
+      assert(own.includes(area) ? u - halfW + v - halfH >= 361.99 : u - halfW + v - halfH >= 288.99);
       if (area === "first" && slash) assert(u + halfW + v + halfH <= 750.01);
     }
     for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
@@ -1120,8 +1159,8 @@ function countPathCommand(path, command) {
           assert(tagY - halfInk >= a.y + a.height * a.scale / 2 - (slash ? 16 : 6));
           assert(tagY + halfInk < 965, "keep T.O clear of the bottom rule");
           if (slash) {
-            // "T.O" uses three half-width Yomogi glyphs at 1.13x ink scale.
-            const rightEdge = b.x + (1.5 * tag.fontSize * 1.13 + tag.strokeWidth) * b.scale / 2;
+            // "TO" uses two half-width Yomogi glyphs at 1.13x ink scale.
+            const rightEdge = b.x + (1.0 * tag.fontSize * 1.13 + tag.strokeWidth) * b.scale / 2;
             assert(rightEdge + tagY + halfInk < 856 + 510 + 750);
           }
         } else {
@@ -1889,8 +1928,14 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   assert.deepEqual(paths.map(m=>m.area),["first","second","third","home"]);
   assert.notEqual(paths[2].playGroup,paths[3].playGroup);
   const amended = clone(original.state.scoreLog.slice(1));
-  amended[0].steps[0].moves = [{key:"own-1-0-1",path:[{destination:"third",reason:"steal"}]}];
+  amended[0].steps[0].moves = [{key:"own-1-0-1",path:[{destination:"third",reason:"steal",timing:1}]}];
+  // The replacement steal is first, the saved steal on the next batter is second.
+  amended[0].steps[0].timing = amended[0].marks[0].timing = 1;
+  amended[0].marks.find(m => m.text === "S").timing = 2;
+  amended[1].steps[0].timing = amended[1].marks[0].timing = amended[1].steps[0].moves[0].path[0].timing = 2;
   assert.deepEqual(fixed.state.scoreLog.slice(1),amended);
+  const resumedAfterSteals = startCorrection(JSON.parse(JSON.stringify(fixed)), 3).state;
+  assert.deepEqual(resumedAfterSteals.scoreLog[1].marks.filter(m => m.timing).map(m => m.timing), [1,2]);
   assert.deepEqual(rules.pitchingTotals(fixed.state,"own"),rules.pitchingTotals(original.state,"own"));
   const stats = rules.battingTotals(original.state.scoreLog);
   assert.deepEqual(rules.battingTotals(fixed.state.scoreLog),{...stats,steals:stats.steals+1});
@@ -2161,3 +2206,183 @@ console.log("scoreRules covered tests passed");
 const cacheVersion = (await readFile("public/sw.js", "utf8")).match(/ai-score-(v\d+)/)[1];
 assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-version">' + cacheVersion + '</small>'),
   "Update the game list version when changing the offline cache");
+
+// v165: ground-ball arcs and the two cells of a catch followed by a throw.
+{
+  const initial = clone(data.initialState);
+  const retired = marks => marks.find(m => m.kind === "fielderOut");
+  const preview = (...outs) => retired(rules.buildCurrentScoreCellMarks(initial, outs));
+  for (const resultLabel of ["6-3", "3A", "3-1A", "3-4A"]) {
+    const verdict = {source:"batter", destination:"first", flyOut:false, resultLabel};
+    assert.equal(preview(verdict).grounder, true, resultLabel);
+    assert.equal(geometry.getScoreMarkVisual(preview(verdict)).decoration, "ground");
+    assert.equal(retired(rules.buildScoreLogEntry(rules.applyFieldOut(initial, "batter", resultLabel, "first", false)).marks).grounder, true);
+  }
+  const short = rules.advanceRunner(makeWalkGame(1).state, "batter", "hit", "6");
+  const force = {source:"second", destination:"second", resultLabel:"6-4"};
+  assert(rules.buildCurrentScoreCellMarks(short, [force]).some(m => m.text === "6-" && m.grounder));
+  const reached = rules.applyFieldOut(short, "second", "6-4", "second").game.runners.first;
+  assert(rules.buildRunnerScoreCellMarks(reached).some(m => m.text === "6-" && m.grounder));
+  assert(!rules.buildCurrentScoreCellMarks(short, [{...force, resultLabel:"6-4 T.O"}]).some(m => m.grounder));
+  assert(!rules.buildCurrentScoreCellMarks(rules.applyInitialFieldError(short, "6")).some(m => m.grounder));
+  assert(!preview(force, {source:"batter", destination:"first", resultLabel:"4-3"}).grounder);
+
+  const fly = {source:"batter", flyOut:true, resultLabel:"9"};
+  const tag = {source:"third", destination:"home", resultLabel:"9-2 T.O"};
+  assert.equal(rules.getFlyThrowOut([fly, tag]), tag);
+  assert.deepEqual(preview(fly, tag), {kind:"fielderOut", area:"first", text:"9", flyOut:true, flyThrow:true});
+  assert(!preview(fly).flyThrow);
+  const safe = rules.buildScoreLogEntry(initial, [{...fly, flyThrow:true}]);
+  assert.equal(retired(safe.marks).flyThrow, true, "an explicit throw to a safe runner leaves the dash on the catch");
+  assert.equal(retired(safe.marks).text, "9");
+  for (const extra of [{pickoff:true}, {source:"batter"}, {resultLabel:"T.O"}, {resultLabel:"9-9 T.O"}, {resultLabel:"7-2 T.O"}]) {
+    assert(!preview(fly, {...tag, ...extra}).flyThrow);
+  }
+  assert(!preview({...fly, flyOut:false}, tag).flyThrow);
+  const third = confirmLoggedPlate(rules.moveRunnerToDestination(initial, "batter", "third", "hit", "7"));
+  const caught = s => rules.applyFieldOut(s, "batter", "9", undefined, true);
+  const home = rules.advanceRunner(third, "third", "hit");
+  for (const play of [
+    rules.applyFieldOut(caught(third), "third", tag.resultLabel, "home"),
+    rules.applyHomeRunnerOut(caught(home), "third", tag.resultLabel, third.game.runners.third.id)
+  ]) {
+    const saved = JSON.parse(JSON.stringify(confirmLoggedPlate(play)));
+    const [runner, batter] = saved.scoreLog;
+    assert.equal(retired(batter.marks).flyThrow, true);
+    assert.match(rules.explainAtBat(batter, 0, saved.scoreLog).play, /ほかのランナーを狙って送球/);
+    assert.equal(retired(runner.marks).flyThrow, true);
+    assert.equal(retired(runner.marks).text, "9-2 T.O");
+    assert.match(rules.explainAtBat(runner, 0, saved.scoreLog).moves.at(-1), /本塁でタッチアウト/);
+    assert.equal(saved.game.ownScore, 0);
+    assert.equal(saved.game.outs, 2);
+    assert.equal(rules.getDoublePlayParts(saved.scoreLog).size, 2);
+  }
+  const ordinary = rules.applyFieldOut(third, "third", tag.resultLabel, "home");
+  assert(!retired(ordinary.scoreLog[0].marks).flyThrow);
+  const visible = mark => geometry.getScoreMarkVisual(mark).lines.map(l => l.text);
+  assert.deepEqual(visible(preview(fly)), ["9"]);
+  assert.deepEqual(visible(preview(fly, tag)), ["9-"]);
+  assert.deepEqual(visible(retired(ordinary.scoreLog[0].marks)), ["9-2", "TO"]);
+  assert.deepEqual(visible(retired(rules.buildHomeRunnerOutMarks([], tag.resultLabel, 2, third, true))), ["9-2"]);
+}
+
+// v165 timing — runner events and the pitch column share one number per play.
+{
+  const { applyPitch, applyFieldOut, advanceRunner, confirmPlateAppearance, buildCurrentScoreCellMarks } = rules;
+  const links = marks => marks.filter(m => m.timing).map(m => [m.kind, m.text, m.timing, m.pitchIndex]);
+  const pitch = (text, n) => ["pitch", text, n, undefined];
+  const between = (index, n) => ["timing", "", n, index];
+  const single = makeWalkGame(1).state;
+  const strike = confirmPlateAppearance(applyPitch(single, "strike"));
+  const steal = advanceRunner(applyPitch(strike, "ball"), "first", "steal");
+  assert.deepEqual(links(steal.scoreLog[0].marks), [["note", "S", 1, undefined]]);
+  assert.deepEqual(links(buildCurrentScoreCellMarks(steal)), [pitch("●", 1)]);
+  const first = JSON.parse(JSON.stringify(confirmPlateAppearance(steal)));
+  const caught = applyFieldOut(applyPitch(first, "strike"), "second", "CS 2-5", "third");
+  assert.deepEqual(links(caught.scoreLog[0].marks), [["note", "S", 1, undefined], ["fielderOut", "CS 2-5", 2, undefined]]);
+  const after = confirmPlateAppearance(caught);
+  assert.deepEqual(links(buildCurrentScoreCellMarks(after)), [pitch("●", 1), pitch("✕", 2)]);
+  const next = confirmLoggedPlate(applyPitches(after, ["ball", "ball", "ball"]));
+  const balk = confirmPlateAppearance(advanceRunner(next, "first", "balk"));
+  assert.deepEqual(links(balk.scoreLog[1].marks), [pitch("●", 1), pitch("✕", 2), ["note", "BK", 3, undefined]]);
+  assert.deepEqual(links(buildCurrentScoreCellMarks(balk)), [between(0, 3)]);
+  const passed = confirmPlateAppearance(advanceRunner(applyPitch(balk, "ball"), "second", "passed-ball"));
+  const pick = applyFieldOut(passed, "third", "1-5 T.O", "third", false, true);
+  assert.deepEqual(links(pick.scoreLog[1].marks).slice(-2), [["note", "P", 4, undefined], ["fielderOut", "1-5 T.O", 5, undefined]]);
+  assert.deepEqual(links(buildCurrentScoreCellMarks(pick)), [pitch("●", 4), between(0, 3), between(1, 5)]);
+  assert.equal(pick.plate.pitchOwners.length, 1);
+  assert.equal(rules.pitchingTotals(pick, "own").sum.total, 11);
+  const plain = applyFieldOut(strike, "first", "1-3 T.O", "first", false, false);
+  assert.deepEqual(links(plain.scoreLog[0].marks), []);
+  assert.deepEqual(links(buildCurrentScoreCellMarks(plain)), []);
+  const legacy = { ...strike, plate: { ...strike.plate, steps: undefined } };
+  assert.deepEqual(links(buildCurrentScoreCellMarks(advanceRunner(legacy, "first", "steal"))), []);
+
+  // A failed steal of home can replace a provisional run on the last pitch.
+  const third = confirmLoggedPlate(rules.moveRunnerToDestination(clone(data.initialState), "batter", "third", "hit", "7"));
+  const attempt = advanceRunner(applyPitches(third, ["strike", "strike", "swinging"]), "third", "steal");
+  const denied = rules.applyHomeRunnerOut(attempt, "third", "CS 2-1", third.game.runners.third.id);
+  const logged = confirmLoggedPlate(denied);
+  assert.equal(logged.game.ownScore, 0);
+  assert.deepEqual(links(logged.scoreLog[0].marks), [["fielderOut", "CS 2-1", 1, undefined]]);
+  assert.deepEqual(links(logged.scoreLog[1].marks), [pitch("✕", 1)]);
+  assert.deepEqual(logged.scoreLog[1].marks.filter(m => m.kind === "pitch").map(m => m.timing), [undefined, undefined, 1]);
+
+  for (const count of [2, 3]) {
+    const together = rules.classifyCurrentPlay(advanceRunner(applyPitch(makeWalkGame(count).state, "ball"), "first", "steal"));
+    for (const entry of together.scoreLog) {
+      assert.deepEqual(links(entry.marks), [["note", count === 2 ? "DS" : "TS", 1, undefined]]);
+    }
+    assert.deepEqual(links(buildCurrentScoreCellMarks(together)), [pitch("●", 1)]);
+  }
+  // A third-out pickoff can end the inning before the first pitch.
+  const twoOut = { ...single, game: { ...single.game, outs: 2 } };
+  const pending = {source: "first", destination: "first", resultLabel: "1-3 T.O", pickoff: true};
+  assert.deepEqual(links(buildCurrentScoreCellMarks(twoOut, [pending])), [between(0, 1)]);
+  const end = confirmLoggedPlate(applyFieldOut(twoOut, "first", "1-3 T.O", "first", false, true));
+  assert.deepEqual(links(end.scoreLog[1].marks), [between(0, 1)]);
+  assert.equal(rules.pitchingTotals(end, "own").sum.total, 4);
+  const bottom = confirmLoggedPlate(applyPitches(end, ["ball", "ball", "ball", "ball"]));
+  assert.deepEqual(links(buildCurrentScoreCellMarks(advanceRunner(bottom, "first", "balk"))), [between(0, 1)]);
+}
+// End v165 timing.
+
+// v165: changes of pitcher are marked on the other team's batting sheet.
+{
+  const start = clone(data.initialState);
+  start.ownTeam.battingSide = "bottom";
+  start.game.inning = 6;
+  const first = confirmLoggedPlate(applyPitches(start, ["strike", "strike", "strike"]));
+  const relief = rules.updateLineup(first, "own", rules.changePitcher(first.ownOrder, 9));
+  const count = rules.confirmPlateAppearance(rules.applyPitch(relief, "ball"));
+  const mid = rules.updateLineup(count, "own", rules.changePitcher(count.ownOrder, 10));
+  const end = confirmLoggedPlate(rules.applyPitch(mid, "dead"));
+  const saved = JSON.parse(JSON.stringify(end));
+  const history = rules.getBatterHistory(saved.scoreLog, "own", 3, saved.lineupChanges, saved);
+  assert.deepEqual(history.players.map(p => p.fieldedAt), [undefined, ["6回 1/3"], ["6回 1/3"]]);
+  assert.deepEqual(saved.lineupChanges.map(c => c.defense.pitch), [0, 1]);
+  assert.equal(rules.getPitcherChanges(saved, "own").size, 0);
+  const key = rules.getScoreLogKey(saved.scoreLog[1]);
+  const replacements = [{ afterPitch: 0, label: "平木" }, { afterPitch: 1, label: "橋本" }];
+  assert.deepEqual([...rules.getPitcherChanges(saved, "opponent")], [[key, replacements]]);
+  assert.deepEqual(saved.scoreLog[1].pitchOwners, ["11", "8"]);
+  assert.equal(rules.pitchingTotals(saved, "opponent").sum.total, 5);
+  // Old records carry known delivery owners but no reliable substitution time.
+  for (const c of saved.lineupChanges) delete c.defense;
+  assert.deepEqual([...rules.getPitcherChanges(saved, "opponent")], [[key, replacements]]);
+  assert.ok(!rules.getBatterHistory(saved.scoreLog, "own", 3, saved.lineupChanges).players[1].fieldedAt);
+  saved.scoreLog[0].pitchOwners = undefined;
+  saved.scoreLog[1].pitchOwners = ["11", "45"];
+  assert.deepEqual([...rules.getPitcherChanges(saved, "opponent")], [[key, [{ afterPitch: 1, label: "#45" }]]]);
+  saved.scoreLog[1].pitchOwners = ["", "45"];
+  assert.equal(rules.getPitcherChanges(saved, "opponent").size, 0);
+}
+
+// v165: the position inherited from a pinch hitter's starter is not a defensive appearance until fielded.
+{
+  const start = clone(data.initialState);
+  start.game.outs = 2;
+  const ph = rules.selectBenchBatter(start, start.ownOrder[9].rowId);
+  const next = confirmLoggedPlate(applyPitches(ph, ["strike", "strike", "strike"]));
+  const history = state => rules.getBatterHistory(state.scoreLog, "own", 1, state.lineupChanges, state).players;
+  assert.deepEqual(history(next)[1].positions, ["H"]);
+  const remaining = confirmLoggedPlate(rules.applyPitch(next, "dead"));
+  assert.deepEqual(history(remaining)[1].positions, ["H", "3"]);
+  const replaced = rules.updateLineup(next, "own", rules.exchangePlayers(next.ownOrder, 0, 10));
+  assert.deepEqual(history(replaced).map(r => r.positions), [["3"], ["H"], ["3"]]);
+  assert.deepEqual(history(replaced)[2].fieldedAt, ["1回"]);
+  assert.equal(rules.getPitcherChanges(replaced, "opponent").size, 0);
+}
+// End v165 substitutions.
+
+// v165: a reliever can finish the inning on a pickoff before throwing a pitch.
+{
+  const start = makeWalkGame(1).state;
+  start.game.outs = 2;
+  start.opponentOrder[9].jerseyNumber = "24";
+  const relief = rules.updateLineup(start, "opponent", rules.changePitcher(start.opponentOrder, 9));
+  const end = confirmLoggedPlate(rules.applyFieldOut(relief, "first", "1-3 T.O", "first", false, true));
+  assert.deepEqual([...rules.getPitcherChanges(end, "own").values()], [[{ afterPitch: 0, label: "#24" }]]);
+  assert.equal(rules.pitchingTotals(end, "own").sum.total, 4);
+}
+// End v165 relief pickoff.

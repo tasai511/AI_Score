@@ -41,6 +41,14 @@ export interface Team {
 /** Older saves grouped advances by the batting order (number). New plays use a namespaced string. */
 export type ScorePlayGroup = number | string;
 
+/** A one-based event number within the half-inning. pitch counts actual
+ * pitch symbols so that non-pitch plays never affect the delivery count. */
+export interface PitchTiming {
+  timing: number;
+  pitch: number;
+  between?: boolean;
+}
+
 export interface RunnerState {
   id: string;
   /** Identifies the exact scorebook cell, even after batting around. */
@@ -51,10 +59,13 @@ export interface RunnerState {
   name: string;
   scoreCard: {
     pitches: string[];
+    pitchTimings?: PitchTiming[];
     result: string;
     outNumber: number;
     hitType: HitType;
     hitLocation?: string;
+    /** Keep a confirmed infield grounder when the runner's cell is rebuilt. */
+    grounder?: boolean;
   };
   scoreAdvances: {
     destination: RunnerDestination;
@@ -65,13 +76,17 @@ export interface RunnerState {
     playGroup?: ScorePlayGroup;
     /** Confirmed multi-runner steal notation; reason remains "steal". */
     stealLabel?: "DS" | "TS";
+    timing?: number;
   }[];
   scoreNotes: string[];
 }
 
 export type ScoreCellMark = {
   outPitcher?: string;
-  kind: "pitch" | "result" | "out" | "note" | "advance" | "fielderOut" | "hitLocation" | "score";
+  kind: "pitch" | "timing" | "result" | "out" | "note" | "advance" | "fielderOut" | "hitLocation" | "score";
+  timing?: number;
+  /** Number of preceding pitch symbols when kind is timing. */
+  pitchIndex?: number;
   text: string;
   area?: "pitch" | "center" | "result" | "first" | "second" | "third" | "home";
   over?: boolean;
@@ -79,6 +94,10 @@ export type ScoreCellMark = {
   nonHit?: boolean;
   /** Whether a fielder-out label represents an explicitly caught fly. */
   flyOut?: boolean;
+  /** The first fielder number gets the ground-ball arc. */
+  grounder?: boolean;
+  /** The catch and the ensuing throw share this flag, never a rewritten out label. */
+  flyThrow?: boolean;
   /** A tag on a direct throw to an occupied base. Older saves lack this flag. */
   pickoff?: boolean;
   arrow?: boolean;
@@ -126,8 +145,10 @@ export type BatterRecord = Pick<ScoreLogEntry, "jerseyNumber" | "playerName" | "
  * Store just the changes, not a copy of the lineup and score sheet per pitch. */
 export interface PlateStep {
   pitch: number;
+  timing?: number;
+  between?: boolean;
   moves?: { key: string; path: Pick<RunnerState["scoreAdvances"][number],
-    "destination" | "reason" | "stealLabel" | "errorLabel">[] }[];
+    "destination" | "reason" | "stealLabel" | "errorLabel" | "timing">[] }[];
   outs?: string[];
 }
 
@@ -151,6 +172,7 @@ export interface PlateAppearance {
   /** Explicitly selected outfield direction for the home-run decision. */
   homeRunLocation?: string;
   flyOut?: boolean;
+  flyThrow?: boolean;
 }
 
 export interface ScoreLogEntry {
@@ -177,8 +199,18 @@ export interface ScoreLogEntry {
   batterBox: BatterBox;
 }
 
+export interface LineupChange {
+  team: TeamKey;
+  slot: number;
+  at: number;
+  before: BatterRecord;
+  after: BatterRecord;
+  /** Only changes made while this team is fielding have a known defensive time. */
+  defense?: { inning: number; outs: number; pitch: number };
+}
+
 export interface AppState {
-  lineupChanges?: { team: TeamKey; slot: number; at: number; before: BatterRecord; after: BatterRecord }[];
+  lineupChanges?: LineupChange[];
   ownTeam: Team & { battingSide: BattingSide };
   opponentTeam: Team;
   ownOrder: Player[];

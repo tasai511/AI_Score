@@ -73,7 +73,7 @@ export function createSample(): GameRecord {
   function play(code: string) {
     switch (code) {
       case "PO":
-        s = confirmPlateAppearance(applyFieldOut(s,"first","1-3 T.O","first"));
+        s = confirmPlateAppearance(applyFieldOut(s,"first","1-3 T.O","first",false,true));
         return;
       case "RI":
         s = confirmPlateAppearance(advanceRunner(s,"first","runner-interference"));

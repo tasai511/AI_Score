@@ -1,91 +1,19 @@
 import type { HitType, RunnerDestination, ScoreCellMark, ScorePlayGroup } from "./types";
 
-// These are the outer perimeter tracks of the score cell (viewBox 1382 x 1025).
-// Each destination corresponds to an entire quarter of the perimeter, not a
-// short mark in the middle of a side. Preserve the existing rounded continuation
-// line style, and leave a gap only at the ends of each independent play.
-const RADIUS = 90;
-const RIGHT_X = 1270;
-const TOP_Y = 80;
-const LEFT_X = 450;
-const BOTTOM_Y = 960;
-const FIRST_Y = 510;
-const SECOND_X = 856;
-const THIRD_Y = 510;
-const HOME_X = 856;
-const SIDE_GAP = 90;
-const HORIZONTAL_GAP = 64;
-
-function buildAdvanceRunD(runAreas: RunnerDestination[]) {
-  const parts: string[] = [];
-
-  runAreas.forEach((area, index) => {
-    const startsRun = index === 0;
-    const endsRun = index === runAreas.length - 1;
-
-    if (area === "second") {
-      // First -> second: right-hand side, then around the upper-right corner.
-      parts.push(
-        `M ${RIGHT_X} ${FIRST_Y - SIDE_GAP}`,
-        `L ${RIGHT_X} ${TOP_Y + RADIUS}`,
-        `Q ${RIGHT_X} ${TOP_Y} ${RIGHT_X - RADIUS} ${TOP_Y}`,
-        `L ${SECOND_X + (endsRun ? HORIZONTAL_GAP : 0)} ${TOP_Y}`
-      );
-    } else if (area === "third") {
-      // Second -> third: top edge, then around the upper-left corner.
-      if (startsRun) parts.push(`M ${SECOND_X - HORIZONTAL_GAP} ${TOP_Y}`);
-      parts.push(
-        `L ${LEFT_X + RADIUS} ${TOP_Y}`,
-        `Q ${LEFT_X} ${TOP_Y} ${LEFT_X} ${TOP_Y + RADIUS}`,
-        `L ${LEFT_X} ${THIRD_Y - (endsRun ? SIDE_GAP : 0)}`
-      );
-    } else if (area === "home") {
-      // Third -> home: left edge, then around the lower-left corner.
-      if (startsRun) parts.push(`M ${LEFT_X} ${THIRD_Y + SIDE_GAP}`);
-      parts.push(
-        `L ${LEFT_X} ${BOTTOM_Y - RADIUS}`,
-        `Q ${LEFT_X} ${BOTTOM_Y} ${LEFT_X + RADIUS} ${BOTTOM_Y}`,
-        `L ${HOME_X - HORIZONTAL_GAP} ${BOTTOM_Y}`
-      );
-    }
-  });
-
-  return parts.join(" ");
-}
-
-// Advances only chain into one bent stroke when the SAME play carried the runner through
-// multiple bases at once; each leg rounds its own corner. Advances made on separate plays draw as separate strokes even
-// if the areas are adjacent, including moves confirmed separately under one batter.
-// Legacy groups can still be numeric batting orders.
+// A later play connects only the corners the runner passed through.
+// The destination stays clear for the batting order or the scoring mark.
 export function buildLaterAdvancePathD(entries: { area: RunnerDestination; group?: ScorePlayGroup }[]) {
-  const order: RunnerDestination[] = ["second", "third", "home"];
-  const byArea = new Map(entries.map((entry) => [entry.area, entry.group]));
-  const runs: RunnerDestination[][] = [];
-  let currentRun: RunnerDestination[] = [];
-  let currentGroup: ScorePlayGroup | undefined | symbol = Symbol("none");
-
-  order.forEach((area) => {
-    if (!byArea.has(area)) {
-      if (currentRun.length) runs.push(currentRun);
-      currentRun = [];
-      currentGroup = Symbol("none");
-      return;
-    }
-    const group = byArea.get(area);
-    if (currentRun.length && group === currentGroup) {
-      currentRun.push(area);
-    } else {
-      if (currentRun.length) runs.push(currentRun);
-      currentRun = [area];
-      currentGroup = group;
-    }
-  });
-  if (currentRun.length) runs.push(currentRun);
-
-  return runs.map((run) => buildAdvanceRunD(run)).join(" ");
+  const byArea = new Map(entries.map(e => [e.area, e.group]));
+  const connects = (a: RunnerDestination, b: RunnerDestination) =>
+    byArea.has(a) && byArea.has(b) && byArea.get(a) !== undefined && byArea.get(a) === byArea.get(b);
+  const pastSecond = connects("second", "third");
+  const pastThird = connects("third", "home");
+  if (!pastSecond && !pastThird) return "";
+  const start = pastSecond ? "M 1180 476 V 214 Q 1180 134 1100 134" : "M 820 134";
+  return start + (pastThird
+    ? " H 612 Q 532 134 532 214 V 542 m -34 -36 l 34 36 34 -36"
+    : " H 820");
 }
-
-
 
 /** Scorebook fly marks: a visible arc over the full label (including F on a foul fly).
  * Numeric legacy marks without metadata keep their existing arc; new explicitly
@@ -119,9 +47,32 @@ export function getHitLocationDecoration(mark: ScoreCellMark, hitType: HitType =
 export function isNonHitAdvance(mark: ScoreCellMark, marks: ScoreCellMark[]) {
   if (mark.kind !== "advance" || mark.arrow) return false;
   if (mark.nonHit !== undefined) return mark.nonHit;
-  return mark.area === "first" && marks.some((entry) =>
-    entry.kind === "result" && /^(B|HP|IB|CI|IF|OB|E|[1-9]E|[1-9]E-[1-9]|Fc)$/i.test(entry.text)
+  return marks.some((entry) =>
+    entry.kind === "result" && /^(B|HP|DB|IB|CI|IF2?|OB|振逃|K逃|K|E|[1-9](?:E(?:-[1-9])?|-[1-9]A?E|-)|[1-9]?Fc)$/i.test(entry.text)
   );
+}
+
+/** Stored codes also drive explanations, corrections and stats. Only suppress
+ * redundant labels on the sheet, never drop their underlying advances. */
+export function scoreDisplayMarks(marks: ScoreCellMark[]) {
+  const next = { first: "second", second: "third", third: "home" } as const;
+  return marks.flatMap<ScoreCellMark>(m => {
+    if (m.kind === "note") {
+      const other = (re: RegExp) => marks.some(n => n.kind === "note" && n.area === m.area && re.test(n.text));
+      const order = /^\(\d+\)$|^[①-⑳]$/;
+      if (/^(B|HP|IF)$/.test(m.text) && other(order)) return [];
+      if ((/^\(\d+\)$/.test(m.text) || (m.area === "home" && /^\d+$/.test(m.text))) &&
+          other(/^(S|DS|TS|P|BK)$/)) return [];
+    }
+    if (m.kind === "fielderOut" && (m.area === "first" || m.area === "second" || m.area === "third")) {
+      // Use the same conservative fallback as the play explanation for pre-v164 saves.
+      const legacy = m.pickoff === undefined && /^(?:[12]-[3456] )?T\.O$/.test(m.text) &&
+        marks.some(a => a.kind === "advance" && a.area === m.area) &&
+        !marks.some(a => a.kind === "out" && String(a.playGroup).startsWith("dp:"));
+      if (m.pickoff || legacy) return [{ ...m, area: next[m.area], pickoff: true }];
+    }
+    return [m];
+  });
 }
 
 // Shared layout for the four scoring sectors in the 1382 × 1025 template.
@@ -136,7 +87,7 @@ export type ScoreMarkVisual = {
   width: number;
   height: number;
   lines: ScoreMarkLine[];
-  decoration?: "fly" | "front" | "over" | "infield" | "home-run" | "rbi" | "score";
+  decoration?: "fly" | "front" | "over" | "infield" | "home-run" | "rbi" | "score" | "swing" | "ground";
   rbiNumber?: number;
 };
 
@@ -146,12 +97,12 @@ const CELL_CENTER = { x: 856, y: 510 };
 const LABEL_GAP = 26;
 
 // The first-base stroke is the chord closing the red loop around the fielder.
-export const FIRST_BASE_LINE = { x1: 856, y1: 955, x2: 1315, y2: 510 };
+export const FIRST_BASE_LINE = { x1: 856, y1: 834, x2: 1180, y2: 510 };
 const dx = FIRST_BASE_LINE.x2 - FIRST_BASE_LINE.x1;
 const dy = FIRST_BASE_LINE.y2 - FIRST_BASE_LINE.y1;
 const length = Math.hypot(dx, dy);
-const radius = 166;
-const distance = 96;
+const radius = 158;
+const distance = 100;
 const halfChord = Math.sqrt(radius ** 2 - distance ** 2);
 const offsetX = -dy * distance / length;
 const offsetY = dx * distance / length;
@@ -166,12 +117,12 @@ function placeInfieldHit(visual: ScoreMarkVisual, others: ScoreMarkVisual[], sla
   const withThrow = /^[1-9](?:-[1-9])+ T\.O$/.test(out);
   let along = 0.5, scale = slash ? 0.74 : 1;
   if (tag) {
-    along = slash ? 0.68 : 0.635;
+    along = slash ? 0.67 : 0.635;
     scale = slash ? 0.68 : 0.78;
     // Lower just the standalone T.O ink, leaving the loop and label scale fixed.
     others[0].lines[0].y = 38;
   } else if (withThrow) {
-    along = 0.737;
+    along = 0.695;
     scale = 0.59;
   } else if (others.length) {
     along = 0.715;
@@ -203,7 +154,7 @@ function labelWidth(line: ScoreMarkLine) {
 }
 
 export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): ScoreMarkVisual | undefined {
-  if (mark.kind === "pitch" || mark.kind === "advance") return undefined;
+  if (mark.kind === "pitch" || mark.kind === "timing" || mark.kind === "advance") return undefined;
   const area = mark.kind === "out" || mark.kind === "score" ? "center" :
     mark.kind === "hitLocation" ? "first" :
     mark.area === "second" || mark.area === "third" || mark.area === "home" || mark.area === "center" ? mark.area : "first";
@@ -228,56 +179,62 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
   }
   const rbiNumber = getRbiNumber(mark);
   if (rbiNumber !== undefined) {
-    return make([{ text: String(rbiNumber), y: 0, fontSize: rbiNumber > 9 ? 105 : 144 }], 203, 203, "rbi", rbiNumber);
+    return make([{ text: String(rbiNumber), y: 0, fontSize: rbiNumber > 9 ? 123 : 162 }], 237, 237, "rbi", rbiNumber);
   }
   if (mark.kind === "hitLocation") {
     const decoration = getHitLocationDecoration(mark, hitType);
     if (decoration === "infield") {
       const diameter = 2 * radius + 20;
-      return make([{ text: mark.text, y: 10, fontSize: 192 }], diameter, diameter, decoration);
+      return make([{ text: mark.text, y: 8, fontSize: 219 }], diameter, diameter, decoration);
     }
     if (decoration === "front" || decoration === "over") {
-      return make([{ text: mark.text, y: decoration === "front" ? -31 : 31, fontSize: 168, strokeWidth: 12 }], 234, 140, decoration);
+      return make([{ text: mark.text, y: decoration === "front" ? -33 : 33, fontSize: 219, strokeWidth: 12 }], 274, 160, decoration);
     }
-    if (decoration === "home-run") return make([{ text: mark.text, y: 35, fontSize: 168, strokeWidth: 12 }], 268, 184, decoration);
+    if (decoration === "home-run") return make([{ text: mark.text, y: 39, fontSize: 208, strokeWidth: 12 }], 286, 190, decoration);
     return make([{ text: mark.text, y: 0, fontSize: 168, strokeWidth: 12 }], 160);
   }
   if (!mark.text) return undefined;
 
-  // Keep the saved result code stable. A reversed K with a tick denotes reaching first.
-  if (mark.text === "振逃") return make([{ text: "K", reversedK: true, y: 0, fontSize: 205 }], 230, 232);
-  // Fit the ink height and a fixed SVG advance width into the diagonal wedge.
+  if (mark.text === "振逃") return make([{ text: "K", reversedK: true, y: 0, fontSize: 248 }], 252, 232);
+  if (mark.text === "SK") return make([{ text: "K", y: 0, fontSize: 207 }], 285, 285, "swing");
   if (/^[1-9](?:E-[1-9]|-[1-9]A?E)$/.test(mark.text)) {
     const long = mark.text.length > 4;
-    return make([{ text: mark.text, y: 0, fontSize: long ? 137 : 150, textLength: long ? 286 : 276 }], long ? 118 : 128);
+    return make([{ text: mark.text, y: 0, fontSize: long ? 165 : 185, textLength: long ? 360 : 348 }], 175);
   }
-  if (/^[1-9]E$/.test(mark.text)) {
-    return make([{ text: mark.text, y: 0, fontSize: 190, textLength: 222 }], 168);
+  if (/^[1-9]E$/.test(mark.text)) return make([{ text: mark.text, y: 0, fontSize: 219 }], 210);
+
+  if (mark.grounder) {
+    const size = mark.text.length > 3 ? 158 : 212;
+    return make([{ text: mark.text, y: -24, fontSize: size, strokeWidth: 10 }], size + 54, 0, "ground");
   }
   if (mark.kind === "fielderOut") {
     if (getFlyOutArcPath(mark)) {
-      return make([{ text: mark.text, y: 35, fontSize: 186, strokeWidth: 12 }], 270, mark.text.startsWith("F") ? 268 : 184, "fly");
+      const text = mark.flyThrow ? mark.text + "-" : mark.text;
+      return make([{ text, y: 38, fontSize: 210, strokeWidth: 12 }], 290, mark.text.startsWith("F") ? 268 : 190, "fly");
     }
     if (mark.text === "K 2-3") {
-      return make([{ text: "K", reversedK: true, y: -66, fontSize: 208, strokeWidth: 12 }, { text: "2-3", y: 91, fontSize: 116, strokeWidth: 9 }], 335);
+      return make([{ text: "K", y: -69, fontSize: 220, strokeWidth: 12 }, { text: "2-3", y: 97, fontSize: 141, strokeWidth: 9 }], 345);
     }
     if (/^CS(?: [1-9](?:-[1-9])+)?$/.test(mark.text)) {
-      const chain = mark.text.startsWith("CS ") ? mark.text.slice(3) : "";
-      if (!chain) return make([{ text: "CS", y: 0, fontSize: 165, strokeWidth: 10 }], 178);
-      return make([{ text: "CS", y: -67, fontSize: 160, strokeWidth: 10 }, { text: chain, y: 75, fontSize: chain.length > 5 ? 94 : 112, strokeWidth: 9 }], 290);
+      const chain = mark.text.slice(3);
+      if (!chain) return make([{ text: "ST", y: 0, fontSize: 208, strokeWidth: 10 }], 210);
+      return make([{ text: "ST", y: -69, fontSize: 180, strokeWidth: 10 },
+        { text: chain + "TO", y: 73, fontSize: chain.length > 5 ? 100 : 133, textLength: 355, strokeWidth: 9 }], 300);
     }
     if (/^[1-9](?:-[1-9])+ T\.O$/.test(mark.text)) {
-      return make([{ text: mark.text.slice(0, -4), y: -68, fontSize: 138, strokeWidth: 10 }, { text: "T.O", y: 70, fontSize: 112, strokeWidth: 9 }], 285);
+      const chain = mark.text.slice(0, -4);
+      if (mark.flyThrow) return make([{ text: chain, y: 0, fontSize: 205, strokeWidth: 10 }], 210);
+      if (mark.pickoff) return make([{ text: chain + "TO", y: 0, fontSize: 165, textLength: 370, strokeWidth: 10 }], 165);
+      return make([{ text: chain, y: -71, fontSize: 173, strokeWidth: 10 }, { text: "TO", y: 78, fontSize: 139, strokeWidth: 9 }], 302);
     }
-    const fontSize = mark.text === "K" ? 230 : mark.text === "SK" ? 210 : /^[1-9]-[1-9]$/.test(mark.text) ? 198 : mark.text.length > 4 ? 135 : 165;
-    return make([{ text: mark.text, y: 0, fontSize, strokeWidth: 12 }], fontSize + 20);
+    const fontSize = mark.text === "K" ? 255 : /^[1-9]-[1-9]$/.test(mark.text) ? 213 : mark.text.length > 4 ? 142 : 190;
+    return make([{ text: mark.text === "T.O" ? "TO" : mark.text, y: 0, fontSize, strokeWidth: 12 }], fontSize + 20);
   }
 
-  const fontSize = mark.text === "l" ? 190 :
-    area === "home" && /^\d{1,2}$/.test(mark.text) ? 195 :
-    /^\(\d{1,2}\)$/.test(mark.text) ? 150 :
-    mark.kind === "result" ? 178 : 145;
-  return make([{ text: mark.text, y: 0, fontSize }], fontSize + 12);
+  const text = mark.text === "HP" ? "DB" : mark.text === "IF" ? "IF2" : mark.text === "P" ? "PB" : mark.text;
+  const fontSize = text === "l" ? 190 : /^\(\d+\)$/.test(text) ? 197 :
+    text.length === 1 ? 237 : text.length === 2 ? 214 : 189;
+  return make([{ text, y: 0, fontSize }], fontSize + 12);
 }
 
 type ScoreLayoutRow = {
@@ -322,7 +279,7 @@ function groupRows(visuals: ScoreMarkVisual[], pairNotes = false): ScoreLayoutRo
 function pickoffVisual(visual: ScoreMarkVisual): ScoreMarkVisual {
   const tag = visual.mark.text.endsWith(" T.O");
   const lines = [{ text: visual.mark.text.slice(0, 3), y: tag ? -54 : 0, fontSize: 244, textLength: 282, strokeWidth: 11 }];
-  if (tag) lines.push({ text: "T.O", y: 107, fontSize: 114, textLength: 163, strokeWidth: 8 });
+  if (tag) lines.push({ text: "TO", y: 107, fontSize: 114, textLength: 163, strokeWidth: 8 });
   return { ...visual, lines, height: tag ? 316 : 218, width: labelWidth(lines[0]) };
 }
 
@@ -355,8 +312,8 @@ function fitSector(
       const vMax = vv + height * scale / 2;
       const half = width * scale / 2;
       // Dotted diamond radius ~250 plus ink clearance. Own advance segments
-      // are near u + 1.03v = 459; put labels on the OUTER side of the segment.
-      const diagonalMin = shape.own ? 500 - 1.033 * vMin : 289 - vMin;
+      // are at u + v = 324; put labels on the OUTER side of the segment.
+      const diagonalMin = shape.own ? 362 - vMin : 289 - vMin;
       const shift = shape.alignWidth ? (shape.alignWidth - width) * scale / 2 : 0;
       uLow = Math.max(uLow, Math.max(min, diagonalMin) + half - shift);
       uHigh = Math.min(uHigh, shape.maxU - half - shift);
@@ -413,7 +370,7 @@ export function layoutScoreMarks(
       minV = placed.minV;
     }
     const pickoff = area !== "center" && area !== "home" && (ownAreas.includes(area) || laterAreas.includes(area))
-      ? items.findIndex(v => v.mark.kind === "fielderOut" && /^[12]-[3456]( T\.O)?$/.test(v.mark.text)) : -1;
+      ? items.findIndex(v => v.mark.kind === "fielderOut" && !v.mark.flyThrow && /^[12]-[3456]( T\.O)?$/.test(v.mark.text)) : -1;
     if (pickoff >= 0) {
       const label = pickoffVisual(items.splice(pickoff, 1)[0]);
       if (area === "first") items.push(label);
@@ -440,8 +397,8 @@ export function layoutScoreMarks(
     const shape = { sx, sy, maxU, minV, maxV, own, slash, alignWidth };
     // Optical center of the available corner: closer to the outside for a
     // diagonal hit, otherwise centered in the larger open quadrant.
-    const targetU = own ? 326 : later ? 239 : 265;
-    const targetV = own ? 320 : later ? 239 : 265;
+    const targetU = own ? 297 : later ? 253 : 265;
+    const targetV = own ? 300 : later ? 260 : 265;
     let arranged = findSectorFit(rows, shape, targetU, targetV);
     // Three or more marks sometimes fit substantially better if two short,
     // successive note labels share a centered row. Keep normal two-mark
