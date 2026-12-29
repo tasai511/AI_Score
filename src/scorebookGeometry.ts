@@ -168,6 +168,8 @@ function placeInfieldHit(visual: ScoreMarkVisual, others: ScoreMarkVisual[], sla
   if (tag) {
     along = slash ? 0.68 : 0.635;
     scale = slash ? 0.68 : 0.78;
+    // Lower just the standalone T.O ink, leaving the loop and label scale fixed.
+    others[0].lines[0].y = 38;
   } else if (withThrow) {
     along = 0.737;
     scale = 0.59;

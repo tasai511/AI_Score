@@ -1115,6 +1115,15 @@ function countPathCommand(path, command) {
         if (b.mark.text === "T.O") {
           assert(digit.fontSize * a.scale >= (slash ? 135 : 155));
           assert(tag.fontSize * b.scale >= (slash ? 75 : 120));
+          const tagY = b.y + tag.y * b.scale;
+          const halfInk = tag.fontSize * b.scale * 0.41;
+          assert(tagY - halfInk >= a.y + a.height * a.scale / 2 - (slash ? 16 : 6));
+          assert(tagY + halfInk < 965, "keep T.O clear of the bottom rule");
+          if (slash) {
+            // "T.O" uses three half-width Yomogi glyphs at 1.13x ink scale.
+            const rightEdge = b.x + (1.5 * tag.fontSize * 1.13 + tag.strokeWidth) * b.scale / 2;
+            assert(rightEdge + tagY + halfInk < 856 + 510 + 750);
+          }
         } else {
           assert(a.y + a.height * a.scale / 2 < b.y - b.height * b.scale / 2);
           assert(digit.fontSize * a.scale >= 120);
