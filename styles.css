@@ -1312,7 +1312,7 @@ i.red {
   transform: translate(-50%, -50%) scale(1.04);
 }
 
-/* Caps extend beyond their 32px anchors. Only the original button receives taps. */
+/* The cap and its touch area have independent sizes. */
 .position,
 .field-play-position-node {
   position: absolute;
@@ -1342,8 +1342,19 @@ i.red {
   background: var(--fielder-art) center / contain no-repeat;
 }
 
+.field-anchor-layer .position {
+  border-radius:50%;
+  width:39px;
+  height:39px;
+  font-size:13.5px;
+  padding:0 0 4px;
+  isolation:isolate;
+  z-index:9;
+}
+.field-anchor-layer .position::before { inset:4px; }
+.field-anchor-layer .field-play-position-node { pointer-events:none; z-index:11; }
 .position.position-origin-muted {
-  opacity: 0.24;
+  opacity: 0.31;
 }
 
 .position.position-origin-hidden {
@@ -1377,32 +1388,69 @@ i.red {
   transition: none;
 }
 
-.outfield-over-marker {
-  position: absolute;
-  z-index: 4;
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  transform: translate(-50%, -50%);
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
+/* Quiet marks, with larger invisible touch targets on the artwork. */
+.hit-zone {
+  position:absolute;
+  z-index:7;
+  width:44px;
+  height:42px;
+  display:grid;
+  place-items:center;
+  padding:0;
+  border:0;
+  background:none;
+  transform:translate(-50%,-50%);
+  opacity:.58;
+  touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
 }
-
-.outfield-over-marker::before {
-  content: "";
-  position: absolute;
-  inset: 2px -3px;
-  pointer-events: none;
-  background: url("/assets/flight.svg") center / contain no-repeat;
+.hit-zone.gap { width:55px; height:50px; }
+.hit-zone.gap path {
+  stroke:#a26a3f;
+  stroke-width:1.25;
+  stroke-opacity:.86;
+  fill:#fff1cd80;
 }
-
-.outfield-over-marker.selected::before {
-  filter: drop-shadow(0 0 3px #fff);
+.hit-zone.bt span {
+  display:grid;
+  place-items:center;
+  width:29px;
+  height:20px;
+  color:#87421c;
+  font:800 12.6px/1 Arial,sans-serif;
+  letter-spacing:.2px;
+  border-radius:5px;
+  background:#fff1cd80;
+  box-shadow:inset 0 0 0 .76px #a26a3fbf;
+}
+.hit-zone:active,.hit-zone:focus-visible { opacity:1; }
+.field-ball {
+  position:absolute;
+  width:32px;
+  height:32px;
+  z-index:16;
+  pointer-events:none;
+  transform:translate(-50%,-50%);
+  transition:transform .14s ease;
+}
+.field-ball.picked { transform:translate(-50%,-50%) translate(13px,10px) scale(.89); }
+.field-hint {
+  position:absolute;
+  z-index:10;
+  pointer-events:none;
+  top:4.7%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  padding:7px 11px;
+  white-space:nowrap;
+  color:#153f3c;
+  font-size:12px;
+  line-height:1;
+  font-weight:700;
+  background:#fffdf3;
+  border-radius:16px;
+  border:1.4px solid #153f3c;
+  box-shadow:0 2px #153f3c;
 }
 
 .play-decision-bubble {
@@ -1727,11 +1775,10 @@ i.red {
 }
 
 .play-decision-bubble.dropped-strike-call {
-  width: 120px;
-  --bubble-shift-x: -32px;
+  width: 156px;
+  --bubble-shift-x: -52px;
   --bubble-shift-y: -7px;
 }
-.dropped-strike-call .play-decision-actions { grid-template-columns: 1fr 1fr; }
 .dropped-strike-call .play-decision-actions button { min-height: 32px; font-size: 12px; }
 
 .runner-icon {
@@ -2892,16 +2939,19 @@ i.red {
   height: 24px;
   filter: none;
 }
-.score-shell .foul-zone-icon path {
-  fill: var(--paper);
-  stroke: var(--paper-green);
-  stroke-width: 1.75;
+.score-shell .foul-zone-marker { opacity:.58; width:38px; height:38px; }
+.score-shell .foul-zone-icon path, .hit-zone.landing ellipse {
+  stroke:#327664;
+  fill:#fff1cd80;
+  stroke-width:1.06;
+  stroke-opacity:.75;
 }
 .score-shell .foul-zone-marker.selected path { fill: #ffca54; }
 .score-shell .field-play-line {
   filter: drop-shadow(0 1px 1px #153f3c44);
 }
 .score-shell .runner-button {
+  z-index:8;
   padding: 0;
 }
 .score-shell :is(.runner-button, .batter-runner-button) img {
@@ -3902,4 +3952,100 @@ html:has(.score-legend[open]) { overflow: hidden; }
 @media (max-width: 359px) {
   .legend-item { gap: 9px; padding: 12px 10px; }
   .legend-list nav button { font-size: 12px; }
+}
+
+/* Keep the runner label on one line; extend its touch target into the margins. */
+.score-shell .runner-score-title .pinch-run-select {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  position: relative;
+  padding: 0;
+  gap: 4px;
+  background: none;
+  border: none;
+  font: inherit;
+  color: var(--paper-green);
+  line-height: 1;
+}
+.score-shell .runner-score-title .pinch-run-select::before {
+  content: "";
+  position: absolute;
+  inset: -7px -5px -7px -21px;
+}
+.score-shell .runner-score-title .pinch-run-select::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 4px;
+  height: 4px;
+  margin: 0 2px 2px 0;
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: rotate(45deg);
+}
+
+/* Keep the memo beside Confirm without taking any height from the field. */
+.score-shell .plate-actions[data-memo] {
+  grid-template-columns: minmax(0,1fr) minmax(65px,.62fr) minmax(0,1fr);
+}
+.score-shell .plate-actions[data-memo] button {
+  gap: 4px;
+  padding-inline: 2px;
+  white-space: nowrap;
+}
+.score-shell .plate-memo-button, .score-shell .plate-memo button {
+  border-radius: 9px;
+  font-weight: 800;
+}
+.score-shell .plate-memo-button .sheet-pencil {
+  position:static;
+  width:15px;
+  height:15px;
+  color:var(--paper-green);
+}
+.score-shell .plate-memo-button[data-written] { background:#ffda75; }
+.plate-memo {
+  padding: 16px;
+  width: min(350px,92vw);
+  color: var(--paper-ink);
+  background: var(--paper);
+  border: 2px solid var(--paper-ink);
+  border-radius: 16px;
+  margin: auto;
+  box-shadow: 0 4px var(--paper-ink);
+  max-height: 90dvh;
+}
+.plate-memo::backdrop { background: #153f3c70; }
+.plate-memo label { font-weight: 800; font-size: 16px; }
+.plate-memo textarea {
+  display:block;
+  box-sizing:border-box;
+  resize:vertical;
+  width:100%;
+  margin:12px 0;
+  padding:9px;
+  font:inherit;
+  font-size:16px;
+  color:inherit;
+  background:var(--paper-card);
+  border:1px solid var(--paper-green);
+  border-radius:8px;
+}
+.plate-memo footer { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.score-shell .plate-memo button[type=submit] { background:#214d91; color:white; }
+.play-memo { white-space:pre-wrap; overflow-wrap:anywhere; }
+.output-cell-supplement textarea[readonly] { padding-right:5px; }
+@media (max-width:350px), (orientation:landscape) {
+  .score-shell .plate-actions[data-memo] button { font-size:12px; }
+  .score-shell .plate-actions[data-memo] .plate-cancel-button::before { display:none; }
+}
+
+/* Reserve the entire row of actions on short portrait screens. */
+@media (orientation: portrait) and (max-height: 705px) {
+  .score-shell .score-view {
+    grid-template-rows: auto minmax(328px, 1fr) auto auto;
+  }
+  .score-shell .player-row { padding-top: 3px; }
+  .score-shell .player-summary-card { padding-block: 5px; gap: 6px; }
+  .score-shell .runner-score-card { --runner-score-matrix-width: 66px; }
 }

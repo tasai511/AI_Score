@@ -11,7 +11,7 @@ type Example = {
   pitching?: PitcherChange[];
 };
 type MatrixComponent = ComponentType<Example & { paper: boolean }>;
-const topics = ["マスと投球", "三振と出塁", "ヒット", "守備とアウト", "進塁と得点", "交代と回", "メモで残すプレー"];
+const topics = ["マスと投球", "三振と出塁", "ヒット", "守備とアウト", "進塁と得点", "交代と回", "注意事項とメモ"];
 
 // Render the examples with the same strokes, paths and symbols as the printed sheet.
 const pitch = (text: string): ScoreCellMark => ({ kind: "pitch", text, area: "pitch" });
@@ -94,7 +94,8 @@ function LegendDialog({ Matrix, onClose }: { Matrix: MatrixComponent; onClose: (
       {heading(1)}
       {item({ marks: [pitch("◎"), pitch("△"), pitch("✕"), retired("K"), out("I")] }, "K　見逃し三振", "バットを振らずに3ストライク。")}
       {item({ marks: [pitch("✕"), pitch("△"), pitch("◎"), retired("SK"), out("I")] }, "丸で囲んだK　空振り三振", "バットを振って空振りし、3ストライクになりました。")}
-      {item({ marks: reached("振逃") }, "逆K　振り逃げ", "キャッチャーが第3ストライクを捕れず、バッターが一塁に間に合いました。")}
+      {item({ marks: [{...reached("振逃")[0], droppedStrikeCause:"PB"}] }, "逆K　振り逃げで出塁", "捕逸・暴投なら PB、捕手から一塁への送球でエラーがあれば 2-3E を添えます。いずれも三振が1つ付きます。",
+        { marks: [{...reached("振逃")[0], droppedStrikeCause:"2-3E"}] })}
       {item({ marks: [retired("K 2-3"), out("I")] }, "Kと 2-3　振り逃げでアウト", "キャッチャーが一塁に送球し、バッターはアウトになりました。")}
       {item({ marks: reached("B") }, "B　四球 ／ DB　死球", "どちらも右下に青字で書きます。安打以外の出塁には斜線を引きません。", { marks: reached("HP") })}
       {item({ marks: [pitch("●"), pitch("✕"), ...reached("IB")] }, "IB　申告敬遠", "バッターを一塁にドラッグして「申告敬遠」を選びます。初球前なら0球、打席の途中ならそれまでの投球と球数を残します。実際にボールを4球投げたら B です。")}
@@ -103,6 +104,8 @@ function LegendDialog({ Matrix, onClose }: { Matrix: MatrixComponent; onClose: (
 
       {heading(2)}
       {item({ marks: single }, "赤い直線と守備番号", "赤い線が一塁までなら単打。赤い数字は打球が飛んだ方向で、8 の下に点があればセンター前です。")}
+      {item({ marks: [hit("6・4")], hitType:"single" }, "矢印　内野を抜けたゴロ", "三遊間は 5・6、二遊間は 6・4、一二塁間は 4・3。抜けた場所を押します。送球があれば、次に拾った野手の帽子を押します。")}
+      {item({ marks: [hit("7・8")], hitType:"single" }, "外野の楕円　打球が落ちた場所", "左中間は 7・8、右中間は 8・9、レフト線は ・7、ライト線は 9・。送球がなければ場所を選んでそのまま確定できます。")}
       {item({ marks: [hit("6")], hitType: "single" }, "赤い弧で囲んだ数字　内野安打", "黒い数字は打球を処理した選手の守備番号です。見本はショートへの内野安打です。")}
       {item({ marks: [hit("7", true)], hitType: "two-base" }, "赤い線が二塁まで　二塁打", "外野の数字の上の点は、頭上を越えた打球。見本はレフトオーバーです。")}
       {item({ marks: [hit("9", true)], hitType: "three-base" }, "赤い線が三塁まで　三塁打", "見本はライトの頭上を越え、一気に三塁まで進んだ打球です。")}
@@ -120,8 +123,12 @@ function LegendDialog({ Matrix, onClose }: { Matrix: MatrixComponent; onClose: (
       {item({ marks: [retired("8"), out("I")] }, "黒い弧　フライアウト", "見本はセンターフライ。F5 の上に弧があれば、サードが捕ったファウルフライです。")}
       {item({ marks: [hit("9"), note("②", "home"), { kind: "score", text: "E" }], hitType: "three-base" }, "三角で囲んだ数字　犠牲フライ", "2番のライトフライで三塁ランナーがタッチアップして生還。失策がなく、外野フライで得点したときは犠牲フライになり、打点が付きます。打数には数えません。",
         { marks: [{...retired("9"), flyOut: true, sacrificeFly: true}, out("I")] })}
-      {item({ marks: [{kind:"result", text:"6-", area:"first", grounder:true}] }, "6-　野手選択", "ショートがほかのランナーをアウトにしようとした間に、バッターが一塁に出ました。")}
+      {item({ marks: [{...retired("5-3"), bunt:true, sacrificeBunt:true}, out("I")] }, "四角で囲んだ数字　送りバント", "BT を押し、打球を処理した野手を選びます。見本はサードが一塁へ送球して、ランナーを進めた犠打です。打数には数えません。")}
+      {item({ marks: [{kind:"result", text:"5-", area:"first", bunt:true}] }, "BH　バント失敗", "先のランナーがアウトになった例です。バントで野手選択やエラーなく一塁に出れば、安打になります。")}
+      {item({ marks: reached("5FC") }, "5FC　野手選択", "サードが先のランナーを狙い、どちらもセーフ。安打は付きません。先のランナーをアウトにしたときは 5- と書きます。")}
       {item({ marks: reached("6-3E") }, "E　エラー", "5E はサードのエラー、6-3E はショートから一塁への送球の際のエラーです。")}
+      {item({ marks: [...single, retired("4-9-4", "second"), out("I")] }, "後逸した打球を別の野手が拾ったとき", "セカンドが後逸し、ライトが拾って二塁へ送球。ランナーには 4-9-4 とアウトを、バッターには 4E を記録します。",
+        { marks: reached("4E") })}
       {item({ marks: [...single, onError("second"), note("8E", "second")] }, "単打のあと、エラーで二塁へ", "上はセンターのエラーで 8E。下はセンターからの送球を受けたセカンドのエラーで 8-4E。どちらも右下に単打が残ります。",
         { marks: [...single, onError("second"), note("8-4E", "second")] })}
       {item({ marks: [...single, onError("second"), onError("third"), onError("home"), note("8E", "home"), { kind:"score", text:"" }] }, "単打のあと、エラーで生還", "一塁でセンターの「エラー」を選んでからホームへ進むと単打＋失策です。二塁まで進んでから「エラー」を選び、さらに生還すれば二塁打＋失策です。")}
@@ -141,12 +148,15 @@ function LegendDialog({ Matrix, onClose }: { Matrix: MatrixComponent; onClose: (
       {item({ marks: [...single, moved("second", 1), timed(note("S", "second"))] }, "S′　盗塁", "ランナーと、そのときのバッターの投球欄に同じ印が付きます。同じ回の攻撃中は ′、″ と印が増えます。同時に2人なら DS（重盗）、3人なら TS（三重盗）です。",
         {marks:[pitch("✕"),timed(pitch("●")),pitch("△")]})}
       {item({ marks: [...single, timed(retired("CS 2-6", "second")), out("II")] }, "ST′　盗塁失敗", "二塁への盗塁で、キャッチャーからショートへ送球されてタッチアウト。送球経路が分かる場合は下に 2-6TO と書きます。")}
-      {item({marks:[...single, timed(note("P","second"))]}, "PB　捕逸 ／ BK　ボーク", "暴投や捕逸で進んだときは「捕逸」を選び、PB と記録します。ボークは BK です。投球の合間に起きた場合は投球欄に印だけが付き、球数には含めません。")}
+      {item({marks:[...single, timed(note("P","second"))]}, "PB　捕逸・暴投 ／ BK　ボーク", "捕逸と暴投は PB にまとめます。ボークは BK です。投球の合間に起きた場合は投球欄に印だけが付き、球数には含めません。")}
+      {item({marks:[...single, {...timed(retired("2-6 T.O","second")), pickoff:false}, out("I")]}, "捕逸・暴投の後の送球", "キャッチャーからショートに送球し、二塁でアウトなら 2-6TO、エラーなら 2-6E。送球せず進んだときはセーフのまま確定します。",
+        {marks:[...single, timed(note("2-6E","second"))]})}
       {item("OB", "OB　走塁妨害", "守備側に走塁を妨げられ、塁が与えられました。")}
       {item({ marks: [...single, moved("second", 1), moved("third", 1), moved("home", 1), note("③", "home"), { kind: "score", text: "E" }] }, "赤い丸　得点", "塗りつぶしは自責点、中抜きは自責点にならない得点です。自責点は入力内容からの推定です。")}
       {item({ marks: [...single, moved("second", 1), moved("third", 1), moved("home", 1), note("3", "home"), { kind: "score", text: "" }] }, "左下の ③ と 3　打点の有無", "③ は3番に打点が付きます。丸のない 3 は3番の打席でホームに帰り、打点が付かなかった得点です。")}
 
       {heading(5)}
+      {item("R", "守備欄の R と赤い波線", "代走はランナーの名前かオーダーから選びます。交代した塁に赤い波線と R が入り、元の打席と安打は交代前の選手に残ります。")}
       {item("H", "守備欄の H と赤い波線", "H は代打。マスの左にある赤い波線は、その打席からバッターが交代した印です。守備の数字は左から順に読みます。")}
       {item({ marks: [retired("SK"), out("III")], showInningEndSlash: true }, "右下の二重斜線　チェンジ", "その回の攻撃がここで終わりました。")}
       {item({marks:[pitch("●"),pitch("✕"),pitch("△")], pitching:[{afterPitch:2,label:"山田"}]}, "赤い横波線　投手交代", "相手の打席に新しい投手の名前か背番号が入ります。打席の最初ならマスの上辺、途中なら投球欄の交代位置に線を引きます。")}
@@ -156,11 +166,13 @@ function LegendDialog({ Matrix, onClose }: { Matrix: MatrixComponent; onClose: (
       {heading(6)}
       <div className="legend-memo">
         <p>ドリームスコアは、少年野球向けのスコアブックです。初めての方でもスコアをつけられるように操作を簡単にしているため、記録できる内容にはいくつかの制限があります。</p>
-        <p><strong>投げた側のミス</strong>　暴投と捕逸、悪送球と捕球ミスはそれぞれ区別できません。牽制も含め、投げた側のミスを記録したい場合はメモに残してください。</p>
+        <p><strong>投げた側のミス</strong>　暴投は捕逸とまとめて PB とし、自責点の推定でも捕逸として扱います。悪送球と捕球ミスは区別できません。牽制も含め、投げた側のミスを記録したい場合はメモに残してください。</p>
         <p><strong>外野手のエラー</strong>　外野手のエラーでバッターが同じプレーで二塁以上に進んだ場合は、少なくとも単打を記録します。例えば、レフトが普通に捕れるフライを落としてバッターが二塁まで進んだ場合も「単打＋エラー」になります。</p>
-        <p><strong>バント</strong>　バント専用の入力はありません。送りバント（犠打）はメモに残してください。</p>
+        <p><strong>野手選択</strong>　内野ゴロやバントで先のランナーを狙い、エラーなく両者がセーフになった場合は、一塁に送球していればアウトにできたとみなし、野手選択（FC）として記録します。</p>
+        <p><strong>走塁妨害と打撃妨害</strong>　走塁妨害は野手の番号を付けずに OB、キャッチャーによる打撃妨害は IF2 と記録します。</p>
+        <p><strong>臨時代走</strong>　元の選手が試合に残るときは交代操作をせず、メモに残してください。</p>
         <p><strong>守備妨害など、攻撃側の反則によるアウト</strong>　審判がアウトとしたバッターやランナーに「アウト」をつけ、必要に応じて理由をメモに残してください。</p>
-        <p>インフィールドフライ、アピールアウトなど、専用の表記がないプレーはメモに残してください。</p>
+        <p>インフィールドフライ、アピールアウトなど、専用の表記がないプレーは、スコア入力で「確定」の前に「メモ」を押して残せます。内容はバッターの補足欄に表示されます。</p>
       </div>
     </div>
   </dialog>;

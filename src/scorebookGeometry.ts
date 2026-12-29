@@ -54,7 +54,7 @@ export function getRbiNumber(mark: ScoreCellMark): number | undefined {
 }
 
 /** Existing outfield target = ordinary hit; over target = beyond that fielder.
- * There is no input for a foul-line or between-fielders landing point.
+ * Gap and foul-line labels have their own dot and need no extra decoration.
  * On a home run the diamond itself identifies the hit. */
 export function getHitLocationDecoration(mark: ScoreCellMark, hitType: HitType = "") {
   if (mark.kind !== "hitLocation" || !/^[1-9]$/.test(mark.text)) return undefined;
@@ -111,7 +111,7 @@ export type ScoreMarkVisual = {
   width: number;
   height: number;
   lines: ScoreMarkLine[];
-  decoration?: "fly" | "sacrificeFly" | "front" | "over" | "infield" | "home-run" | "rbi" | "score" | "swing" | "ground";
+  decoration?: "fly" | "sacrificeFly" | "sacrificeBunt" | "buntFly" | "front" | "over" | "infield" | "home-run" | "rbi" | "score" | "swing" | "ground";
   rbiNumber?: number;
 };
 
@@ -206,6 +206,9 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
     return make([{ text: String(rbiNumber), y: 0, fontSize: rbiNumber > 9 ? 123 : 162 }], 237, 237, "rbi", rbiNumber);
   }
   if (mark.kind === "hitLocation") {
+    if (mark.text.includes("・")) {
+      return make([{ text: mark.text, y: 0, fontSize: 219, strokeWidth: 12 }], mark.text.length === 3 ? 324 : 222, 182);
+    }
     const decoration = getHitLocationDecoration(mark, hitType);
     if (decoration === "infield") {
       const diameter = 2 * radius + 20;
@@ -219,7 +222,22 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
   }
   if (!mark.text) return undefined;
 
-  if (mark.text === "振逃") return make([{ text: "K", reversedK: true, y: 0, fontSize: 248 }], 252, 232);
+  if (mark.sacrificeBunt) {
+    return make([{ text: mark.text, y: 0, fontSize: mark.text.length > 4 ? 134 : 176, textLength: 326 }], 225, 390, "sacrificeBunt");
+  }
+  if (mark.bunt && (mark.kind === "fielderOut" || /^[1-6]-$/.test(mark.text))) {
+    const fly = getFlyOutArcPath(mark);
+    const text = mark.flyThrow ? mark.text + "-" : mark.text;
+    return make([{ text: "BH", y: -89, fontSize: 158 },
+      { text, y: fly ? 103 : 73, fontSize: text.length > 3 ? 126 : 158 }],
+      fly ? 363 : 328, 0, fly ? "buntFly" : undefined);
+  }
+
+  if (mark.text === "振逃") {
+    if (!mark.droppedStrikeCause) return make([{ text: "K", reversedK: true, y: 0, fontSize: 248 }], 252, 232);
+    return make([{ text: "K", reversedK: true, y: -76, fontSize: 200, strokeWidth: 12 },
+      { text: mark.droppedStrikeCause, y: 96, fontSize: mark.droppedStrikeCause === "PB" ? 155 : 136, strokeWidth: 9 }], 348);
+  }
   if (mark.text === "SK") return make([{ text: "K", y: 0, fontSize: 207 }], 285, 285, "swing");
   if (/^[1-9](?:E-[1-9]|-[1-9]A?E)$/.test(mark.text)) {
     const long = mark.text.length > 4;
@@ -251,7 +269,7 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
     if (/^[1-9](?:-[1-9])+ T\.O$/.test(mark.text)) {
       const chain = mark.text.slice(0, -4);
       if (mark.flyThrow) return make([{ text: chain, y: 0, fontSize: 205, strokeWidth: 10 }], 210);
-      if (mark.pickoff) return make([{ text: chain + "TO", y: 0, fontSize: 165, textLength: 370, strokeWidth: 10 }], 165);
+      if (mark.pickoff || mark.timing) return make([{ text: chain + "TO", y: 0, fontSize: 165, textLength: 370, strokeWidth: 10 }], 165);
       return make([{ text: chain, y: -71, fontSize: 173, strokeWidth: 10 }, { text: "TO", y: 78, fontSize: 139, strokeWidth: 9 }], 302);
     }
     const fontSize = mark.text === "K" ? 255 : /^[1-9]-[1-9]$/.test(mark.text) ? 213 : mark.text.length > 4 ? 142 : 190;

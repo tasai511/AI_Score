@@ -65,13 +65,19 @@ export interface RunnerState {
     outNumber: number;
     hitType: HitType;
     hitLocation?: string;
+    /** Omitted on strikeouts recorded before cause selection was available. */
+    droppedStrikeCause?: "PB" | "2-3E";
     /** Keep a confirmed infield grounder when the runner's cell is rebuilt. */
     grounder?: boolean;
+    bunt?: boolean;
+    sacrificeBunt?: boolean;
   };
   scoreAdvances: {
     destination: RunnerDestination;
     reason: AdvanceReason;
     errorLabel?: string;
+    /** A second drag can move the throw error one base beyond the passed ball. */
+    passedBallError?: boolean;
     laterPlay?: boolean;
     byBattingOrder?: number;
     playGroup?: ScorePlayGroup;
@@ -95,16 +101,21 @@ export type ScoreCellMark = {
   nonHit?: boolean;
   /** The batter was put out stretching a hit on the same play. */
   batterAdvance?: boolean;
+  recoveredAfterError?: boolean;
   /** Whether a fielder-out label represents an explicitly caught fly. */
   flyOut?: boolean;
   /** Confirmed outfield catch with a run on the same play. */
   sacrificeFly?: boolean;
+  /** A sacrifice is boxed. Other bunt outcomes keep their own notation. */
+  bunt?: boolean;
+  sacrificeBunt?: boolean;
   /** The first fielder number gets the ground-ball arc. */
   grounder?: boolean;
   /** The catch and the ensuing throw share this flag, never a rewritten out label. */
   flyThrow?: boolean;
   /** A tag on a direct throw to an occupied base. Older saves lack this flag. */
   pickoff?: boolean;
+  droppedStrikeCause?: "PB" | "2-3E";
   arrow?: boolean;
   playGroup?: ScorePlayGroup;
 };
@@ -144,7 +155,7 @@ export interface GameState {
   runners: BaseRunners;
 }
 
-export type BatterRecord = Pick<ScoreLogEntry, "jerseyNumber" | "playerName" | "positionNumber" | "batterBox">;
+export type BatterRecord = Pick<ScoreLogEntry, "jerseyNumber" | "playerName" | "positionNumber" | "batterBox" | "unregisteredId">;
 
 /** One confirmed play before the plate result. A pickoff may add no pitch.
  * Store just the changes, not a copy of the lineup and score sheet per pitch. */
@@ -158,6 +169,7 @@ export interface PlateStep {
 }
 
 export interface PlateAppearance {
+  memo?: string;
   steps?: PlateStep[];
   /** Pitcher on the mound when the walk was declared, even before pitch one. */
   intentionalWalkPitcher?: string;
@@ -182,11 +194,17 @@ export interface PlateAppearance {
   outfieldError?: { location: string; bases: number };
   /** Only until confirmation, to retain the hit when a batter is put out advancing. */
   retiredBatter?: { runner: RunnerState; destination: RunnerDestination };
+  /** BT contact and first fielder on an attempted play on a lead runner. */
+  bunt?: boolean;
+  leadSafeFielder?: string;
   flyOut?: boolean;
   flyThrow?: boolean;
 }
 
 export interface ScoreLogEntry {
+  /** A blank batter and a blank bench player can still be different people. */
+  unregisteredId?: string;
+  memo?: string;
   steps?: PlateStep[];
   intentionalWalkPitcher?: string;
   /** Older games used K for every strikeout. Only new, explicit choices are called strikes. */
@@ -217,6 +235,8 @@ export interface LineupChange {
   at: number;
   before: BatterRecord;
   after: BatterRecord;
+  /** The plate appearance stays with the batter, even after a runner takes over. */
+  pinchRun?: { scoreLogKey: string; base: BaseKey };
   /** Only changes made while this team is fielding have a known defensive time. */
   defense?: { inning: number; outs: number; pitch: number };
 }

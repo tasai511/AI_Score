@@ -24,6 +24,8 @@ export function startCorrection(original: GameRecord, index: number) {
   const state = refreshScoreLogWithRunners(structuredClone({
     ...start, scoreLog: prefix.map(c => c.entry)
   }));
+  if (cells[at].entry.memo) state.plate.memo = cells[at].entry.memo;
+  else delete state.plate.memo;
   return { state, starts: prefix.map(c => original.preAtBatSnapshots[c.index]) };
 }
 
@@ -60,6 +62,22 @@ function roster(s: StateSnapshot, team: TeamKey) {
     rows.map(p => [p.rowId, p.jerseyNumber, p.name, p.positionNumber, p.batterBox])]);
 }
 
+// A replay can replace the batting card while retaining a later substitution.
+// Only apply handovers already present in this snapshot, never a future one.
+function withPinchRunners(runners: AppState["game"]["runners"], changes: AppState["lineupChanges"]) {
+  const next = { ...runners };
+  for (const change of changes ?? []) {
+    if (!change.pinchRun) continue;
+    for (const base of bases) {
+      const runner = next[base];
+      if (runner?.scoreLogKey === change.pinchRun.scoreLogKey) {
+        next[base] = { ...runner, name: change.after.playerName, jerseyNumber: change.after.jerseyNumber };
+      }
+    }
+  }
+  return next;
+}
+
 // Carry over pre-pitch substitutions only for the original next plate.
 // Keep the corrected runners, score and outs and any deliberately edited team.
 export function restoreCorrectionLineup(next: AppState, saved: AppState, starts: StateSnapshot[]) {
@@ -67,6 +85,7 @@ export function restoreCorrectionLineup(next: AppState, saved: AppState, starts:
   const i = next.scoreLog.length;
   const before = starts[cells[i - 1]?.index], after = starts[cells[i]?.index];
   if (!before || !after || getCurrentScoreLogKey(next) !== getCurrentScoreLogKey(after)) return next;
+  if (cells[i].entry.memo) next = { ...next, plate: { ...next.plate, memo: cells[i].entry.memo } };
   const restore = (["own", "opponent"] as const).filter(team =>
     roster(before, team) === roster(next, team) && roster(before, team) !== roster(after, team));
   if (!restore.length) return next;
@@ -79,7 +98,7 @@ export function restoreCorrectionLineup(next: AppState, saved: AppState, starts:
   return { ...next, lineupChanges,
     ownOrder: own ? after.ownOrder : next.ownOrder,
     opponentOrder: opponent ? after.opponentOrder : next.opponentOrder,
-    game: { ...next.game,
+    game: { ...next.game, runners: withPinchRunners(next.game.runners, lineupChanges),
       currentBatterJerseyNumber: own ? after.game.currentBatterJerseyNumber : next.game.currentBatterJerseyNumber,
       currentPitcherJerseyNumber: own ? after.game.currentPitcherJerseyNumber : next.game.currentPitcherJerseyNumber,
       currentOpponentBatterJerseyNumber: opponent ? after.game.currentOpponentBatterJerseyNumber : next.game.currentOpponentBatterJerseyNumber,
@@ -232,6 +251,8 @@ function matchPrefix(start: StateSnapshot, saved: ScoreLogEntry, edited: AppStat
       const entry = structuredClone(saved);
       const pitches = entry.marks.filter(m => m.kind === "pitch");
       edited.plate.pitches.forEach((text,j) => { pitches[j].text = text; });
+      if (edited.plate.memo) entry.memo = edited.plate.memo;
+      else delete entry.memo;
       entry.steps = [...(edited.plate.steps ?? []), ...steps.slice(i)];
       return { boundary, entry, consumed: i };
     }
@@ -277,6 +298,15 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   if ("conflict" in lineup) return lineup;
   const { live } = lineup;
   const log = structuredClone(edited.scoreLog);
+  // Do not reattach a substitution to a different base or a retired batter.
+  for (const change of live.lineupChanges ?? []) {
+    if (!change.pinchRun || change.at < count) continue;
+    const { scoreLogKey } = change.pinchRun;
+    const before = occupants(later.length || inProgress ? boundary : live).get(scoreLogKey);
+    if (before && before.base !== occupants(edited).get(scoreLogKey)?.base) {
+      return { conflict: change.slot + "番の走者の位置が変わり、代走を引き継げません。続きのプレーを入力してください。" };
+    }
+  }
   const scores = () => {
     const { own, opponent } = recountScoresFromLog(log);
     return { ownScore: own, opponentScore: opponent };
@@ -286,6 +316,7 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   // after the last play, but take the bases, outs and turn from the correction.
   if (!later.length && !inProgress) {
     const game = { ...live.game, ...edited.game, ...scores(),
+      runners: withPinchRunners(edited.game.runners, live.lineupChanges),
       currentPitcherJerseyNumber: live.game.currentPitcherJerseyNumber,
       currentOpponentPitcherJerseyNumber: live.game.currentOpponentPitcherJerseyNumber,
       currentBatterJerseyNumber: live.ownOrder[edited.game.battingOrder - 1]?.jerseyNumber ?? "",
@@ -407,6 +438,8 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
   const patched = future.map(s => structuredClone(s));
   if (currentSteps) {
     const active = patched[patched.length - 1].plate;
+    if (edited.plate.memo) active.memo = edited.plate.memo;
+    else delete active.memo;
     active.steps = structuredClone(currentSteps);
     active.confirmedPlayCount = currentSteps.length;
     active.pitches.splice(0, edited.plate.pitches.length, ...edited.plate.pitches);
@@ -451,6 +484,7 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
       if (game.runners[place.base]) return { conflict: snap.game.battingOrder + "番の打席で同じ塁に走者が2人います。" };
       game.runners[place.base] = place.runner;
     }
+    game.runners = withPinchRunners(game.runners, snap.lineupChanges);
     const occupied = bases.map(b => game.runners[b]).filter((r): r is RunnerState => !!r);
     for (let i = 1; i < occupied.length; i++) {
       const behind = changed.get(keyOf(occupied[i - 1])) ?? originalEntries.get(keyOf(occupied[i - 1]));
