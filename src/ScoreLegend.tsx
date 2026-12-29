@@ -12,40 +12,6 @@ type Example = {
 type MatrixComponent = ComponentType<Example & { paper: boolean }>;
 const topics = ["マスと投球", "三振と出塁", "ヒット", "守備とアウト", "進塁と得点", "交代と回", "メモで残すプレー"];
 
-function MemoGuide() {
-  return <div className="legend-memo">
-    <p>アウトや進塁など、入力できる結果を先に記録しましょう。記号で表せないことは、スコア表の右端にある<strong>「補足」</strong>に、回と表裏を添えて書きます。</p>
-    <div className="legend-memo-example">
-      <strong>2番の補足</strong>
-      <p>3回裏　暴投で一塁から二塁へ</p>
-    </div>
-    <p>試合全体のことは<strong>後攻ページの「試合メモ」</strong>に書けます。メモはPDFにも載りますが、得点・球数・自責点などの集計には反映されません。</p>
-    <h4>間違えやすい判定</h4>
-    <dl>
-      <dt>守備妨害</dt>
-      <dd>攻撃側が守備を妨げたときは、誰がアウトになったかを書きます。OB は守備側がランナーを妨げた「走塁妨害」です。</dd>
-      <dt>暴投（ワイルドピッチ）</dt>
-      <dd>捕手が普通に捕れない投球で、誰がどの塁まで進んだかを書きます。P は捕れる球をそらした「捕逸」です。</dd>
-      <dt>インフィールドフライ</dt>
-      <dd>審判の宣告と、実際に捕ったかどうかを書きます。このアプリの IF は捕手による「打撃妨害」です。</dd>
-      <dt>アピールでのアウト</dt>
-      <dd>「三塁を踏み忘れた」「フライで塁を離れるのが早かった」など、アウトの理由を書きます。</dd>
-    </dl>
-    <h4>打球や進塁の内容を補うとき</h4>
-    <dl>
-      <dt>送りバント（犠打）・スクイズ</dt>
-      <dd>「投手前に送りバント。一塁で打者アウト、ランナーは二塁へ」など、バントだったことを添えます。</dd>
-      <dt>犠牲フライ・タッチアップ</dt>
-      <dd>「センターフライで三塁ランナーがタッチアップして生還」のように書きます。</dd>
-      <dt>ライナー・エンタイトルツーベース</dt>
-      <dd>「ショートライナー」「打球がバウンドしてフェンスを越え、二塁打」など、打球の様子を残します。</dd>
-    </dl>
-    <h4>特別な判定や試合のルール</h4>
-    <p>スリーバント失敗、申告敬遠、臨時代走、タイブレークで最初から塁にいるランナー、時間切れやコールドの理由もメモで残しましょう。</p>
-    <p>入力だけでは塁の状況や球数を再現できない場合があります。実際と違う投球や盗塁を足すと、成績も変わってしまいます。</p>
-  </div>;
-}
-
 // Render the examples with the same strokes, paths and symbols as the printed sheet.
 const pitch = (text: string): ScoreCellMark => ({ kind: "pitch", text, area: "pitch" });
 const out = (text: string): ScoreCellMark => ({ kind: "out", text, area: "center" });
@@ -166,7 +132,10 @@ function LegendDialog({ Matrix, onClose }: { Matrix: MatrixComponent; onClose: (
       {item(null, "回の数字の書き直し", "同じ回に打順が一巡すると、続きを次の列に書きます。印刷された回を二重線で消し、横に実際の回を書きます。")}
 
       {heading(6)}
-      <MemoGuide />
+      <div className="legend-memo">
+        <p>以下のプレーには専用の表記がありません。記録が必要な場合はメモに残してください。</p>
+        <p>例　守備妨害、暴投、インフィールドフライ、アピールアウト、犠打、犠牲フライなど</p>
+      </div>
     </div>
   </dialog>;
 }

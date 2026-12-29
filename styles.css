@@ -2834,7 +2834,6 @@ i.red {
 .score-shell .strike-options .strike span {
   font: 800 18px/20px system-ui, sans-serif;
 }
-.score-shell .pitch-buttons .strike.looking { --pitch-bg: #ffe190; }
 @media (orientation: landscape) and (max-width: 700px) {
   .score-shell .pitch-buttons { grid-template-columns: minmax(94px,1fr) .8fr minmax(87px,1fr); }
   .score-shell .pitch-buttons button { padding-inline: 1px; font-size: 11px; }
@@ -2842,7 +2841,7 @@ i.red {
 .score-shell .pitch-buttons .strike {
   --pitch-bg: #ffca54; --pitch-fg: #452d05; --pitch-wash: #fff0c9;
 }
-.score-shell .pitch-buttons .ball {
+.score-shell .pitch-buttons :is(.ball, .strike.swinging, .strike.looking) {
   --pitch-bg: #13765d; --pitch-fg: #fffdf3; --pitch-wash: #ddf0e4;
 }
 .score-shell .pitch-buttons .dead {
@@ -3895,19 +3894,8 @@ html:has(.score-legend[open]) { overflow: hidden; }
 .legend-list nav button { color: #146241; padding: 0; border: 1px solid #b9d8c4; min-height: 40px; }
 .legend-list nav button:last-child { grid-column: 1 / -1; background: #fff7e4; border-color: #d5bc79; color: #664510; }
 .legend-memo { padding: 14px; color: #355049; font-size: 14px; line-height: 1.6; }
-.legend-memo p, .legend-memo dl, .legend-memo dd { margin: 0; }
-.legend-memo p + p { margin-top: 10px; }
-.legend-memo h4 {
-  margin: 18px 0 8px; padding-bottom: 5px; border-bottom: 1px solid #b9d8c4;
-  color: #125a3c; font-size: 15px;
-}
-.legend-memo dt { color: #1a3730; font-weight: 700; margin-top: 10px; }
-.legend-memo-example { margin: 12px 0; border: 1px solid var(--scorebook-green); }
-.legend-memo-example strong {
-  display: block; text-align: center; font-size: 13px; color: var(--scorebook-green);
-  border-bottom: 1px solid var(--scorebook-green);
-}
-.legend-memo-example p { padding: 6px 8px; color: #111; font: 400 16px/1.5 var(--score-pen); }
+.legend-memo p { margin: 0; }
+.legend-memo p + p { margin-top: 8px; }
 .score-legend h3 { background: #e9f5ed; color: #125a3c; padding-block: 2px; }
 .score-legend h3 button { padding-right: 0; }
 .score-legend button:active { background: #1f88452e; }
