@@ -15,6 +15,27 @@ export function buildLaterAdvancePathD(entries: { area: RunnerDestination; group
     : " H 820");
 }
 
+// Unlike later plays, the batter's own extra-base attempt is an arrow
+// even for a single leg. A later out at the same base must not add one.
+export function buildBatterAdvancePathD(marks: ScoreCellMark[]) {
+  const bases: RunnerDestination[] = ["first", "second", "third", "home"];
+  const own = marks.filter(m => m.kind === "advance" && !m.arrow);
+  const hits = own.filter(m => m.nonHit === false).length;
+  const failed = marks.find(m => m.kind === "fielderOut" && m.batterAdvance);
+  const end = failed ? bases.indexOf(failed.area as RunnerDestination) + 1 : own.length;
+  const error = marks.some(m => (m.kind === "note" || m.kind === "result") && /^(?:[1-9](?:-[1-9])*)?E$/.test(m.text)
+    && !marks.some(a => a.kind === "advance" && a.arrow && a.area === m.area));
+  if (!failed && !error) return "";
+  const start = Math.max(1, hits);
+  if (end <= start) return "";
+  let d = start === 1 ? "M 1236 625" : start === 2 ? "M 928 135" : "M 474 410";
+  if (end === 2) return d + " V 384 m -34 36 l 34 -36 34 36";
+  if (start === 1) d += " V 215 Q 1236 135 1156 135";
+  if (end === 3) return d + " H 790 m 36 -34 l -36 34 36 34";
+  if (start < 3) d += " H 554 Q 474 135 474 215";
+  return d + " V 596 m -34 -36 l 34 36 34 -36";
+}
+
 /** Scorebook fly marks: a visible arc over the full label (including F on a foul fly).
  * Numeric legacy marks without metadata keep their existing arc; new explicitly
  * non-fly outs must never acquire an arc just because the label is one digit.
@@ -34,11 +55,11 @@ export function getRbiNumber(mark: ScoreCellMark): number | undefined {
 
 /** Existing outfield target = ordinary hit; over target = beyond that fielder.
  * There is no input for a foul-line or between-fielders landing point.
- * An explicitly confirmed home run uses the federation's red arc instead. */
+ * On a home run the diamond itself identifies the hit. */
 export function getHitLocationDecoration(mark: ScoreCellMark, hitType: HitType = "") {
   if (mark.kind !== "hitLocation" || !/^[1-9]$/.test(mark.text)) return undefined;
-  if (/^[1-6]$/.test(mark.text)) return "infield";
   if (hitType === "home-run") return "home-run";
+  if (/^[1-6]$/.test(mark.text)) return "infield";
   return mark.over === true ? "over" : mark.over === false ? "front" : undefined;
 }
 
@@ -54,13 +75,16 @@ export function isNonHitAdvance(mark: ScoreCellMark, marks: ScoreCellMark[]) {
 
 /** Stored codes also drive explanations, corrections and stats. Only suppress
  * redundant labels on the sheet, never drop their underlying advances. */
-export function scoreDisplayMarks(marks: ScoreCellMark[]) {
+export function scoreDisplayMarks(marks: ScoreCellMark[], hitType: HitType = "") {
   const next = { first: "second", second: "third", third: "home" } as const;
   return marks.flatMap<ScoreCellMark>(m => {
     if (m.kind === "note") {
       const other = (re: RegExp) => marks.some(n => n.kind === "note" && n.area === m.area && re.test(n.text));
       const order = /^\(\d+\)$|^[①-⑳]$/;
-      if (/^(B|HP|IF)$/.test(m.text) && other(order)) return [];
+      if (hitType === "home-run" && getRbiNumber(m) !== undefined) return [];
+      if ((order.test(m.text) || (m.area === "home" && /^\d+$/.test(m.text))) &&
+          other(/^(?:[1-9](?:-[1-9])*)?E$/)) return [];
+      if (/^(B|IB|HP|IF)$/.test(m.text) && other(order)) return [];
       if ((/^\(\d+\)$/.test(m.text) || (m.area === "home" && /^\d+$/.test(m.text))) &&
           other(/^(S|DS|TS|P|BK)$/)) return [];
     }
@@ -68,7 +92,7 @@ export function scoreDisplayMarks(marks: ScoreCellMark[]) {
       // Use the same conservative fallback as the play explanation for pre-v164 saves.
       const legacy = m.pickoff === undefined && /^(?:[12]-[3456] )?T\.O$/.test(m.text) &&
         marks.some(a => a.kind === "advance" && a.area === m.area) &&
-        !marks.some(a => a.kind === "out" && String(a.playGroup).startsWith("dp:"));
+        !marks.some(a => a.kind === "out" && /^(dp|tp):/.test(String(a.playGroup)));
       if (m.pickoff || legacy) return [{ ...m, area: next[m.area], pickoff: true }];
     }
     return [m];
@@ -87,7 +111,7 @@ export type ScoreMarkVisual = {
   width: number;
   height: number;
   lines: ScoreMarkLine[];
-  decoration?: "fly" | "front" | "over" | "infield" | "home-run" | "rbi" | "score" | "swing" | "ground";
+  decoration?: "fly" | "sacrificeFly" | "front" | "over" | "infield" | "home-run" | "rbi" | "score" | "swing" | "ground";
   rbiNumber?: number;
 };
 
@@ -190,7 +214,7 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
     if (decoration === "front" || decoration === "over") {
       return make([{ text: mark.text, y: decoration === "front" ? -33 : 33, fontSize: 219, strokeWidth: 12 }], 274, 160, decoration);
     }
-    if (decoration === "home-run") return make([{ text: mark.text, y: 39, fontSize: 208, strokeWidth: 12 }], 286, 190, decoration);
+    if (decoration === "home-run") return make([{ text: mark.text, y: 0, fontSize: 219, strokeWidth: 12 }], 224, 190, decoration);
     return make([{ text: mark.text, y: 0, fontSize: 168, strokeWidth: 12 }], 160);
   }
   if (!mark.text) return undefined;
@@ -210,6 +234,9 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
   if (mark.kind === "fielderOut") {
     if (getFlyOutArcPath(mark)) {
       const text = mark.flyThrow ? mark.text + "-" : mark.text;
+      if (mark.sacrificeFly) {
+        return make([{ text, y: 65, fontSize: mark.flyThrow ? 134 : 157 }], 340, 376, "sacrificeFly");
+      }
       return make([{ text, y: 38, fontSize: 210, strokeWidth: 12 }], 290, mark.text.startsWith("F") ? 268 : 190, "fly");
     }
     if (mark.text === "K 2-3") {

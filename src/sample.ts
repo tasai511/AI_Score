@@ -87,14 +87,14 @@ export function createSample(): GameRecord {
         s = confirmPlateAppearance(classifyCurrentPlay(s));
         return;
       case "K": case "SK":
-        pitches("strike","ball","foul","foul",code === "SK" ? "swinging" : "looking");
+        pitches("swinging","ball","foul","foul",code === "SK" ? "swinging" : "looking");
         break;
-      case "B": pitches("ball","ball","strike","ball","ball"); break;
-      case "HP": pitches("strike","dead"); break;
+      case "B": pitches("ball","ball","looking","ball","ball"); break;
+      case "HP": pitches("looking","dead"); break;
       case "CI": s = advanceRunner(s,"batter","catcher-interference"); break;
-      case "K+": pitches("strike","foul"); s = advanceRunner(s,"batter","dropped-third-strike"); break;
+      case "K+": pitches("looking","foul"); s = advanceRunner(s,"batter","dropped-third-strike"); break;
       default:
-        if (s.scoreLog.length%2) pitches("strike");
+        if (s.scoreLog.length%2) pitches("looking");
         if (s.scoreLog.length%3) pitches("ball");
         contact();
         if (code === "HR") s = applyHomeRun(s,"9+");

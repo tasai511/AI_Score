@@ -512,8 +512,10 @@ function replayEarnedRuns(edited: AppState, future: StateSnapshot[], scoreLog: S
         if (mark.kind !== "advance" || !destination || destination === "pitch" || destination === "result" ||
             destination === "center" || scored.scoreAdvances.some(a => a.destination === destination)) continue;
         const note = marks.find(m => m.area === destination && m.kind === "note")?.text ?? "";
+        // An extra-base error is labeled once, at the final base only.
+        const extraOnError = mark.nonHit && !mark.arrow && !note && keyOf(runner) === key && entries.get(key)?.hitType;
         scored.scoreAdvances.push({ destination, playGroup: mark.playGroup,
-          reason: note === "P" ? "passed-ball" : note.includes("E") ? "error" :
+          reason: note === "P" ? "passed-ball" : note.includes("E") || extraOnError ? "error" :
             note === "OB" ? "runner-interference" : note === "IF" ? "catcher-interference" : "hit" });
       }
       state.plate.scoringRunners!.push(scored);

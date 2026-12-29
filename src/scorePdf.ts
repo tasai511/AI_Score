@@ -255,7 +255,7 @@ export async function downloadSheets(sheets: HTMLElement[], notes: Record<string
   if (sheets.length !== 2) throw new Error("Expected two score sheets");
   const names = sheets.map(s=>s.dataset.name).join("対");
   const title = [practice && "練習", notes.date, names].filter(Boolean).join("_").replace(/[\\/:*?"<>|]/g,"_");
-  const letters = names + Object.values(notes).join("") + sheets.map(s => s.textContent).join("") + "0123456789KDP";
+  const letters = names + Object.values(notes).join("") + sheets.map(s => s.textContent).join("") + "0123456789KDPT";
   // The hand-written font is split into Unicode ranges. An uncached range
   // can fail offline; canvas can still draw it with the local fallback font.
   try {

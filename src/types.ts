@@ -9,6 +9,7 @@ export type RunnerSource = "batter" | BaseKey;
 export type BatterBox = "right" | "left";
 export type AdvanceReason =
   | "walk"
+  | "intentional-walk"
   | "dead-ball"
   | "dropped-third-strike"
   | "catcher-interference"
@@ -92,8 +93,12 @@ export type ScoreCellMark = {
   over?: boolean;
   /** Own advance that did not result from a hit (legacy marks lack this detail). */
   nonHit?: boolean;
+  /** The batter was put out stretching a hit on the same play. */
+  batterAdvance?: boolean;
   /** Whether a fielder-out label represents an explicitly caught fly. */
   flyOut?: boolean;
+  /** Confirmed outfield catch with a run on the same play. */
+  sacrificeFly?: boolean;
   /** The first fielder number gets the ground-ball arc. */
   grounder?: boolean;
   /** The catch and the ensuing throw share this flag, never a rewritten out label. */
@@ -154,6 +159,8 @@ export interface PlateStep {
 
 export interface PlateAppearance {
   steps?: PlateStep[];
+  /** Pitcher on the mound when the walk was declared, even before pitch one. */
+  intentionalWalkPitcher?: string;
   /** Older games used K for every strikeout. Only new, explicit choices are called strikes. */
   calledStrikeout?: boolean;
   /** Defensive jersey per delivery. Empty strings mark unidentified pitchers. */
@@ -171,12 +178,17 @@ export interface PlateAppearance {
   runnerOutKeys?: string[];
   /** Explicitly selected outfield direction for the home-run decision. */
   homeRunLocation?: string;
+  /** Where the batter was when the scorer tapped the outfielder's error. */
+  outfieldError?: { location: string; bases: number };
+  /** Only until confirmation, to retain the hit when a batter is put out advancing. */
+  retiredBatter?: { runner: RunnerState; destination: RunnerDestination };
   flyOut?: boolean;
   flyThrow?: boolean;
 }
 
 export interface ScoreLogEntry {
   steps?: PlateStep[];
+  intentionalWalkPitcher?: string;
   /** Older games used K for every strikeout. Only new, explicit choices are called strikes. */
   calledStrikeout?: boolean;
   /** Defensive jersey per delivery. Empty strings mark unidentified pitchers. */

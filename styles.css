@@ -1591,6 +1591,10 @@ i.red {
   border-top: 1px solid #d3d8e2;
 }
 
+.advance-actions button:nth-child(3):last-child {
+  grid-column: 1 / -1;
+}
+
 .decision-bubble {
   position: absolute;
   left: 50%;
@@ -2019,18 +2023,17 @@ i.red {
 .pitch-buttons {
   z-index: 5;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(84px, 1.12fr);
   gap: 6px;
   margin-top: 14px;
   padding: 0 10px 0;
 }
 
-.pitch-buttons .foul {
-  display: none;
-}
-
 .pitch-buttons button {
   display: flex;
+  min-width: 0;
+  padding: 0 1px 3px;
+  white-space: nowrap;
   min-height: 54px;
   flex-direction: column;
   align-items: center;
@@ -2052,14 +2055,6 @@ i.red {
   cursor: not-allowed;
   filter: grayscale(0.28);
   opacity: 0.58;
-}
-
-.pitch-buttons span {
-  display: inline-grid;
-  min-width: 24px;
-  place-items: center;
-  font-size: 1.22rem;
-  line-height: 1;
 }
 
 .plate-actions {
@@ -2822,32 +2817,6 @@ i.red {
   filter: saturate(.55) contrast(1.5);
 }
 
-.score-shell .strike-options {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0,1fr);
-  gap: 3px;
-}
-.score-shell .pitch-buttons .strike-options button {
-  padding: 0 1px 3px;
-  white-space: nowrap;
-}
-.score-shell .strike-options .swinging span {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1.7px solid currentColor;
-  border-radius: 50%;
-  font: 800 15px/1 system-ui, sans-serif;
-}
-.score-shell .strike-options .looking span {
-  font: 800 18px/20px system-ui, sans-serif;
-}
-@media (orientation: landscape) and (max-width: 700px) {
-  .score-shell .pitch-buttons { grid-template-columns: minmax(94px,1fr) .8fr minmax(87px,1fr); }
-  .score-shell .pitch-buttons button { padding-inline: 1px; font-size: 11px; }
-}
 .score-shell .pitch-buttons .strike {
   --pitch-bg: #ffca54; --pitch-fg: #452d05; --pitch-wash: #fff0c9;
 }
@@ -2856,9 +2825,6 @@ i.red {
 }
 .score-shell .pitch-buttons .dead {
   --pitch-bg: #79539d; --pitch-fg: #fffdf3; --pitch-wash: #f0e6f7;
-}
-.score-shell .pitch-buttons .foul {
-  --pitch-bg: #b73932; --pitch-fg: #fffdf3; --pitch-wash: #fbe5ea;
 }
 .score-shell .pitch-buttons button,
 .score-shell .plate-actions button {
@@ -2870,9 +2836,14 @@ i.red {
 .score-shell .pitch-buttons button {
   background: var(--pitch-bg);
   color: var(--pitch-fg);
-  font-size: .8rem;
+  font-size: .85rem;
   line-height: 1.15;
   gap: 1px;
+}
+.score-shell .pitch-buttons .dead { font-size: .8rem; }
+@media (orientation: landscape) and (max-width: 700px) {
+  .score-shell .pitch-buttons { grid-template-columns: repeat(3, minmax(0,1fr)) 73px; }
+  .score-shell .pitch-buttons button, .score-shell .pitch-buttons .dead { font-size: 11px; }
 }
 .score-shell .pitch-buttons .pitch-mark-icon { height: 20px; }
 .score-shell .pitch-buttons .pitch-mark-icon.dead-mark text { font-size: 15px; }
