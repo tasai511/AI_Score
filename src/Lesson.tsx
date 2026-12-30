@@ -62,9 +62,9 @@ const steps = {
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   registerSecond: [".opponent-batter-form", "未登録の選手が打席に立ちました", "背番号がわかれば登録しましょう。わからなければスキップできます。ここでは背番号「2」を入力して「登録」をタップしましょう。"],
-  over: [".hit-zone.position-8-over", "打球がセンターの頭を越えた！", "帽子で「誰がボールを拾ったか」、サークルで「打球がどこに落ちたか」を記録します。まずは「8」の奥のサークルをタップしましょう。"],
-  pickup: [".pos-center", "誰が拾いに行った？", "サークルで打球が落ちた場所を記録しました。次は、ボールを拾ったセンターの帽子「8」をタップしましょう。"],
-  double: [".runner-button.runner-first", "一塁を回って二塁へ", "帽子の「8」が落下点に移動しました。その間にバッターは二塁へ。一塁で止まっているランナーを二塁まで動かしましょう。", "second"],
+  over: [".hit-zone.position-8-over", "打球がセンターの頭を越えた！", "サークルは「どこに飛んだか」、帽子は「誰が捕ったか」を表します。まずは「8」の奥のサークルをタップしましょう。"],
+  pickup: [".pos-center", "誰が捕った？", "センターがワンバウンドで捕りました。帽子の「8」をタップしましょう。地面に落ちる前に捕ったときだけ、続けて「アウト」を選びます。"],
+  double: [".runner-button.runner-first", "一塁を回って二塁へ", "今回はワンバウンドで拾ったので、打球のボタンは押しません。一塁で止まっているランナーを二塁まで動かしましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
   pinchRun: ['.pinch-run-select[aria-label^="二塁"]', "二塁ランナーに代走", "背番号2の選手に代わって、別の選手が走ります。画面上の二塁のマスにある「#2」をタップしましょう。"],
   pickRunner: ['.bench-player-button[data-player="opponent-11"]', "代走を選ぼう", "控えから、代わりに走る背番号「12」の選手をタップしましょう。"],
@@ -219,9 +219,9 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       centerTarget = false;
       // On short phones the field scrolls to the active control. Keep updated cells in view.
       if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
-      // A catch panel can appear after a field animation.
+      // Once the double is input, only the confirmation is available.
       const panel = el?.closest<HTMLElement>(".play-decision-bubble") ??
-        scoreView?.querySelector<HTMLElement>(step === "pickup" ? ".home-run-bubble" : ".play-decision-bubble[data-call]") ?? null;
+        (step === "saveDouble" ? null : scoreView?.querySelector<HTMLElement>(step === "pickup" ? ".home-run-bubble" : ".play-decision-bubble[data-call]")) ?? null;
       if (panel !== call) {
         clearCall();
         call = panel;
@@ -420,7 +420,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           node.download.endsWith(".pdf") && node.protocol === "blob:") return;
       // Only the current call can be explored. The next action remains guarded.
       if (call?.contains(node) && node.closest(".play-decision-actions button") &&
-          (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
+          (reviewHit || step === "double" || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
       if (node.closest(".lesson-coach, .play-popup, .plate-memo[open]") || (!retryHit && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && step !== "runnerPB" && target?.contains(node))) return;

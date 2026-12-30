@@ -774,8 +774,8 @@ export function App() {
     setNeedsPlateConfirm(true);
   }
 
-  function handleInitialFieldErrorDecision(fieldingPosition?: string) {
-    setState((current) => applyInitialFieldError(current, fieldingPosition));
+  function handleInitialFieldErrorDecision(fieldingPosition: string, hitLocation?: string) {
+    setState((current) => applyInitialFieldError(current, fieldingPosition, hitLocation));
     setNeedsPlateConfirm(true);
   }
 
@@ -1013,7 +1013,7 @@ export function App() {
     forceRegistration ? "register" : dialogMode, selected?.index, !!confirmDialog) : null;
   const reviewHit = lesson === "saveHit";
   const practiceWildPitch = lesson === "memo" || lesson === "saveWildPitch";
-  const retryHit = (reviewHit || lesson === "buntThrow" || lesson === "throw" || lesson === "unassisted") &&
+  const retryHit = (reviewHit || lesson === "double" || lesson === "buntThrow" || lesson === "throw" || lesson === "unassisted") &&
     (pendingFieldOuts.some(out => out.flyOut) || pendingFieldErrors.length > 0);
   const retryFoulCatch = lesson === "saveFoulFly" && pendingFieldOuts.length === 0;
   const lessonGuide = (() => {
@@ -2117,7 +2117,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v190</small>
+      <small className="app-version">v191</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2861,7 +2861,7 @@ function FieldStage({
     resultLabel?: string
   ) => void;
   onFieldOutDecision: (decision: PendingFieldOut) => void;
-  onInitialFieldErrorDecision: (fieldingPosition?: string) => void;
+  onInitialFieldErrorDecision: (fieldingPosition: string, hitLocation?: string) => void;
   onThrowErrorDecision: (resultLabel: string, destination: RunnerDestination, runnerId?: string) => void;
   onRestorePlay: (snapshot: AppState) => void;
   onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error", homeRunnerId?: string, flyThrowFrom?: string) => void;
@@ -3589,13 +3589,15 @@ function FieldStage({
 
   function pickUpBall(node: FieldPlayNode, cap: FieldTarget) {
     const from = getFieldPlayTargetPoint(cap);
+    // A circle records where the ball went. Only a gap arrow implies a ground ball.
+    const canJudge = node.marker?.kind === "landing";
     setContactFlight(false);
     setFieldSelection(cap.key);
     setFieldPlay(current => ({
-      ...current, activeNodeId:null, ballNodeId:node.id,
+      ...current, activeNodeId:canJudge ? node.id : null, ballNodeId:node.id,
       nodes:current.nodes.map(n => n.id !== node.id ? n : {
         ...n, ...cap, marker:undefined, point:from, displayPoint:node.point, pickupPoint:node.point,
-        showPositionTrail:true, decisionEnabled:false, bubbleOpen:false
+        showPositionTrail:true, suppressDecisionBubble:!canJudge, decisionEnabled:canJudge, bubbleOpen:false
       })
     }));
     startPositionCoverAnimation(node.id, from, node.point);
@@ -4489,9 +4491,9 @@ function FieldStage({
     positionMoveAnimationFrameRefs.current[nodeId] = window.requestAnimationFrame(tick);
   }
 
-  function activateFieldDecisionNode(nodeId: string) {
+  function activateFieldDecisionNode(nodeId: string, expectedKey?: string) {
     setFieldPlay((current) =>
-      current.nodes.some((node) => node.id === nodeId)
+      current.nodes.some((node) => node.id === nodeId && (!expectedKey || node.key === expectedKey))
         ? {
             ...current,
             activeNodeId: nodeId,
@@ -5556,7 +5558,9 @@ function FieldStage({
       // Replay a changed catch decision from contact, counting the pitch only once.
       preForcedAdvanceRef.current = { ...state, plate: { ...addDelivery(state), ...(buntPoint && {bunt:true}) }, game: { ...state.game, gameStarted: true } };
       const initialHitLocation = target.kind === "position" && target.key.endsWith("-over") ? `${target.label}+` : target.label;
-      startForcedHitAdvanceAnimation(initialHitLocation, animateContact ? HIT_START_MS : 0, shouldDelayHomeRunDecisionBubble ? () => activateFieldDecisionNode(createdNodeId) : undefined);
+      // Picking a fielder replaces the over marker before the runner may reach first.
+      startForcedHitAdvanceAnimation(initialHitLocation, animateContact ? HIT_START_MS : 0,
+        shouldDelayHomeRunDecisionBubble ? () => activateFieldDecisionNode(createdNodeId, target.key) : undefined);
     }
     if (shouldDelayBaseDecisionBubble && delayedBaseDecisionSourceNode && delayedBaseDecisionAnimationFrom) {
       startPositionCoverAnimation(delayedBaseDecisionSourceNode.id, delayedBaseDecisionAnimationFrom, targetPoint, () => {
@@ -5810,7 +5814,7 @@ function FieldStage({
       }
       setRunnerAnimations([]);
       onFieldDecisionCleared(nodeId, "error");
-      onInitialFieldErrorDecision(getInitialFieldingPositionNode()?.label);
+      onInitialFieldErrorDecision(decidedNode.label, fieldPlay.zone?.location);
       return;
     }
 
@@ -6043,7 +6047,7 @@ function FieldStage({
     }
     const contact = preForcedAdvanceRef.current;
     if (!contact) return;
-    onRestorePlay(advanceRunner(contact, "batter", "hit", node.label));
+    onRestorePlay(advanceRunner(contact, "batter", "hit", getInitialHitLocation()));
     if (contact.game.runners.first && contact.game.runners.second && contact.game.runners.third) {
       addScoredRunner("third", false, true);
     }
@@ -6107,7 +6111,7 @@ function FieldStage({
     choosingAdvance: Boolean(menu),
     pitchAdvancing: Boolean(pitchAdvanceRequest), deadBall: deadBallPending,
     homeRunAnimating, homeRun: homeRunPlayLocked,
-    pendingBunt: Boolean(pendingBunt), awaitingPickup,
+    pendingBunt: Boolean(pendingBunt), awaitingPickup, outfieldCircle: fieldPlay.zone?.kind === "landing",
     homeRunOffered: decisionBubbles.some(({node}) => isHomeRunDecisionNode(node)),
     first: zoneStart,
     // A throw after a passed ball can re-open the existing call at the bag.

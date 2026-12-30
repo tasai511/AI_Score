@@ -1968,7 +1968,8 @@ function resolveOutfieldError(state: AppState, runner: RunnerState, destination:
   // A stop at first is a reach on error. At second, either input order
   // means a single. An additional drag preserves the bases selected before E.
   const hitBases = Math.min(error.bases, runnerProgressRank[destination] - 1);
-  setBatterError(state, runner, destination, error.location[0] + "E", hitBases, error.location);
+  // Older games stored just the fielder's number (optionally followed by +).
+  setBatterError(state, runner, destination, (error.position ?? error.location[0]) + "E", hitBases, error.location);
 }
 
 function currentBatterAt(state: AppState, destination: RunnerDestination) {
@@ -1978,7 +1979,7 @@ function currentBatterAt(state: AppState, destination: RunnerDestination) {
   return runner && isCurrentBatterRunner(state, runner) ? runner : undefined;
 }
 
-export function applyInitialFieldError(state: AppState, fieldingPosition?: string | number): AppState {
+export function applyInitialFieldError(state: AppState, fieldingPosition?: string | number, hitLocation?: string): AppState {
   const next = structuredClone(state);
   next.game.firstPitchEntered = next.game.gameStarted = true;
   const position = normalizeNumber(fieldingPosition);
@@ -1986,8 +1987,8 @@ export function applyInitialFieldError(state: AppState, fieldingPosition?: strin
   if (!currentBatterAt(next, destination)) advanceBatterToFirstInPlace(next, "error");
   const runner = currentBatterAt(next, destination)!;
   if (/^[789]$/.test(position)) {
-    const location = runner.scoreCard.hitLocation?.startsWith(position) ? runner.scoreCard.hitLocation : position;
-    next.plate.outfieldError = { location, bases: runnerProgressRank[destination] };
+    const location = hitLocation || runner.scoreCard.hitLocation || position;
+    next.plate.outfieldError = { position, location, bases: runnerProgressRank[destination] };
     resolveOutfieldError(next, runner, destination);
   } else {
     setBatterError(next, runner, destination, /^[1-6]$/.test(position) ? position + "E" : "E", 0);

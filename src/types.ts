@@ -191,7 +191,7 @@ export interface PlateAppearance {
   /** Explicitly selected outfield direction for the home-run decision. */
   homeRunLocation?: string;
   /** Where the batter was when the scorer tapped the outfielder's error. */
-  outfieldError?: { location: string; bases: number };
+  outfieldError?: { position?: string; location: string; bases: number };
   /** Only until confirmation, to retain the hit when a batter is put out advancing. */
   retiredBatter?: { runner: RunnerState; destination: RunnerDestination };
   /** BT contact and first fielder on an attempted play on a lead runner. */

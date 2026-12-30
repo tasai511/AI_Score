@@ -1814,6 +1814,22 @@ for (const slot of [0, 2]) {
   const entry = s => JSON.parse(JSON.stringify(confirmLoggedPlate(s))).scoreLog[0];
   const errors = e => e.marks.filter(m => (m.kind === "result" || m.kind === "note") && m.text.endsWith("E"));
   const onError = (s, pos = "8") => rules.applyInitialFieldError(s, pos);
+  // The circle identifies the hit, even when a different fielder makes the error.
+  for (const [loc,pos] of [["7・8","8"],["8・9","9"],["・7","7"],["9・","9"],["8+","7"]]) {
+    for (const initial of [onError(hit(loc), pos), rules.applyInitialFieldError(clone(data.initialState), pos, loc)]) {
+      assert.equal(entry(initial).hitType, "");
+      assert.deepEqual(errors(entry(initial)).map(m=>m.text), [pos+"E"]);
+      const more = entry(move(initial, "second"));
+      assert.equal(more.hitType, "single");
+      const mark = more.marks.find(m=>m.kind==="hitLocation");
+      assert.equal(mark.text, loc.replace("+",""));
+      assert.equal(!!mark.over, loc.endsWith("+"));
+      assert.deepEqual(errors(more).map(m=>[m.area,m.text]), [["second",pos+"E"]]);
+    }
+  }
+  const legacy = onError(hit("8+"));
+  delete legacy.plate.outfieldError.position;
+  assert.deepEqual(errors(entry(move(legacy,"second"))).map(m=>m.text), ["8E"]);
   const verdict = { source:"batter", destination:"second", resultLabel:"8-4", flyOut:false };
   for (const state of [hit(), onError(hit()), move(hit(),"second"), move(onError(hit()),"second")]) {
     for (const e of [rules.buildScoreLogEntry(state,[verdict]), entry(rules.applyFieldOut(state,"batter","8-4","second",false))]) {
@@ -3296,10 +3312,20 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.match(hint({ hasRunners: true }), /けん制/);
   assert.match(hint({ pendingBunt: true }), /バント.*誰が拾った/);
   assert.equal(hint({ awaitingPickup: true }), "誰が拾った？");
-  assert.match(hint({ awaitingPickup: true, homeRunOffered: true }), /ホームラン.*誰が拾った/);
+  assert.equal(hint({ awaitingPickup: true, outfieldCircle: true }), "誰が捕った？");
+  assert.match(hint({ awaitingPickup: true, outfieldCircle: true, homeRunOffered: true }), /ホームラン.*誰が捕った/);
   assert.equal(hint({ homeRunAnimating: true, awaitingPickup: true }), "");
   assert.equal(hint({ homeRun: true, awaitingPickup: true }), "");
   const fielderAction = "誰に投げた？　自分でベースを踏んだ？";
+  for (const label of ["7", "8", "9"]) {
+    const outfielder = { ...hit, label };
+    assert.equal(hint({ first: outfielder, last: outfielder }), "誰に投げた？");
+    assert.equal(hint({ first: outfielder, last: outfielder, outfieldCircle: true }), "ノーバウンドで捕った？");
+    assert.equal(hint({ first: outfielder, last: { ...hit, label: "6" }, outfieldCircle: true }), fielderAction);
+    assert.equal(hint({ first: hit, last: outfielder }), "誰に投げた？");
+  }
+  assert.equal(hint({ first: fly, last: fly, outfieldCircle: true }), "");
+  assert.equal(hint({ first: fly, last: fly, outfieldCircle: true, hasRunners: true }), "タッチアップした？");
   assert.equal(hint({ first: hit, last: hit }), fielderAction);
   assert.equal(hint({ first: { ...hit, suppressDecisionBubble: true } }), "誰に投げた？");
   assert.equal(hint({ first: hit, last: { ...hit } }), fielderAction);

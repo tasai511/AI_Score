@@ -92,7 +92,7 @@ const plate = shape<PlateAppearance>({
   ...history, pitches: list(text), result: text, outNumber: count, confirmedPlayCount: optional(count),
   pinchHit: optional(shape({ original: player, incomingId: text })), batterScored: flag,
   scoringRunners: optional(list(runner)), runnerOutKeys: optional(list(text)), homeRunLocation: optional(text),
-  outfieldError: optional(shape({ location: text, bases: count })), retiredBatter: optional(shape({ runner, destination })),
+  outfieldError: optional(shape({ position: optional(text), location: text, bases: count })), retiredBatter: optional(shape({ runner, destination })),
   bunt: flag, leadSafeFielder: optional(text), flyOut: flag, flyThrow: flag
 });
 const mark = shape<ScoreCellMark>({

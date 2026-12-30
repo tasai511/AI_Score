@@ -23,13 +23,16 @@ type HintContext = {
   homeRun: boolean;
   pendingBunt: boolean;
   awaitingPickup: boolean;
+  outfieldCircle: boolean;
   homeRunOffered: boolean;
   first?: Step;
   last?: Step;
   baseCalls: Step[];
 };
 
-const fielderActionHint = "誰に投げた？　自分でベースを踏んだ？";
+function fielderActionHint(fielder: Step) {
+  return /^[789]$/.test(fielder.label ?? "") ? "誰に投げた？" : "誰に投げた？　自分でベースを踏んだ？";
+}
 
 // Read the live play and the calls actually shown on the field. No separate
 // guide state to rewind when the scorer cancels or changes a decision.
@@ -42,13 +45,16 @@ export function fieldHint(c: HintContext): string {
   if (c.droppedStrikeCall) return "振り逃げ、一塁はセーフ？　アウト？";
   if (c.deadBall) return c.hasRunners ? "ランナーはどこまで進んだ？" : "";
 
-  if (c.awaitingPickup) return c.homeRunOffered ? "ホームラン？　場内なら誰が拾った？" : "誰が拾った？";
+  if (c.awaitingPickup) {
+    if (c.outfieldCircle) return c.homeRunOffered ? "ホームラン？　場内なら誰が捕った？" : "誰が捕った？";
+    return "誰が拾った？";
+  }
   if (last?.kind === "foul") return "ファウルフライ、誰か捕った？";
   if (c.thirdOut && !c.canRunOnThirdStrike) return "";
   if (first?.kind === "foul" && last?.decision === "fly-out") {
     return c.hasRunners ? "タッチアップした？" : "";
   }
-  if (last?.kind === "position" && last !== first) return fielderActionHint;
+  if (last?.kind === "position" && last !== first) return fielderActionHint(last);
 
   // Follow the current play, even when a previous out is still visible.
   const call = last?.kind === "base" && !last.decision && c.baseCalls.includes(last)
@@ -66,9 +72,9 @@ export function fieldHint(c: HintContext): string {
   if (first?.decision === "fly-out") return c.hasRunners ? "タッチアップした？" : "";
   if (first?.decision === "error") return "こぼれたボールは誰が拾った？";
   if (first?.kind === "position") {
-    // A marked gap or landing spot already established that the ball dropped.
+    if (c.outfieldCircle) return "ノーバウンドで捕った？";
     if (first.suppressDecisionBubble) return "誰に投げた？";
-    return fielderActionHint;
+    return fielderActionHint(first);
   }
   if (last?.advanceReason || last?.kind === "base") return "ほかに進んだランナーはいる？";
   if (c.canRunOnThirdStrike) return "振り逃げはあった？";
