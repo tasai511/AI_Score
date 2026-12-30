@@ -1445,7 +1445,8 @@ i.red {
 }
 .field-ball.picked { transform:translate(-50%,-50%) scale(var(--field-icon-scale)) translate(var(--ball-x, 13px),10px) scale(.89); }
 .field-ball.picked[data-left] { --ball-x:-13px; }
-.field-ball.pitch-flight-ball { transform:translate(-50%,-50%) scale(var(--field-icon-scale)) scale(.89); }
+.field-ball.pitch-flight-ball,
+.field-ball.contact-flight-ball { transform:translate(-50%,-50%) scale(var(--field-icon-scale)) scale(.89); }
 .field-hint {
   position:absolute;
   z-index:10;

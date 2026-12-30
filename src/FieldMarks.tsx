@@ -36,8 +36,8 @@ export function ZoneIcon({zone}: {zone: HitZone}) {
     : <svg width="40" height="39" viewBox="-20 -19.5 40 39" aria-hidden="true"><ellipse rx="15" ry="7"/></svg>;
 }
 
-export function BallAtPoint({point, picked, left, pitch}: {point: Point; picked: boolean; left?: boolean; pitch?: boolean}) {
-  return <svg className={"field-ball" + (picked ? " picked" : "") + (pitch ? " pitch-flight-ball" : "")} data-left={left || undefined} aria-hidden="true"
+export function BallAtPoint({point, picked, left, flight}: {point: Point; picked: boolean; left?: boolean; flight?: "pitch" | "contact"}) {
+  return <svg className={"field-ball" + (picked ? " picked" : "") + (flight ? " " + flight + "-flight-ball" : "")} data-left={left || undefined} aria-hidden="true"
     viewBox="-16 -16 32 32" style={{left:point.x, top:point.y}} strokeLinecap="round">
     {!picked && <circle r="14" stroke="#fffdf3" strokeWidth="1.3" fill="#ffd15c"/>}
     <circle r="9.15" fill="#fffdf3" stroke="#163e3a" strokeWidth="1.55"/>
@@ -78,19 +78,58 @@ export function PitchFlight({ delivered, x, pitcherY, catcherY, scale }: {
       <path className="field-play-line throw pitch-flight-line" markerEnd="url(#field-throw-arrow)"
         d={`M ${x} ${startY} V ${endY}`} />
     </svg>}
-    <BallAtPoint point={{x,y}} picked pitch />
+    <BallAtPoint point={{x,y}} picked flight="pitch" />
   </>;
 }
 
-export function zoneHitPath(from: Point, to: Point, fly: boolean) {
+// Only the artwork waits for contact. The scoring state accepts the next action immediately.
+const CONTACT_MS = 160;
+export const HIT_START_MS = CONTACT_MS + 24;
+
+export function ContactFlight({ pitcher, home, target, scale, onFinish }: {
+  pitcher: Point; home: Point; target: Point; scale: number; onFinish: () => void;
+}) {
+  const [elapsed, setElapsed] = useState(0);
+  // Moving the anchors during a layout change must not restart the clock.
+  const [hitDuration] = useState(() => {
+    const distance = Math.hypot(target.x - home.x, target.y - home.y);
+    return Math.min(310, Math.max(165, 95 + distance / scale * .72));
+  });
+
+  useLayoutEffect(() => {
+    let start: number | undefined;
+    let frame: number;
+    const move = (now: number) => {
+      start ??= now;
+      const ms = now - start;
+      if (ms >= HIT_START_MS + hitDuration) {
+        onFinish();
+        return;
+      }
+      setElapsed(ms);
+      frame = requestAnimationFrame(move);
+    };
+    frame = requestAnimationFrame(move);
+    return () => cancelAnimationFrame(frame);
+  }, [hitDuration, onFinish]);
+
+  const hit = elapsed >= HIT_START_MS;
+  const from = hit ? home : pitcher;
+  const to = hit ? target : home;
+  const progress = hit ? (elapsed - HIT_START_MS) / hitDuration : Math.min(1, elapsed / CONTACT_MS);
   const dx = to.x - from.x;
   const dy = to.y - from.y;
-  const length = Math.hypot(dx, dy);
-  const cx = (from.x + to.x) / 2 + (dx > 0 ? 1 : -1) * length * .24;
-  const cy = (from.y + to.y) / 2 - 12;
-  const vx = fly ? to.x - cx : dx;
-  const vy = fly ? to.y - cy : dy;
-  const inset = 20 / (Math.hypot(vx, vy) || 1);
-  return "M" + from.x + " " + from.y + (fly ? " Q" + cx + " " + cy + " " : " L") +
-    (to.x - vx * inset) + " " + (to.y - vy * inset);
+  const ball = { x: from.x + dx * progress, y: from.y + dy * progress };
+  const length = Math.hypot(dx, dy) || 1;
+  // Leave room for the ball even on a short hit to the catcher on a small screen.
+  const ballGap = Math.min(12 * scale / length, .4);
+  const trail = Math.min(progress - ballGap, hit && length > 28 ? 1 - 20 / length : 1);
+  return <>
+    {trail > 0 && <svg className="field-play-lines" aria-hidden="true">
+      <path className={hit ? "field-play-line hit contact-hit-line" : "field-play-line throw contact-pitch-line"}
+        markerEnd={hit ? "url(#field-hit-arrow)" : "url(#field-throw-arrow)"}
+        d={`M ${from.x} ${from.y} L ${from.x + dx * trail} ${from.y + dy * trail}`} />
+    </svg>}
+    <BallAtPoint point={ball} picked flight="contact" />
+  </>;
 }

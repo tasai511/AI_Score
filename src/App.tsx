@@ -1,4 +1,4 @@
-﻿import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+﻿import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bindSingleTap } from "./singleTap";
 import type { CSSProperties, Dispatch, KeyboardEvent, PointerEvent, SetStateAction } from "react";
 import type {
@@ -20,7 +20,7 @@ import type {
 } from "./types";
 import { startCorrection, mergeCorrection, restoreCorrectionLineup } from "./correction";
 import { fieldHint } from "./fieldHints";
-import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, zoneHitPath, type HitZone } from "./FieldMarks";
+import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, ContactFlight, HIT_START_MS, type HitZone } from "./FieldMarks";
 import { downloadSheets } from "./scorePdf";
 import { ScoreLegend } from "./ScoreLegend";
 import { ScoreInk } from "./ScoreInk";
@@ -2079,7 +2079,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v176</small>
+      <small className="app-version">v177</small>
     </main>
   );
 }
@@ -2891,6 +2891,7 @@ function FieldStage({
     mirrored: boolean;
   };
   type RunnerAnimation = {
+    contactDelay?: number;
     id: string;
     source: RunnerSource;
     from: FieldPoint;
@@ -2953,6 +2954,8 @@ function FieldStage({
   const [advanceTarget, setAdvanceTarget] = useState<AdvanceTarget | null>(null);
   const [manualAdvancePlay, setManualAdvancePlay] = useState<ManualAdvancePlay | null>(null);
   const [runnerDrag, setRunnerDrag] = useState<RunnerDrag | null>(null);
+  const [contactFlight, setContactFlight] = useState(false);
+  const finishContactFlight = useCallback(() => setContactFlight(false), []);
   const [runnerAnimations, setRunnerAnimations] = useState<RunnerAnimation[]>([]);
   const [homeRunAnimating, setHomeRunAnimating] = useState(false);
   const [positionMovePoints, setPositionMovePoints] = useState<Record<string, FieldPoint>>({});
@@ -3076,6 +3079,7 @@ function FieldStage({
     });
     setAdvanceTarget(null);
     setManualAdvancePlay(null);
+    setContactFlight(false);
     setRunnerAnimations([]);
     setHomeRunAnimating(false);
     setPositionMovePoints({});
@@ -3213,6 +3217,8 @@ function FieldStage({
     const before = previousArtBox.current;
     previousArtBox.current = fieldArtBox;
     if (!before || !fieldArtBox || (before.width === fieldArtBox.width && before.height === fieldArtBox.height)) return;
+    // The runner labels can resize the field by a pixel between pitches.
+    if (before.landscape !== fieldArtBox.landscape) setContactFlight(false);
     const scaleX = fieldArtBox.width / before.width;
     const scaleY = fieldArtBox.height / before.height;
     const anchors = new Map<FieldPoint, FieldPoint>();
@@ -3514,6 +3520,7 @@ function FieldStage({
   function selectZone(zone: HitZone) {
     if (!canSelectZone) return;
     if (zone.kind === "bt") {
+      setContactFlight(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       setFieldSelection(zone.key);
       onFieldPlayStarted();
       return;
@@ -3526,6 +3533,7 @@ function FieldStage({
 
   function pickUpBall(node: FieldPlayNode, cap: FieldTarget) {
     const from = getFieldPlayTargetPoint(cap);
+    setContactFlight(false);
     setFieldSelection(cap.key);
     setFieldPlay(current => ({
       ...current, activeNodeId:null, ballNodeId:node.id,
@@ -4139,39 +4147,6 @@ function FieldStage({
     }));
   }
 
-  function getHitPath(from: FieldPoint, to: FieldPoint, singleArc = false) {
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    const distance = Math.hypot(dx, dy);
-    const safeDistance = distance || 1;
-    const normalA = { x: -dy / safeDistance, y: dx / safeDistance };
-    const normal = normalA.x <= 0 ? normalA : { x: -normalA.x, y: -normalA.y };
-    const curve = Math.min(singleArc ? 138 : 142, Math.max(62, distance * (singleArc ? 0.34 : 0.32)));
-
-    if (singleArc) {
-      const control = {
-        x: (from.x + to.x) / 2 + normal.x * curve,
-        y: (from.y + to.y) / 2 + normal.y * curve
-      };
-      return `M ${from.x} ${from.y} Q ${control.x} ${control.y} ${to.x} ${to.y}`;
-    }
-
-    const bounce = {
-      x: from.x + dx * 0.72,
-      y: from.y + dy * 0.72
-    };
-    const firstControl = {
-      x: from.x + (bounce.x - from.x) * 0.5 + normal.x * curve,
-      y: from.y + (bounce.y - from.y) * 0.5 + normal.y * curve
-    };
-    const secondControl = {
-      x: bounce.x + (to.x - bounce.x) * 0.48 + normal.x * curve * 0.48,
-      y: bounce.y + (to.y - bounce.y) * 0.48 + normal.y * curve * 0.48
-    };
-
-    return `M ${from.x} ${from.y} Q ${firstControl.x} ${firstControl.y} ${bounce.x} ${bounce.y} Q ${secondControl.x} ${secondControl.y} ${to.x} ${to.y}`;
-  }
-
   function getStraightPath(from: FieldPoint, to: FieldPoint) {
     return `M ${from.x} ${from.y} L ${to.x} ${to.y}`;
   }
@@ -4619,17 +4594,6 @@ function FieldStage({
     return targetNode.displayPoint ?? segment.to;
   }
 
-  function isFoulFlyOutSegment(segment: FieldPlaySegment) {
-    const targetNode = fieldPlay.nodes.find((node) => node.id === segment.toNodeId);
-    if (targetNode?.kind !== "foul") return false;
-
-    const followSegment = fieldPlay.segments.find((current) => current.fromNodeId === targetNode.id);
-    if (!followSegment) return false;
-
-    const followNode = fieldPlay.nodes.find((node) => node.id === followSegment.toNodeId);
-    return followNode?.kind === "position" && followNode.decision === "fly-out";
-  }
-
   function getSegmentSourcePoint(segment: FieldPlaySegment) {
     const sourceNode = segment.fromNodeId ? fieldPlay.nodes.find((node) => node.id === segment.fromNodeId) : null;
     if (sourceNode?.kind !== "position") return segment.from;
@@ -4642,14 +4606,9 @@ function FieldStage({
     const sourcePoint = getSegmentSourcePoint(segment);
     const targetPoint = getSegmentTargetPoint(segment);
     if (segment.kind === "hit") {
-      if (fieldPlay.zone || targetNode?.pickupPoint) {
-        return zoneHitPath(sourcePoint, segment.to, fieldPlay.zone?.kind === "landing" || targetNode?.decision === "fly-out");
-      }
-      return getHitPath(
-        sourcePoint,
-        getVisibleLineEnd(sourcePoint, targetPoint, 24),
-        targetNode?.decision === "fly-out" || targetNode?.decision === "home-run" || isFoulFlyOutSegment(segment)
-      );
+      // A fielder can move after the pickup. Keep the hit aimed at the original spot.
+      const inset = fieldPlay.zone || targetNode?.pickupPoint ? 20 : 24;
+      return getStraightPath(sourcePoint, getVisibleLineEnd(sourcePoint, segment.to, inset));
     }
     if (segment.kind === "run") return getCoverRunPath(sourcePoint, targetPoint, segment.fromNodeId);
     if (segment.kind === "throw") {
@@ -4845,23 +4804,24 @@ function FieldStage({
     );
   }
 
-  function startForcedAdvanceAnimation(onComplete: () => void) {
+  const forcedAdvanceMs = 360;
+  function startForcedAdvanceAnimation(onComplete: () => void, contactDelay = 0) {
     if (runnerAnimationTimerRef.current) window.clearTimeout(runnerAnimationTimerRef.current);
     const thirdRunnerWillScore = forcedBases.includes("third");
-    setRunnerAnimations(buildForcedHitAdvanceAnimations());
+    setRunnerAnimations(buildForcedHitAdvanceAnimations().map(a => ({...a, contactDelay})));
     runnerAnimationTimerRef.current = window.setTimeout(() => {
       if (thirdRunnerWillScore) addScoredRunner("third", false, true);
       onComplete();
       setRunnerAnimations([]);
       runnerAnimationTimerRef.current = null;
-    }, 360);
+    }, forcedAdvanceMs);
   }
 
-  function startForcedHitAdvanceAnimation(hitLocation?: string, onComplete?: () => void) {
+  function startForcedHitAdvanceAnimation(hitLocation: string, contactDelay: number, onComplete?: () => void) {
     startForcedAdvanceAnimation(() => {
       onAdvance("batter", "hit", hitLocation);
       onComplete?.();
-    });
+    }, contactDelay);
   }
 
   function startHomeRunAnimation() {
@@ -5473,13 +5433,17 @@ function FieldStage({
     setFieldSelection(target.key);
     setAdvanceTarget(null);
     const buntPoint = pendingBunt && landingPoint(pendingBunt);
+    // BT already animated on the bunt marker. A pickup or throw takes over immediately.
+    const animateContact = !buntPoint && (shouldAutoAdvanceBatterOnHit || target.kind === "foul")
+      && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setContactFlight(animateContact);
     onFieldPlayStarted(shouldAutoAdvanceBatterOnHit, Boolean(buntPoint));
     if (buntPoint) startPositionCoverAnimation(createdNodeId, targetPoint, buntPoint);
     if (shouldAutoAdvanceBatterOnHit) {
       // Replay a changed catch decision from contact, counting the pitch only once.
       preForcedAdvanceRef.current = { ...state, plate: { ...addDelivery(state), ...(buntPoint && {bunt:true}) }, game: { ...state.game, gameStarted: true } };
       const initialHitLocation = target.kind === "position" && target.key.endsWith("-over") ? `${target.label}+` : target.label;
-      startForcedHitAdvanceAnimation(initialHitLocation, shouldDelayHomeRunDecisionBubble ? () => activateFieldDecisionNode(createdNodeId) : undefined);
+      startForcedHitAdvanceAnimation(initialHitLocation, animateContact ? HIT_START_MS : 0, shouldDelayHomeRunDecisionBubble ? () => activateFieldDecisionNode(createdNodeId) : undefined);
     }
     if (shouldDelayBaseDecisionBubble && delayedBaseDecisionSourceNode && delayedBaseDecisionAnimationFrom) {
       startPositionCoverAnimation(delayedBaseDecisionSourceNode.id, delayedBaseDecisionAnimationFrom, targetPoint, () => {
@@ -5603,6 +5567,7 @@ function FieldStage({
     const isHomeRunDecision = decision === "home-run" && Boolean(decidedNode && isHomeRunDecisionNode(decidedNode));
     if (decidedNode?.kind !== "base" && decision !== "fly-out" && !isInitialHitErrorDecision && !isHomeRunDecision) return;
     if (decidedNode?.kind === "base" && !decidedNode.decisionEnabled) return;
+    setContactFlight(false);
 
     if (isHomeRunDecision && decidedNode) {
       setFieldPlay((current) => ({
@@ -6015,6 +5980,11 @@ function FieldStage({
   });
 
   const iconScale = fieldArtBox?.iconScale ?? 1;
+  const firstSegment = fieldPlay.segments[0];
+  const flightTarget = contactFlight && fieldArtBox
+    ? pendingBunt ? landingPoint(pendingBunt)
+      : firstSegment?.kind === "hit" && fieldPlay.segments.length === 1 ? firstSegment.to : null
+    : null;
   // Keep the 32px cap and loose ball inside the backstop on short screens.
   // The held ball needs 10px for its offset plus its radius. Only adjust
   // the artwork, leaving touch targets and recorded play points alone.
@@ -6029,13 +5999,15 @@ function FieldStage({
   // A hit or an actual throw takes over from the pitch immediately.
   function fieldBall() {
     if (!fieldArtBox || homeRunPlayLocked || homeRunAnimating) return null;
+    const side = currentBatterBox === "left" ? -1 : 1;
+    const pitchX = fieldArtBox.width / 2 + side * 13 * iconScale;
+    const pitcherY = FIELD_IMAGE_POINTS["position-1"].y * fieldArtBox.height / FIELD_IMAGE_HEIGHT;
+    if (flightTarget) return <ContactFlight pitcher={{x: pitchX, y: pitcherY + 10 * iconScale}}
+      home={getTargetPoint("base-home")} target={insideBackstop(flightTarget)}
+      scale={iconScale} onFinish={finishContactFlight} />;
     if (pendingBunt) return <BallAtPoint point={landingPoint(pendingBunt)} picked={false}/>;
     if (!fieldPlay.ballNodeId) {
-      // Both caps share the center line. Keep the pitch clear of the batter.
-      const side = currentBatterBox === "left" ? -1 : 1;
-      return <PitchFlight delivered={pendingPitchContext !== null}
-        x={fieldArtBox.width / 2 + side * 13 * iconScale}
-        pitcherY={FIELD_IMAGE_POINTS["position-1"].y * fieldArtBox.height / FIELD_IMAGE_HEIGHT}
+      return <PitchFlight delivered={pendingPitchContext !== null} x={pitchX} pitcherY={pitcherY}
         catcherY={FIELD_IMAGE_POINTS["position-2"].y * fieldArtBox.height / FIELD_IMAGE_HEIGHT}
         scale={iconScale} />;
     }
@@ -6095,9 +6067,10 @@ function FieldStage({
             <path d="M 0 0 L 10 5 L 0 10 z" />
           </marker>
         </defs>
-        {pendingBunt && <path className="field-play-line hit" markerEnd="url(#field-hit-arrow)"
-          d={zoneHitPath(getTargetPoint("base-home"), landingPoint(pendingBunt), false)}/>}
+        {pendingBunt && !flightTarget && <path className="field-play-line hit" markerEnd="url(#field-hit-arrow)"
+          d={getStraightPath(getTargetPoint("base-home"), getVisibleLineEnd(getTargetPoint("base-home"), landingPoint(pendingBunt), 20))}/>}
         {fieldPlay.segments.filter((segment) => segment.kind !== "run").map((segment) => {
+          if (flightTarget && segment.kind === "hit") return null;
           const sourceNode = segment.fromNodeId ? fieldPlay.nodes.find((node) => node.id === segment.fromNodeId) : null;
           // The next outfielder picks up a ball that went through the infield.
           const recovery = sourceNode?.decision === "error" && isInitialHitNode(sourceNode) &&
@@ -6284,7 +6257,8 @@ function FieldStage({
         ref={(node) => setTargetRef("runner-slot-third", node)}
         aria-hidden="true"
       />
-      {showBatterRunner && !pendingBunt && !fieldPlay.zone && (
+      {/* Keep the batter at home until a bunt is picked up, including the start point for the run. */}
+      {showBatterRunner && !fieldPlay.zone && (
       <button
         className={`batter-runner-button batter-${currentBatterBox}${isRunnerOut("batter") ? " runner-out" : ""}${
           isRunnerDecisionTarget("batter") ? " runner-decision-target" : ""
@@ -6292,7 +6266,8 @@ function FieldStage({
           animatingRunnerSources.has("batter") || isRunnerInBasePlay("batter") || runnerDrag?.source === "batter" ? " runner-advancing-source" : ""
         }`}
         type="button"
-          aria-label="batter runner"
+        aria-label="batter runner"
+        disabled={Boolean(pendingBunt)}
         style={getFieldAnchorStyle(`batter-box-${currentBatterBox}` as keyof typeof FIELD_IMAGE_POINTS)}
         ref={(node) => setTargetRef("runner-batter", node)}
         onPointerDown={(event) => startRunnerDrag("batter", batterAsset(ownBatting), event, currentBatterBox === "left")}
@@ -6377,6 +6352,11 @@ function FieldStage({
 
       {runnerAnimations.map((animation) => {
         const style = {
+          ...(animation.contactDelay && {
+            animationDelay: `${animation.contactDelay}ms`,
+            animationDuration: `${forcedAdvanceMs - animation.contactDelay}ms`,
+            animationFillMode: "both"
+          }),
           left: `${animation.from.x}px`,
           top: `${animation.from.y}px`,
           "--advance-x": `${animation.to.x - animation.from.x}px`,
