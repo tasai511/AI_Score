@@ -2044,7 +2044,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v181</small>
+      <small className="app-version">v182</small>
     </main>
   );
 }
@@ -3925,6 +3925,12 @@ function FieldStage({
     if (isFoulCatchNode(node)) return { width: 128, height: 48 };
     // Keep the center fielder reachable between two simultaneous calls.
     const stageWidth = stageRef.current?.clientWidth || 390;
+    if (node.kind === "base" && fieldArtBox) {
+      // Leave room for the middle infielders, even on short screens.
+      const middle = FIELD_IMAGE_POINTS["position-4"].x / FIELD_IMAGE_WIDTH - .5;
+      const sideWidth = stageWidth / 2 - fieldArtBox.width * middle - 26;
+      return { width: Math.max(103, Math.min(114, Math.floor(sideWidth))), height: 43 };
+    }
     const available = Math.max(138, Math.floor(stageWidth / 2) - 23);
     return { width: Math.min(isInitialHitDecisionNode(node) ? 168 : 144, available), height: 48 };
   }
@@ -3939,11 +3945,10 @@ function FieldStage({
       return canShowDecisionBubble && (node.decision || node.bubbleOpen || node.id === fieldPlay.activeNodeId);
     });
     if (!visibleNodes.length) return [];
-    const placementOrder = [...visibleNodes].sort((a, b) => {
-      if (a.id === fieldPlay.activeNodeId) return -1;
-      if (b.id === fieldPlay.activeNodeId) return 1;
-      return 0;
-    });
+    // Reserve the narrow gap beside second first. On a double play, the
+    // first-base call also fits below its runner.
+    const priority = (node: FieldPlayNode) => node.key === "base-second" ? 0 : node.id === fieldPlay.activeNodeId ? 1 : 2;
+    const placementOrder = [...visibleNodes].sort((a, b) => priority(a) - priority(b));
     const placedRects: { left: number; right: number; top: number; bottom: number }[] = [];
     const entries = new Map<string, { point: FieldPoint; shift: FieldPoint; zIndex: number }>();
     const bubbleInset = 6;
@@ -3977,8 +3982,20 @@ function FieldStage({
       { x: 0, y: 96 }
     ];
     const runners = (["first", "second", "third"] as const)
-      .filter(base => state.game.runners[base])
+      .filter(base => state.game.runners[base] || basePlayRunnerNodes.some(node => node.key === "base-" + base))
       .map(base => getTargetPoint("runner-slot-" + base));
+    // The scoring lane sits below the plate on its first-base side.
+    const homeRunner = fieldArtBox && { x: fieldArtBox.width * .68, y: fieldArtBox.height * .875 + 21 };
+    if (homeRunner && (scoredRunners.length || previewHome || homePlayRunnerNodes.length)) {
+      runners.push(homeRunner);
+    }
+    const layer = fieldLayerRef.current?.getBoundingClientRect();
+    const badges = [boardRef.current, boardRef.current?.querySelector(".live-pitches")].flatMap(element => {
+      if (!element || !layer) return [];
+      const rect = element.getBoundingClientRect();
+      return [{ left: rect.left - layer.left, right: rect.right - layer.left,
+        top: rect.top - layer.top, bottom: rect.bottom - layer.top }];
+    });
     const fieldObstacles = [
       ...positions.map(([, number]) => ({ point: getTargetPoint(`position-${number}`), size: 46, weakWhenAnchored: true })),
       ...bases.map((base) => ({ point: getTargetPoint(base.key), size: 46, weakWhenAnchored: true })),
@@ -4064,7 +4081,31 @@ function FieldStage({
       const beside = bubbleSize.width / 2 + 24;
       const alongsideY = Math.max(placementBounds.top + bubbleSize.height - point.y + 22, 22 + bubbleSize.height / 2);
       const topRow = placementBounds.top + bubbleSize.height + 22 - point.y;
+      // A base and its runner are separate targets. Try the runner's side of
+      // the diamond before sending a call to a free corner in the outfield.
+      const destination = node.kind === "base" && getBaseDestinationFromKey(node.key);
+      const runner = destination === "home" ? homeRunner
+        : destination ? getTargetPoint("runner-slot-" + destination) : null;
+      const nearRunner: FieldPoint[] = [];
+      if (runner) {
+        const right = runner.x > (placementBounds.left + placementBounds.right) / 2;
+        const edgeX = (right ? placementBounds.right - bubbleSize.width / 2
+          : placementBounds.left + bubbleSize.width / 2) - point.x;
+        const outfield = getTargetPoint(right ? "position-9" : "position-7");
+        const infield = getTargetPoint(right ? "position-3" : "position-5");
+        const centerOffset = 22 + bubbleSize.height / 2;
+        nearRunner.push({ x: edgeX, y: (outfield.y + infield.y) / 2 + centerOffset - point.y });
+        const dy = runner.y - point.y;
+        const dx = runner.x - point.x;
+        const side = (right ? 1 : -1) * (bubbleSize.width / 2 + 26);
+        for (const x of [edgeX, dx, dx + side, dx - side]) {
+          for (const y of [dy - 8, dy - 24, dy + centerOffset, dy + 52 + bubbleSize.height]) {
+            nearRunner.push({ x, y });
+          }
+        }
+      }
       const ranked = [...candidates,
+        ...nearRunner,
         { x: placementBounds.left + bubbleSize.width / 2 - point.x, y: topRow },
         { x: placementBounds.right - bubbleSize.width / 2 - point.x, y: topRow },
         { x: -beside, y: alongsideY }, { x: beside, y: alongsideY },
@@ -4090,11 +4131,15 @@ function FieldStage({
           const linePenalty = getLinePenalty(rect) * 0.72;
           const targetPenalty = Math.max(0, 14 - getPointRectDistance(point, rect)) * 50;
           const farPenalty = Math.max(0, Math.abs(shift.y) - 36) * 34 + Math.max(0, Math.abs(shift.x) - 34) * 28;
-          const movementPenalty = Math.abs(shift.y) * 5.4 + Math.abs(shift.x) * 3.1 + farPenalty;
+          const movementPenalty = runner
+            ? Math.hypot((rect.left + rect.right) / 2 - runner.x, (rect.bottom + rect.top) / 2 - runner.y) * 400
+              + (rect.top > runner.y ? 14000 : 0)
+              + badges.reduce((sum, badge) => sum + getOverlapArea(rect, badge) * 250, 0)
+            : Math.abs(shift.y) * 5.4 + Math.abs(shift.x) * 3.1 + farPenalty + clamped.penalty;
           return {
             shift: clamped.shift,
             rect,
-            score: runnerPenalty + bubbleOverlap + obstacleOverlap + linePenalty + targetPenalty + movementPenalty + clamped.penalty
+            score: runnerPenalty + bubbleOverlap + obstacleOverlap + linePenalty + targetPenalty + movementPenalty
           };
         })
         .sort((a, b) => a.score - b.score || Math.abs(a.shift.y) - Math.abs(b.shift.y) || Math.abs(a.shift.x) - Math.abs(b.shift.x));
@@ -5604,6 +5649,7 @@ function FieldStage({
 
       return {
         ...current,
+        activeNodeId: nodeId,
         nodes: current.nodes.map((node) => {
           if (node.id === nodeId) {
             return {
@@ -5955,6 +6001,7 @@ function FieldStage({
   }
 
   const decisionBubbles = getDecisionBubbleEntries();
+  const hasActiveBubble = decisionBubbles.some(({ node }) => node.id === fieldPlay.activeNodeId);
   const droppedStrikeCall = needsPlateConfirm && state.plate.result === advanceReasonLabels["dropped-third-strike"] &&
     isScorebookCurrentBatterRunner(state, state.game.runners.first);
   const last = fieldPlay.nodes[fieldPlay.nodes.length - 1];
@@ -6409,6 +6456,7 @@ function FieldStage({
               className={`play-decision-bubble${isHomeRunDecisionNode(node) ? " compact-bubble home-run-bubble" : ""}${node.decision ? ` is-${node.decision}` : ""}`}
               key={node.id}
               data-play-key={node.key}
+              data-previous={!practicing && node.id !== fieldPlay.activeNodeId && (hasActiveBubble || node.decision) ? true : undefined}
               data-call={isInitialHitDecisionNode(node) ? "hit" : isFoulCatchNode(node) ? "foul" : undefined}
               data-verdict={verdict}
               style={

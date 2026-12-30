@@ -1476,6 +1476,9 @@ i.red {
   .field-anchor-layer :is(.pos-center, .pos-catcher)::before { inset: 1px; }
   .field-anchor-layer :is(.runner-first, .runner-third) { margin-top: -6px; }
 }
+@container (max-width: 320px) {
+  .play-decision-bubble[data-play-key^="base-"] .play-decision-actions button { padding-inline: 1px; }
+}
 @container (max-width: 345px) {
   .play-decision-bubble[data-call="hit"] .play-decision-actions button {
     padding-inline:0;
@@ -1497,6 +1500,12 @@ i.red {
   box-shadow: 0 8px 18px rgba(34, 39, 47, 0.22);
   transform: translate(calc(-50% + var(--bubble-shift-x)), calc(-100% - 22px + var(--bubble-shift-y)));
   pointer-events: auto;
+}
+
+.play-decision-bubble[data-previous] { opacity: .55; }
+.play-decision-bubble[data-previous]:is(:active, :focus-visible, :has(button:focus-visible)) { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .play-decision-bubble { transition: opacity 150ms ease; }
 }
 
 .play-decision-bubble[data-call="hit"] { width: 168px; }
@@ -3134,9 +3143,10 @@ i.red {
   gap: 4px;
   color: #fff;
   font-size: 10px;
-  padding: 3px 1px;
+  padding: var(--subject-padding, 3px) 1px;
   line-height: 13px;
 }
+.play-decision-bubble[data-play-key^="base-"] { --subject-padding: 1px; }
 .play-decision-subject strong { font-size: 12px; font-weight: 900; }
 .play-decision-bubble.compact-bubble:not(.home-run-bubble) .play-decision-subject strong { font-size: 10px; }
 .score-shell .play-decision-actions .error-text:not(.selected) { color: #945000; }

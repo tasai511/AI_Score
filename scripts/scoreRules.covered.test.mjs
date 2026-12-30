@@ -3116,16 +3116,18 @@ assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-versi
   assert.match(hint({ pendingBunt: true }), /バント.*誰が拾った/);
   assert.equal(hint({ awaitingPickup: true }), "誰が拾った？");
   assert.match(hint({ awaitingPickup: true, homeRunOffered: true }), /ホームラン.*誰が拾った/);
-  assert.equal(hint({ homeRun: true, awaitingPickup: true }), "ホームラン！");
+  assert.equal(hint({ homeRunAnimating: true, awaitingPickup: true }), "");
+  assert.equal(hint({ homeRun: true, awaitingPickup: true }), "");
   const fielderAction = "誰に投げた？　自分でベースを踏んだ？";
   assert.equal(hint({ first: hit, last: hit }), fielderAction);
   assert.equal(hint({ first: { ...hit, suppressDecisionBubble: true } }), "誰に投げた？");
   assert.equal(hint({ first: hit, last: { ...hit } }), fielderAction);
   assert.equal(hint({ first: { ...hit, suppressDecisionBubble: true }, last: hit }), fielderAction);
   assert.match(hint({ first: { ...hit, decision: "error" } }), /誰が拾った/);
+  assert.equal(hint({ first: fly, last: fly }), "");
   assert.match(hint({ first: fly, hasRunners: true }), /タッチアップ/);
   assert.match(hint({ last: foul }), /ファウル/);
-  assert.match(hint({ first: foul, last: fly }), /地面に落ちる前/);
+  assert.equal(hint({ first: foul, last: fly }), "");
   assert.match(hint({ first: foul, last: fly, hasRunners: true }), /タッチアップ/);
   assert.match(hint({ runnerDrag: "box" }), /一塁/);
   assert.match(hint({ runnerDrag: "runner", first: hit }), /どの塁まで/);
@@ -3138,12 +3140,14 @@ assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-versi
   assert.match(hint({ last: error, baseCalls: [error] }), /エラーでどこまで/);
   assert.match(hint({ baseCalls: [{ ...second, advanceReason: "steal" }] }), /盗塁/);
   assert.match(hint({ baseCalls: [{ ...first, pickoff: true }] }), /けん制/);
-  assert.match(hint({ thirdOut: true }), /３アウト/);
+  assert.equal(hint({ thirdOut: true, last: out, baseCalls: [out] }), "");
+  assert.equal(hint({ thirdOut: true, first: fly, hasRunners: true }), "");
   assert.match(hint({ thirdOut: true, canRunOnThirdStrike: true }), /振り逃げ/);
   assert.match(hint({ droppedStrikeCall: true }), /振り逃げ.*一塁/);
-  assert.equal(hint({ deadBall: true }), "バッターは一塁へ");
+  assert.equal(hint({ pitchAdvancing: true, deadBall: true, hasRunners: true }), "");
+  assert.equal(hint({ deadBall: true }), "");
   assert.equal(hint({ deadBall: true, hasRunners: true }), "ランナーはどこまで進んだ？");
-  assert.match(hint({ needsPlateConfirm: true }), /今の１球/);
+  assert.equal(hint({ needsPlateConfirm: true }), "");
   assert.match(hint({ needsPlateConfirm: true, hasRunners: true }), /ランナーは走った/);
 }
 
