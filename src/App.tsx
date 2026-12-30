@@ -2084,7 +2084,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v171</small>
+      <small className="app-version">v172</small>
     </main>
   );
 }
@@ -5370,8 +5370,13 @@ function FieldStage({
       return;
     }
     const isPendingFoulCatch = lastNode?.kind === "foul" && target.kind === "position";
-    if (target.kind === "position" && lastNode?.kind === "position" && target.label === lastNode.label) {
-      return;
+    const passedBallThrowStart = manualAdvancePlay?.reason === "passed-ball" && !fieldPlay.ballNodeId;
+    const currentBallHolderNode = passedBallThrowStart ? null : getCurrentBallHolderNode();
+    if (target.kind === "position") {
+      // A base touch leaves the ball with the covering fielder. Tapping
+      // the faded cap at their old position isn't another throw.
+      const fielder = lastNode?.kind === "position" ? lastNode : currentBallHolderNode;
+      if (fielder?.kind === "position" && target.label === fielder.label) return;
     }
     if (lastNode?.kind === "foul" && target.kind !== "position") {
       return;
@@ -5432,9 +5437,7 @@ function FieldStage({
 
     const targetPoint = getFieldPlayTargetPoint(target);
     const homePoint = getTargetPoint("base-home");
-    const passedBallThrowStart = manualAdvancePlay?.reason === "passed-ball" && !fieldPlay.ballNodeId;
     const initialThrowPoint = getTargetPoint(liveCountPending || passedBallThrowStart ? "position-2" : "position-1");
-    const currentBallHolderNode = passedBallThrowStart ? null : getCurrentBallHolderNode();
     const shouldAutoAdvanceBatterOnHit = !fieldPlay.nodes.length && target.kind === "position" && !runnerAdvanceModeActive;
     const shouldDelayHomeRunDecisionBubble = shouldAutoAdvanceBatterOnHit && target.kind === "position" && target.key.endsWith("-over");
     const pendingHomeRunnerSource = getPendingHomeRunnerSource();
@@ -5457,7 +5460,23 @@ function FieldStage({
       target.kind === "base" && baseDestination === "home"
         ? getPendingScoredRunnerId(runnerSource) ?? target.runnerId ?? getRunnerIdForSource(runnerSource)
         : target.runnerId ?? getRunnerIdForSource(runnerSource);
-    if (target.kind === "base" && runnerSource && isRunnerOut(runnerSource, nodeRunnerId)) return;
+    if (target.kind === "base" && runnerSource) {
+      // The cap on the bag passes taps through to the base. Reopen that
+      // runner's existing call until another fielder receives the ball.
+      for (let i = fieldPlay.nodes.length - 1; i >= 0; i--) {
+        const call = fieldPlay.nodes[i];
+        if (call.kind !== "base") break;
+        if (call.key !== target.key || !call.decisionEnabled) continue;
+        const sameRunner = call.runnerId && nodeRunnerId
+          ? call.runnerId === nodeRunnerId
+          : call.runnerSource === runnerSource;
+        if (sameRunner) {
+          activateFieldDecisionNode(call.id);
+          return;
+        }
+      }
+      if (isRunnerOut(runnerSource, nodeRunnerId)) return;
+    }
     const shouldSkipPendingHomeAnimation =
       target.kind === "base" && baseDestination === "home" && Boolean(runnerSource && pendingHomeRunnerSource === runnerSource);
     if (target.kind === "base" && runnerSource && !shouldSkipPendingHomeAnimation) {
