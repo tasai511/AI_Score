@@ -27,7 +27,7 @@ import { ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState } from "./data";
-import { buildBatterAdvancePathD, buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, INFIELD_ARC, isNonHitAdvance, layoutScoreMarks, scoreDisplayMarks } from "./scorebookGeometry";
+import { buildBatterAdvancePathD, buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, INFIELD_ARC, isNonHitAdvance, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
 import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
@@ -1648,16 +1648,18 @@ const SCORE_MATRIX_HIT_PATHS: Record<Exclude<HitType, "">, RunnerDestination[]> 
   "home-run": ["first", "second", "third", "home"]
 };
 
-// SVG paths keep the timing ticks identical in the live cell and canvas PDF.
+// The Yomogi prime (U+2032) sits at the top left of a full-width character.
+// Center its ink, not its 1000-unit advance, and keep repeated primes together.
 function TimingTicks({ number, x, y, width, height }: {
   number: number; x: number; y: number; width: number; height: number;
 }) {
   const count = Math.max(1, Math.min(99, Math.trunc(number)));
-  const scale = Math.min(height / 60, width / (count * 40));
+  const sy = height / 267;
+  const sx = Math.min(sy, width / (count * 208));
   return <g className="matrix-timing" data-timing={count}
-    transform={`translate(${x} ${y}) scale(${scale}) translate(${-20 * count} -30)`} fill="#111">
-    {Array.from({ length: count }, (_, i) => <path key={i} transform={`translate(${i * 40} 0)`}
-      d="M 14 5 Q 35 -1 33 22 Q 31 44 9 57 L 3 49 Q 18 34 15 29 C 2 28 1 10 14 5 Z" />)}
+    transform={`translate(${x} ${y}) scale(${sx} ${sy})`} fill="#111">
+    {Array.from({ length: count }, (_, i) => <text key={i} x={320 + (i - (count - 1) / 2) * 208}
+      y={680} style={{fontSize: 1000, dominantBaseline: "alphabetic"}}>′</text>)}
   </g>;
 }
 
@@ -1668,7 +1670,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
   // Yomogi has generous internal whitespace. Enlarge only the lettering,
   // leaving the placement, circles, dots and base paths fixed.
   const leftOnBase = mark.kind === "note" && mark.text === "l";
-  const inkScale = decoration || mark.kind === "out" || lines.length > 1 ? 1.08 : 1.13;
+  const inkScale = scoreInkScale(placement);
   const sacrifice = decoration === "sacrificeFly";
   const arcPath = decoration === "fly" || decoration === "buntFly" || sacrifice ? getFlyOutArcPath(mark) : undefined;
   const size = (lines[0]?.fontSize ?? 0) * inkScale;
@@ -1707,9 +1709,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
           transform={`translate(${firstDigitX} ${-24 + size * .465}) scale(${size / 222})`}
           stroke="#111" strokeWidth="16" strokeLinecap="round" fill="none"/>
       )}
-      {mark.timing && lines.length > 0 && <TimingTicks number={mark.timing}
-        x={Math.min(placement.width / 2 - 25, (lines[0].textLength ?? lines[0].text.length * size / 2) / 2)}
-        y={lines[0].y - size * .45} width={Math.min(155, placement.width * .82)} height={63}/>}
+      {mark.timing && placement.timing && <TimingTicks number={mark.timing} {...placement.timing} />}
       {arcPath && (
         <g className="matrix-fly-arc" transform={sacrifice
           ? `translate(${mark.flyThrow ? -size / 4 : 0} 58) scale(${mark.flyThrow ? .55 : .66})`
@@ -1735,7 +1735,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
           </g>
         </g>
       ) : (
-        <ScoreInk key={index} className={textClass} text={line.text} y={line.y}
+        <ScoreInk key={index} className={textClass} text={line.text} y={line.y} x={index === 0 ? placement.timing?.labelX : 0}
           size={line.fontSize * inkScale} color={textFill} outline={line.strokeWidth}
           width={line.textLength ? line.textLength * 1.04 : undefined} />
       ))}
@@ -1860,11 +1860,15 @@ function ScoreMatrixMarksLayer({
             {pitching && <PitcherChangeMarks changes={pitching} total={effectivePitchTotal} marks={marks} />}
             {pitchMarks.map((mark, index) => {
               const { x, y } = getPitchSymbolCoordinate(pitchOffset + index, effectivePitchTotal);
-              const gap = columnCount === 1 ? 87 : 62;
+              // Reserve the right shoulder of the widest pitch symbol (◎).
+              // Widen the gap between columns only on rows with primes.
+              const tickWidth = Math.min((mark.timing ?? 0) * 48, columnCount === 1 ? 110 : 52);
+              const offset = columnCount === 1 ? 0 : x < 190 ? -16 : 16;
+              const pitchX = mark.timing ? x + offset - (tickWidth + 12) / 2 : x;
               return <g key={index}>
-                {renderScorePitchSymbol(mark.text, x - (mark.timing ? gap * .25 : 0), y, pitchSymbolScale, mark.text)}
-                {mark.timing && <TimingTicks number={mark.timing} x={x + gap * .8} y={y - yGap * .27}
-                  width={columnCount === 1 ? 114 : 74} height={Math.min(59, yGap * .44)}/>}
+                {renderScorePitchSymbol(mark.text, pitchX, y, pitchSymbolScale, mark.text)}
+                {mark.timing && <TimingTicks number={mark.timing} x={pitchX + 33 * pitchSymbolScale + 12 + tickWidth / 2}
+                  y={y - yGap * .27} width={tickWidth} height={Math.min(columnCount === 1 ? 64 : 54, yGap * .47)}/>}
               </g>;
             })}
             {marks.filter(m => m.kind === "timing").map((mark, index, between) => {
@@ -1876,7 +1880,7 @@ function ScoreMatrixMarksLayer({
               const width = space * (shared ? .5 : 1) / group.length;
               return <TimingTicks key={index} number={mark.timing ?? 1}
                 x={x + (shared ? space/4 : 0) + (group.indexOf(mark) - (group.length - 1) / 2) * width}
-                y={y + (before ? .5 : -.5) * yGap} width={width * .85} height={Math.min(54, yGap * .39)} />;
+                y={y + (before ? .5 : -.5) * yGap} width={width * .85} height={Math.min(64, yGap * .47)} />;
             })}
           </g>
         </g>
@@ -2075,7 +2079,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v174</small>
+      <small className="app-version">v175</small>
     </main>
   );
 }

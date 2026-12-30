@@ -2788,6 +2788,27 @@ assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-versi
   assert.equal(force(both.game.runners, "third", both.game.runners.second.id), null);
 }
 
+// Reserve space beside the first line for each set of timing primes, including
+// when a runner rounds second or third on the same play.
+{
+  for (const timing of [1, 2, 3]) {
+    for (const area of ["second", "third"]) {
+      for (const text of ["S", "P", "BK", "CS 2-6"]) {
+        const mark = { kind: text.startsWith("CS") ? "fielderOut" : "note", text, area, timing };
+        const [placed] = geometry.layoutScoreMarks([mark], "", [], ["second", "third", "home"]);
+        const { x, y, width, height, labelX } = placed.timing;
+        const first = placed.lines[0];
+        const labelRight = labelX + first.text.length * first.fontSize * geometry.scoreInkScale(placed) / 4;
+        assert.ok(x - width / 2 > labelRight);
+        assert.ok(y < first.y);
+        assert.ok(placed.y + (y - height / 2) * placed.scale > 160);
+        assert.ok(placed.x + (x + width / 2) * placed.scale < 1160);
+        assert.ok(placed.x + (x - width / 2) * placed.scale > 552);
+      }
+    }
+  }
+}
+
 // v165 timing — runner events and the pitch column share one number per play.
 {
   const { applyPitch, applyFieldOut, advanceRunner, confirmPlateAppearance, buildCurrentScoreCellMarks } = rules;

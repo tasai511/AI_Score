@@ -111,6 +111,7 @@ export type ScoreMarkVisual = {
   width: number;
   height: number;
   lines: ScoreMarkLine[];
+  timing?: { x: number; y: number; width: number; height: number; labelX: number };
   decoration?: "fly" | "sacrificeFly" | "sacrificeBunt" | "buntFly" | "front" | "over" | "infield" | "home-run" | "rbi" | "score" | "swing" | "ground";
   rbiNumber?: number;
 };
@@ -289,6 +290,33 @@ type ScoreLayoutRow = {
   offset: number;
 };
 
+export function scoreInkScale({ decoration, mark, lines }: ScoreMarkVisual) {
+  return decoration || mark.kind === "out" || lines.length > 1 ? 1.08 : 1.13;
+}
+
+// Fit the first line and its superscript as one label. Yomogi's letters and
+// digits have half-em advances. A second line (e.g. ST over 2-6TO) stays centered.
+function withTimingSpace(visual: ScoreMarkVisual): ScoreMarkVisual {
+  const { mark, lines } = visual;
+  if (!mark.timing || !lines.length) return visual;
+  const line = lines[0];
+  const scale = scoreInkScale(visual);
+  const size = line.fontSize * scale;
+  const inkWidth = (l: ScoreMarkLine) => l.textLength ? l.textLength * 1.04 : l.text.length * l.fontSize * scale / 2;
+  const firstWidth = inkWidth(line);
+  const height = Math.min(78, size * .36);
+  const width = Math.min(128, mark.timing * 50);
+  const gap = 10;
+  const labelX = -(width + gap) / 2;
+  const y = line.y - size * .27;
+  return {
+    ...visual,
+    width: Math.max(firstWidth + gap + width, ...lines.slice(1).map(inkWidth)),
+    height: Math.max(visual.height, 2 * Math.abs(y) + height),
+    timing: { x: (firstWidth + gap) / 2, y, width, height, labelX }
+  };
+}
+
 function groupRows(visuals: ScoreMarkVisual[], pairNotes = false): ScoreLayoutRow[] {
   const rows: ScoreLayoutRow[] = [];
   const plainNote = (visual: ScoreMarkVisual) => visual.mark.kind === "note" && !visual.decoration;
@@ -421,7 +449,8 @@ export function layoutScoreMarks(
       if (area === "first") items.push(label);
       else items.unshift(label);
     }
-    const rows = groupRows(items);
+    const labels = items.map(withTimingSpace);
+    const rows = groupRows(labels);
     if (area === "center") {
       // Keep even combined score/out/LOB markings inside the small diamond.
       const extent = Math.max(...rows.map(({ width, height, offset }) => Math.abs(offset) + (height + width) / 2));
@@ -436,8 +465,9 @@ export function layoutScoreMarks(
     const slash = area === "first" && showInningEndSlash;
     // Actual green borders are at x=363/1354, y=27/993. Inset from both
     // those edges and the existing rounded later-play path when present.
-    const maxU = later ? (sx === 1 ? 371 : 363) : (sx === 1 ? 458 : 453);
-    const maxV = later ? (sy === 1 ? 407 : 387) : 445;
+    const timedTurn = later && sy === -1 && labels.some(label => label.timing);
+    const maxU = timedTurn ? 298 : later ? (sx === 1 ? 371 : 363) : (sx === 1 ? 458 : 453);
+    const maxV = timedTurn ? 336 : later ? (sy === 1 ? 407 : 387) : 445;
     const alignWidth = pickoff >= 0 && own && !slash ? Math.max(...rows.map(row => row.width)) : 0;
     const shape = { sx, sy, maxU, minV, maxV, own, slash, alignWidth };
     // Optical center of the available corner: closer to the outside for a
@@ -449,7 +479,7 @@ export function layoutScoreMarks(
     // successive note labels share a centered row. Keep normal two-mark
     // notation vertical, and never split an RBI, catch or hit glyph.
     if (items.length >= 3 && arranged.scale < 0.95) {
-      const paired = groupRows(items, true);
+      const paired = groupRows(labels, true);
       if (paired.length < rows.length) {
         const alternative = findSectorFit(paired, shape, targetU, targetV);
         if (alternative.fit && alternative.scale > arranged.scale * 1.08) arranged = alternative;

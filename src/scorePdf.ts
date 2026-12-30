@@ -31,7 +31,7 @@ function drawSvg(ctx: Context, svg: SVGSVGElement, x: number, y: number, w: numb
       const str = item.textContent ?? "";
       ctx.font = "400 " + style.fontSize + " " + pen;
       ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
+      ctx.textBaseline = style.dominantBaseline === "alphabetic" ? "alphabetic" : "middle";
       ctx.translate(n("x"), n("y"));
       if (n("textLength")) ctx.scale(n("textLength") / (ctx.measureText(str).width || 1), 1);
       if (style.stroke !== "none") ctx.strokeText(str, 0, 0);
