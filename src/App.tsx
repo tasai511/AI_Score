@@ -2044,7 +2044,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v180</small>
+      <small className="app-version">v181</small>
     </main>
   );
 }
@@ -2632,13 +2632,13 @@ function RunnerScoreStrip({
     { key: "second", label: "2塁", ...getCurrentRunnerEntryById(getRunnerForScoreStrip(baseState.game.runners.second)) },
     { key: "first", label: "1塁", ...getCurrentRunnerEntryById(getRunnerForScoreStrip(baseState.game.runners.first)) }
   ];
-  // Show safe runners at their live bases before 確定. Keep the source
-  // for scoring and out decisions. If a finisher still needs that slot,
-  // retain the original arrangement so neither record is hidden.
+  // An out changes the marks, not the runner's displayed slot, until 確定.
+  // Keep the source key for scoring. If a runner at home still needs that
+  // slot, retain the original arrangement so neither record is hidden.
   const locations = new Map<BaseKey, typeof runnerCells[number]>();
   for (const cell of runnerCells) {
     if (!cell.runner) continue;
-    const at = getPendingRunnerOut(cell.runner, cell.key) ? cell.key : cell.currentBase ?? cell.key;
+    const at = cell.currentBase ?? cell.key;
     if (locations.has(at)) {
       locations.clear();
       break;
