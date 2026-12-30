@@ -24,8 +24,19 @@ export function layoutPitches(total: number, marks: ScoreCellMark[]) {
     const row = index % rowCount;
     let offset = row;
     for (const gap of gapRows) if (gap < row) offset += extra;
-    const x = columnCount === 1 ? 190 : 240 - Math.floor(index / rowCount) * 120;
+    // Every symbol stays on its column axis. Reserve a right margin for
+    // timing marks even when only one pitch in the column has a prime.
+    const x = columnCount === 1 ? 180 : 232 - Math.floor(index / rowCount) * 150;
     return { x, y: top + offset * yGap };
+  }
+
+  function pitchTiming(index: number, timing: number) {
+    const { x, y } = pitch(index);
+    // Clear the outer ring of ◎ and keep repeated primes inside the strip.
+    const left = x + 33 * symbolScale + 12;
+    const width = Math.min(timing * 48, columnCount === 1 ? 76 : 40);
+    return { x: left + width / 2, y: y - yGap * .27, width,
+      height: Math.min(columnCount === 1 ? 64 : 54, yGap * .47) };
   }
 
   function between(afterPitch: number) {
@@ -34,7 +45,7 @@ export function layoutPitches(total: number, marks: ScoreCellMark[]) {
     return { x, y: y + (afterPitch ? 1 : -1) * distance * yGap / 2 };
   }
 
-  return { columnCount, yGap, symbolScale, pitch, between };
+  return { columnCount, yGap, symbolScale, pitch, pitchTiming, between };
 }
 
 // A later play connects only the corners the runner passed through.

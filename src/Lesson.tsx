@@ -22,12 +22,14 @@ const steps = {
   saveStrike: [confirm, "1球ずつ確定", "初球で1ストライクです。「確定」をタップしましょう。間違えたときは「キャンセル」で戻せます。"],
   foul: [".foul-zone-left", "三塁側へファウル", "2球目を打つと、打球が三塁線の外に落ちました。グラウンド左側の「△」をタップしましょう。"],
   saveFoul: [confirm, "これで2ストライク", "誰も捕らずにファウルになりました。これで2ストライクです。「確定」をタップしましょう。"],
-  center: [".pos-center", "センター前ヒット", "3球目を打つと、打球はセンターの手前でバウンドしました。ボールを拾ったセンターの帽子「8」をタップしましょう。"],
+  center: [".pos-center", "センターの正面にヒット", "3球目はセンターの手前でワンバウンド。守備の選手の正面に飛んだら、その選手の帽子をタップします。今回は「8」です。"],
+  memo: [".plate-memo-button", "打席にメモを残そう", "ワンバウンドなので「ノーキャッチ」のままです。「確定」の前に「メモ」をタップして、バッターの工夫を残しましょう。"],
+  saveHit: [confirm, "メモと一緒にヒットを記録", "「メモ」が黄色くなったら保存済みです。「確定」をタップしましょう。あとでスコア出力でもこのメモを見てみます。"],
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球、ピッチャーが投げると同時に一塁ランナーが走りました。投球はボール。まず「ボール」をタップしましょう。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁の赤いランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
   saveSteal: [confirm, "盗塁成功", "一塁ランナーは二塁でセーフ！「確定」をタップして、今の投球と盗塁を一緒に記録しましょう。"],
-  advanceTip: [".runner-button.runner-second", "進塁と牽制アウト", "進塁の理由がわからなければ、まずアウトかセーフを記録しましょう。あとで修正できます。牽制アウトは走者のいる塁、「アウト」「確定」の順にタップ。セーフなら入力は不要です。"],
+  advanceTip: [".runner-button.runner-second", "進塁の理由に迷ったら", "まずはどの塁まで進んだか、アウトかセーフかを記録しましょう。理由はあとで修正できます。"],
   short: [".pos-short", "ショートゴロ", "2番がショートにゴロを打ちました。最初に打球を取った「6」をタップ。"],
   throw: [".pos-first", "一塁手へ送球", "帽子をタップするとその選手に送球し、ベースをタップすると守備の選手がそこまで走ります。「ノーキャッチ」のまま、一塁手の帽子「3」をタップしましょう。"],
   cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
@@ -54,17 +56,24 @@ const steps = {
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   registerSecond: [".opponent-batter-form", "未登録の選手が打席に立ちました", "背番号がわかれば登録しましょう。わからなければスキップできます。ここでは背番号「2」を入力して「登録」をタップしましょう。"],
-  over: [".hit-zone.position-8-over", "相手の2番がセンターオーバー", "打球がセンターの頭を越えました。帽子「8」の奥にある横長の楕円をタップしましょう。"],
-  double: [".runner-button.runner-first", "一塁を回って二塁へ", "ホームランではないので「ホームラン」は押さずに、一塁のランナーを二塁ベースまで動かしましょう。", "second"],
+  over: [".hit-zone.position-8-over", "帽子は「誰」、楕円は「どこ」", "打球がセンターの頭を越えました。まず、ボールが落ちた場所を示す「8」の奥の楕円をタップしましょう。"],
+  pickup: [".pos-center", "誰が拾いに行った？", "楕円で打球が落ちた場所を記録しました。今度はボールを追いかけたセンターの帽子「8」をタップしましょう。"],
+  double: [".runner-button.runner-first", "一塁を回って二塁へ", "帽子の「8」が落下点に移動しました。その間にバッターは二塁へ。一塁で止まっているランナーを二塁まで動かしましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
+  pinchRun: ['.pinch-run-select[aria-label^="二塁"]', "二塁ランナーに代走", "背番号2の選手に代わって、別の選手が走ります。画面上の二塁のマスにある「#2」をタップしましょう。"],
+  pickRunner: ['.bench-player-button[data-player="opponent-11"]', "代走を選ぼう", "控えから、代わりに走る背番号「12」の選手をタップしましょう。"],
+  confirmRunner: [".confirm-ok", "代走の交代を確定", "二塁ランナーが背番号2から12に替わります。「実行」をタップしましょう。二塁打の記録は元の選手に残ります。"],
   pinch: [".batter-select", "相手の3番に代打です", "背番号11の選手が代打で打席に入ります。画面上の「3番」をタップしましょう。"],
   pickPinch: ['.bench-player-button[data-player="opponent-10"]', "控えから代打を選ぼう", "背番号「11」をタップしましょう。背番号が登録されていない選手は、選んでから入力できます。"],
   left: [".pos-left", "代打の選手がレフトフライ", "背番号11の選手が打ったフライをレフトが捕りました。帽子の「7」をタップ。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので「キャッチ」をタップします。これでバッターはアウトです。"],
   saveFly: [confirm, "レフトフライで2アウト", "代打の選手はアウト。ランナーは二塁に残りました。「確定」をタップしましょう。"],
+  pickoff: [".base-second", "ピッチャーが二塁へ牽制", "次の投球の前に、ピッチャーが二塁に投げました。ランナーを動かさず、白い二塁ベースをタップしましょう。"],
+  pickoffOut: ['[data-play-key="base-second"] .danger-text', "二塁に戻る前にタッチ！", "代走の選手が二塁に戻りきれませんでした。二塁走者の吹き出しで「アウト」をタップしましょう。"],
+  savePickoff: [confirm, "牽制アウトで3アウト", "「確定」で牽制アウトを記録しましょう。ランナーが無事に戻り、何も起きなかった牽制は入力しなくて大丈夫です。"],
   output: ['[data-tab="output"]', "スコアを見てみよう", "ここまでのスコアを確認しましょう。「スコア出力」をタップしましょう。"],
-  note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "打席メモは補足欄で確認", "実際の試合では「スコア入力」で確定前に「メモ」をタップ。内容を入力して「保存」すると、打席の確定後にその打順の補足欄に表示されます。"],
-  explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の走塁を振り返ろう", "1番のマスをタップすると、ヒットで出塁してからホームでアウトになるまでの流れが読めます。「修正」で記録も直せます。今回は解説を読んだら「閉じる」をタップしましょう。"],
+  note: ['.score-paper[aria-hidden="false"] textarea[aria-label="1番の補足"]', "打席メモは「補足」欄に", "1番の行の右端を見てみましょう。「1回表①」に続くのが、センター前ヒットのときに保存したメモです。"],
+  explain: ['.score-paper[aria-hidden="false"] .output-cell-button', "1番の打席を振り返ろう", "1回のマスをタップしましょう。ヒットからホームでのアウトまでの流れと、打席メモを一緒に読めます。読み終えたら「閉じる」をタップします。"],
   pdf: [".sheet-export", "スコアをPDFにしよう", "「PDF出力」をタップしましょう。先攻と後攻のスコアをまとめた2ページのPDFがダウンロードされます。"],
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。"]
 } satisfies Record<string, Instruction>;
@@ -91,7 +100,8 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
     case 0:
       if (!count) return pending ? "saveStrike" : "strike";
       if (count === 1) return pending ? "saveFoul" : "foul";
-      return "center";
+      if (!pending) return "center";
+      return state.plate.memo?.trim() ? "saveHit" : "memo";
     case 1:
       if (!count) {
         if (!pending) return "ball";
@@ -116,10 +126,18 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
     case 4:
       if (dialog === "register" || (!state.opponentOrder[1].jerseyNumber && !state.promptedBatterKeys.length)) return "registerSecond";
       if (!pending) return "over";
-      return runners.second ? "saveDouble" : "double";
+      if (runners.second) return "saveDouble";
+      return selection === "position-8-over" ? "pickup" : "double";
     case 5:
+      if (state.opponentOrder[1].rowId !== "opponent-11") {
+        if (confirming) return "confirmRunner";
+        return dialog === "batter" ? "pickRunner" : "pinchRun";
+      }
       if (state.opponentOrder[2].rowId !== "opponent-10") return dialog === "batter" ? "pickPinch" : "pinch";
       return out ? "saveFly" : pending ? "flyOut" : "left";
+    case 6:
+      if (!pending) return "pickoff";
+      return out ? "savePickoff" : "pickoffOut";
     default: return "output";
   }
 }
@@ -132,10 +150,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
   pdfError: string; introTab?: TabKey; reviewHit: boolean; retryNoCatch: boolean; nextReady: boolean; onNext?: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
-  // Keep the first hit on step 10 until the learner has reviewed the result.
-  const [selector,title,message,destination]: Instruction = introTab ? intro[introTab] : reviewHit
-    ? [confirm, steps.center[1], "打球が一度地面に落ちたので「ノーキャッチ」です。今回は一塁でセーフ！このまま「確定」をタップすると、バッターが一塁に進んだことが記録されます。"]
-    : steps[step];
+  const [selector,title,message,destination]: Instruction = introTab ? intro[introTab] :
+    retryNoCatch ? ['[data-call="hit"] .play-decision-actions button:first-child', "地面に落ちてから拾いました", "打球が一度でも地面に落ちたら「ノーキャッチ」を選びましょう。"] : steps[step];
   const order = Object.keys(steps);
   const editing = step === "opponent" || step === "registerSecond";
   const origin = useRef<HTMLDivElement>(null);
@@ -172,11 +188,14 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
       if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
       // A catch panel can appear after a field animation.
       const panel = el?.closest<HTMLElement>(".play-decision-bubble") ??
-        scoreView?.querySelector<HTMLElement>(step === "double" ? ".home-run-bubble" : ".play-decision-bubble[data-call]") ?? null;
+        scoreView?.querySelector<HTMLElement>(step === "pickup" ? ".home-run-bubble" : ".play-decision-bubble[data-call]") ?? null;
       if (panel !== call) {
         clearCall();
         call = panel;
-        call?.setAttribute("data-lesson-call", call.contains(el) ? "action" : "read");
+        // Keep the home run option clear of the cap without highlighting it.
+        if (call && step !== "pickup") {
+          call.dataset.lessonCall = retryNoCatch ? "retry" : call.contains(el) ? "action" : "read";
+        }
       }
       if (call) {
         // On a short phone the pinned batter cell can cover the call.
@@ -248,12 +267,16 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
           }
           const action = call?.contains(el);
           const top = Math.min(r.top,base?.top ?? r.top, action && decision ? decision.top : r.top);
-          const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom, action && decision ? decision.bottom : r.bottom);
+          const center = step === "over" ? el?.closest(".field-stage")?.querySelector(".pos-center")?.getBoundingClientRect() : null;
+          const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom, action && decision ? decision.bottom : r.bottom, center?.bottom ?? r.bottom);
           let above = step !== "advanceTip" && top-visibleTop > visibleBottom-bottom;
-          // The runner menu sits above second base. Keep the coach below it.
-          if (step === "advanceTip" && bottom + 20 + h > visibleBottom - 12) {
-            box.current.setAttribute("data-compact", "");
-            h = box.current.offsetHeight;
+          // Keep the runner menu or the center fielder visible above second base.
+          if (step === "advanceTip" || step === "double") {
+            if (bottom + 20 + h > visibleBottom - 12) {
+              box.current.setAttribute("data-compact", "");
+              h = box.current.offsetHeight;
+            }
+            if (bottom + 20 + h <= visibleBottom - 12) above = false;
           }
           // Leave the updated score visible even on short screens. Prefer
           // moving the coach below the target before shortening the card.
@@ -368,12 +391,12 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
           (reviewHit || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
-      if (node.closest(".lesson-coach, .play-popup") || (!retryNoCatch && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open]") || (!retryNoCatch && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
     const keys = (e: KeyboardEvent) => {
-      if (document.querySelector(".play-popup[open]")) return;
+      if (document.querySelector(".play-popup[open], .plate-memo[open]")) return;
       if (e.key === "Escape") onExit();
       if (e.key === "Tab") {
         e.preventDefault();

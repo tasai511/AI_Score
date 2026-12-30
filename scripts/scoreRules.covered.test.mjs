@@ -2922,6 +2922,28 @@ assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-versi
 }
 // End v165 timing.
 
+// A steal on the first ball must not move ●′ off the axis of the next ●.
+// The same applies to ◎″ and both columns of a long plate appearance.
+for (const total of [2, 6, 7, 12, 13, 20]) {
+  const marks = Array.from({ length: total }, (_, i) => ({
+    kind: "pitch", area: "pitch", text: i < 2 ? "●" : "◎", timing: [1, undefined, 2, 3][i % 4]
+  }));
+  const layout = geometry.layoutPitches(total, marks);
+  const plain = geometry.layoutPitches(total, []);
+  const wrap = Math.max(6, Math.ceil(total / 2));
+  const radius = 33 * layout.symbolScale;
+  for (const [i, { timing }] of marks.entries()) {
+    const pos = layout.pitch(i);
+    assert.deepEqual(pos, plain.pitch(i));
+    assert.equal(pos.x, layout.pitch(i < wrap ? 0 : wrap).x);
+    if (!timing) continue;
+    const tick = layout.pitchTiming(i, timing);
+    assert.ok(tick.x - tick.width / 2 > pos.x + radius);
+    assert.ok(tick.x + tick.width / 2 < (i < wrap ? 335 : layout.pitch(0).x - radius));
+    assert.ok(tick.y < pos.y && tick.y - tick.height / 2 > 20);
+  }
+}
+
 // A between-pitch ″ must clear both ◎ rings, even if the next pitch is
 // added later, the strip wraps, or a second event shares the same gap.
 {

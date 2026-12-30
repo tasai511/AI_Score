@@ -329,6 +329,7 @@ export function App() {
       freshState.opponentOrder = structuredClone(initialState.opponentOrder);
       freshState.opponentOrder[0].jerseyNumber = "1";
       freshState.opponentOrder[9].jerseyNumber = "11";
+      freshState.opponentOrder[10].jerseyNumber = "12";
       freshState.game.currentOpponentBatterJerseyNumber = "1";
       freshState.game.currentOpponentPitcherJerseyNumber = "1";
     }
@@ -993,13 +994,13 @@ export function App() {
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts, fieldSelection,
     outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson,
     forceRegistration ? "register" : dialogMode, selected?.index, !!confirmDialog) : null;
-  const reviewHit = lesson === "center" && needsPlateConfirm;
+  const reviewHit = lesson === "memo" || lesson === "saveHit";
   const retryNoCatch = (reviewHit || lesson === "throw" || lesson === "unassisted") &&
     (pendingFieldOuts.some(out => out.flyOut) || pendingFieldErrors.length > 0);
   const retryFoulCatch = lesson === "saveFoulFly" && pendingFieldOuts.length === 0;
   const lessonGuide = (() => {
     if (!lesson || showIntro || activeTab !== "score") return;
-    if (lesson === "saveSteal") return "runner";
+    if (lesson === "saveSteal" || lesson === "savePickoff") return "runner";
     if (retryFoulCatch || ["saveStrike", "foul", "saveFoul", "steal", "reason", "catchFoul"].includes(lesson)) {
       return state.plate.pitches.some(Boolean) ? "pitches" : undefined;
     }
@@ -1146,7 +1147,7 @@ export function App() {
                     hasFieldError={pendingFieldErrors.length > 0} ghostEntry={correctionGhostEntry} />
                 </div>
                 <RunnerScoreStrip state={state} baseState={runnerScoreBaseState} pendingOuts={pendingFieldOuts} pendingErrors={pendingFieldErrors}
-                  onPinchRun={practicing || needsPlateConfirm || pitchAdvanceRequest || plateActionsLocked || fieldSelection ? undefined :
+                  onPinchRun={(practicing && lesson !== "pinchRun") || needsPlateConfirm || pitchAdvanceRequest || plateActionsLocked || fieldSelection ? undefined :
                     base => { setPinchBase(base); setDialogMode("batter"); }} />
               </div>
             </section>
@@ -1206,7 +1207,7 @@ export function App() {
               ))}
             </section>
 
-            <section className="plate-actions" data-memo={needsPlateConfirm && !practicing || undefined} aria-label="plate actions">
+            <section className="plate-actions" data-memo={needsPlateConfirm || undefined} aria-label="plate actions">
               {(needsPlateConfirm || historyDepth > 0) && !plateActionsLocked && (
                 <>
                   {needsPlateConfirm ? (
@@ -1218,8 +1219,8 @@ export function App() {
                       巻き戻し
                     </button>
                   )}
-                  {needsPlateConfirm && !practicing && (
-                    <PlateMemo state={state} onSave={memo => setState(current => ({
+                  {needsPlateConfirm && (
+                    <PlateMemo state={state} practicing={reviewHit} onSave={memo => setState(current => ({
                       ...current, plate: { ...current.plate, memo }
                     }))}/>
                   )}
@@ -1240,7 +1241,7 @@ export function App() {
             state={state}
             teamKey={outputTeamKey ?? (state.ownTeam.battingSide === "top" ? "own" : "opponent")}
             setTeamKey={setOutputTeamKey}
-            notes={practicing && !showIntro ? { ...notes, "own-1": "妨害とのことだったけどよくわからなかった" } : notes}
+            notes={notes}
             onNote={(key, value) => setNotes(current => ({ ...current, [key]: value }))}
             onExplanationClose={practicing ? () => setOutputLesson("pdf") : undefined}
             onPdfError={lesson === "pdf" ? setPdfLessonError : undefined}
@@ -1275,7 +1276,7 @@ export function App() {
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
-        waiting={!retryNoCatch && ["throw","unassisted","double"].includes(lesson) && !state.game.runners.first} />}
+        waiting={!retryNoCatch && ["memo","throw","unassisted","pickup","double"].includes(lesson) && !state.game.runners.first} />}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
           <div className="confirm-panel">
@@ -1823,16 +1824,11 @@ function ScoreMatrixMarksLayer({
           <g transform={relievers ? "translate(0 111) scale(1 .89)" : undefined}>
             {pitching && <PitcherChangeMarks changes={pitching} layout={pitchLayout} marks={marks} />}
             {pitchMarks.map((mark, index) => {
-              const { x, y } = pitchLayout.pitch(pitchOffset + index);
-              // Reserve the right shoulder of the widest pitch symbol (◎).
-              // Widen the gap between columns only on rows with primes.
-              const tickWidth = Math.min((mark.timing ?? 0) * 48, columnCount === 1 ? 110 : 52);
-              const offset = columnCount === 1 ? 0 : x < 190 ? -16 : 16;
-              const pitchX = mark.timing ? x + offset - (tickWidth + 12) / 2 : x;
+              const pitchIndex = pitchOffset + index;
+              const { x, y } = pitchLayout.pitch(pitchIndex);
               return <g key={index}>
-                {renderScorePitchSymbol(mark.text, pitchX, y, pitchSymbolScale, mark.text)}
-                {mark.timing && <TimingTicks number={mark.timing} x={pitchX + 33 * pitchSymbolScale + 12 + tickWidth / 2}
-                  y={y - yGap * .27} width={tickWidth} height={Math.min(columnCount === 1 ? 64 : 54, yGap * .47)}/>}
+                {renderScorePitchSymbol(mark.text, x, y, pitchSymbolScale, mark.text)}
+                {mark.timing && <TimingTicks number={mark.timing} {...pitchLayout.pitchTiming(pitchIndex, mark.timing)} />}
               </g>;
             })}
             {marks.filter(m => m.kind === "timing").map((mark, index, between) => {
@@ -2044,7 +2040,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v182</small>
+      <small className="app-version">v183</small>
     </main>
   );
 }
@@ -2163,15 +2159,17 @@ interface SheetProps {
   canRedo: (index: number) => boolean;
 }
 
-function PlateMemo({state, onSave}: {state:AppState; onSave:(memo:string) => void}) {
+function PlateMemo({state, practicing, onSave}: {state:AppState; practicing:boolean; onSave:(memo:string) => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const [hasText, setHasText] = useState(false);
   return <>
     <button className="plate-memo-button" type="button" aria-haspopup="dialog"
       data-written={Boolean(state.plate.memo) || undefined} onClick={() => {
-        input.current!.value = state.plate.memo ?? "";
+        input.current!.value = state.plate.memo || (practicing ? "2ストライクからバットを短く持ってセンター前へ" : "");
+        if (practicing) setHasText(Boolean(input.current!.value.trim()));
         dialog.current!.showModal();
-        input.current!.focus();
+        if (!practicing) input.current!.focus();
       }}>
       <Pencil/>メモ
     </button>
@@ -2180,10 +2178,14 @@ function PlateMemo({state, onSave}: {state:AppState; onSave:(memo:string) => voi
         <label htmlFor="plate-note" id="plate-memo-title">
           {state.game.inning}回{state.game.half}　{state.game.battingOrder}番の打席メモ
         </label>
-        <textarea id="plate-note" ref={input} rows={4} placeholder="例　守備妨害でアウト"/>
+        {practicing && <p id="memo-guide" tabIndex={-1}>このまま「保存」をタップするか、自分の言葉に書き換えてから保存しましょう。</p>}
+        <textarea id="plate-note" ref={input} rows={practicing ? 3 : 4}
+          aria-describedby={practicing ? "memo-guide" : undefined}
+          onChange={practicing ? e => setHasText(Boolean(e.currentTarget.value.trim())) : undefined}
+          placeholder={practicing ? "打球の様子などをひとこと" : "例　守備妨害でアウト"}/>
         <footer>
           <button type="button" onClick={() => dialog.current?.close()}>キャンセル</button>
-          <button type="submit">保存</button>
+          <button type="submit" disabled={practicing && !hasText}>保存</button>
         </footer>
       </form>
     </dialog>
