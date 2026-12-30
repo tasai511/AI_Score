@@ -1,3 +1,4 @@
+import { displayCode, type MarkId, type Marks } from "./notation";
 import type { DoublePlayPart, PitcherChange } from "./scoreRules";
 import type { BaseKey, HitType, RunnerDestination, ScoreCellMark } from "./types";
 
@@ -40,18 +41,37 @@ const sacrificeBunt = { ...retired("5-3"), bunt: true, sacrificeBunt: true };
 const oneToHome = [ ...single, moved("second"), moved("third"), moved("home") ];
 const timingOnly: ScoreCellMark = { kind: "timing", area: "pitch", text: "", pitchIndex: 1, timing: 2 };
 
-export const topics: Topic[] = [
+// The settings examples use the same glyph renderer as the score sheet.
+export const markExamples: Partial<Record<MarkId,ScoreCellMark>> = {
+  looking:pitch("✕"),swinging:pitch("◎"),ball:pitch("●"),foul:pitch("△"),
+  calledK:retired("K"),swingK:retired("SK"),drop:result("振逃"),walk:result("B"),
+  intentional:result("IB"),dead:result("HP"),interference:result("IF"),choice:result("5FC"),
+  single:hit("8"),double:hit("7",true),triple:hit("9",true),homer:hit("8",true),
+  sacBunt:sacrificeBunt,bunt:note("BH","first"),sacFly:sacrificeFly,
+  ground:ground("6-3"),fly:retired("8"),foulFly:retired("F5"),solo:ground("3A"),bases:retired("3-1H","home"),
+  error:result("6E"),tag:retired("T.O"),dp:note("DP","second"),tp:note("TP","second"),outs:out("II"),lob:leftOnBase,
+  steal:note("S","second"),caught:note("ST","second"),ds:note("DS","second"),ts:note("TS","second"),
+  passed:note("P","second"),balk:note("BK","second"),obstruction:note("OB","second"),
+  order:note("(3)","second"),rbi:note("③","home"),earned:score(true)
+};
+
+export function topicsFor(m: Marks): Topic[] {
+  const [tick,twice,third] = m.timing.split(" ");
+  const code = (text:string) => displayCode(text,m);
+  const rbi = (n:number) => String.fromCharCode((m.rbi.startsWith("①") ? 0x245f : 0x24cf) + n);
+  const order = (n:number) => m.order.startsWith("a") ? String.fromCharCode(96+n) : "（"+n+"）";
+  return [
   {
     name: "マスと投球",
     keys: [
-      ["×", "見逃しストライク", pitch("✕")],
-      ["◎", "空振りストライク", pitch("◎")],
-      ["●", "ボール", pitch("●")],
-      ["△", "ファウル", pitch("△")],
-      ["′", "盗塁などがあった投球とランナーに付く印"],
-      ["″", "同じ攻撃で2回目。3回目は ‴"],
-      ["Ⅰ Ⅱ Ⅲ", "その回の1・2・3アウト目"],
-      ["ℓ", "残塁。塁に残ったランナー", leftOnBase]
+      [m.looking, "見逃しストライク", pitch("✕")],
+      [m.swinging, "空振りストライク", pitch("◎")],
+      [m.ball, "ボール", pitch("●")],
+      [m.foul, "ファウル", pitch("△")],
+      [tick, "盗塁などがあった投球とランナーに付く印"],
+      [twice, `同じ攻撃で2回目。3回目は ${third}`],
+      [m.outs, "その回の1・2・3アウト目"],
+      [m.lob, "残塁。塁に残ったランナー", leftOnBase]
     ],
     examples: [
       ["左の細い列は投球の順番", "上から空振り、見逃し、ボール、ファウル。5球目を打ってセンター前ヒット。", {
@@ -60,7 +80,7 @@ export const topics: Topic[] = [
       ["右下の一塁から反時計回り", "右上が二塁、左上が三塁、左下がホーム。単打で出た選手が、2番の打席で二塁へ進みました。", {
         marks: [...single, moved("second"), note("(2)", "second")]
       }],
-      ["S′ と ●′ は同じプレー", "上は一塁ランナーの二盗。下はそのときのバッターです。2球目のボールで走ったので、両方に同じ印が付きます。",
+      [`${m.steal}${tick} と ${m.ball}${tick} は同じプレー`, "上は一塁ランナーの二盗。下はそのときのバッターです。2球目のボールで走ったので、両方に同じ印が付きます。",
         { marks: [...single, moved("second"), timed(note("S", "second"))] },
         { marks: [pitch("✕"), timed(pitch("●")), pitch("●")] }],
       ["印だけなら投球の合間", "初球のボールのあとに牽制アウト。次の見逃しが2球目です。印だけの行は球数に含めません。",
@@ -70,25 +90,25 @@ export const topics: Topic[] = [
     ],
     notes: [
       "投球欄が2列なら右の列から読みます。打球や死球は投球欄に記号がなくても1球です。",
-      "盗塁や牽制アウトなどの印は、攻守が替わると ′ から始まります。"
+      `盗塁や牽制アウトなどの印は、攻守が替わると ${tick} から始まります。`
     ]
   },
   {
     name: "三振と出塁",
     keys: [
-      ["K", "見逃し三振", retired("K")],
-      ["丸で囲んだK", "空振り三振", retired("SK")],
-      ["逆向きのK", "振り逃げで出塁", result("振逃")],
-      ["B", "四球（フォアボール）", result("B")],
-      ["DB", "死球（デッドボール）", result("HP")],
-      ["IB", "申告敬遠", result("IB")],
-      ["IF2", "キャッチャーによる打撃妨害", result("IF")]
+      [m.calledK, "見逃し三振", retired("K")],
+      [m.swingK, "空振り三振", retired("SK")],
+      [m.drop, "振り逃げで出塁", result("振逃")],
+      [m.walk, "四球（フォアボール）", result("B")],
+      [m.dead, "死球（デッドボール）", result("HP")],
+      [m.intentional, "申告敬遠", result("IB")],
+      [m.interference, "キャッチャーによる打撃妨害", result("IF")]
     ],
     examples: [
-      ["最後のストライクに注目", "上は見逃しで三振。下は空振りで三振。最後にバットを振ったかどうかで K の形が変わります。",
+      ["最後のストライクに注目", "上は見逃しで三振。下は空振りで三振。左の投球欄でも最後の球を確認できます。",
         { marks: [pitch("◎"), pitch("△"), pitch("✕"), retired("K"), out("I")] },
         { marks: [pitch("✕"), pitch("△"), pitch("◎"), retired("SK"), out("II")] }],
-      ["振り逃げで一塁セーフ", "逆向きの K の下に原因が付きます。上は捕逸・暴投、下はキャッチャーから一塁への送球でエラー。どちらも三振が1つ付きます。",
+      ["振り逃げで一塁セーフ", "振り逃げの記号の下に原因が付きます。上は捕逸・暴投、下はキャッチャーから一塁への送球でエラー。どちらも三振が1つ付きます。",
         { marks: [{...result("振逃"), droppedStrikeCause:"PB"}] },
         { marks: [{...result("振逃"), droppedStrikeCause:"2-3E"}] }],
       ["振り逃げを試みてアウト", "キャッチャー（2）がファースト（3）に送球。K の下に 2-3 が付きます。",
@@ -124,7 +144,7 @@ export const topics: Topic[] = [
         { marks: [hit("6")], hitType:"single" }],
       ["二塁打と三塁打", "上はレフトの頭を越えた二塁打。下はライトの頭を越えた三塁打。赤い線が届いた塁を見ます。",
         { marks: [hit("7", true)], hitType:"two-base" }, { marks: [hit("9", true)], hitType:"three-base" }],
-      ["ホームラン", "赤い線が一周して中央に得点の丸が付きます。本人にも打点が付きますが、自分の打順の丸数字は省きます。",
+      ["ホームラン", "赤い線が一周して中央に得点の丸が付きます。本人にも打点が付きますが、自分の打順の丸囲みは省きます。",
         { marks: [hit("8", true), score(true)], hitType:"home-run" }],
       ["単打のあと、二塁でアウト", "センター前ヒットのあと二塁を狙い、センターからセカンドへの送球でアウト。赤い線は一塁までです。",
         { marks: [...single, {...retired("8-4", "second"), batterAdvance:true}, out("I")] }],
@@ -141,41 +161,41 @@ export const topics: Topic[] = [
     fielders: ["ピッチャー", "キャッチャー", "ファースト", "セカンド", "サード", "ショート", "レフト", "センター", "ライト"],
     keys: [
       ["6-4", "ショートからセカンドへ送球", retired("6-4", "second")],
-      ["6の下に弧", "ゴロ。最初の数字の下に弧", ground("6-3")],
-      ["8の上に弧", "フライアウト。数字は捕った選手", retired("8")],
-      ["F5の上に弧", "ファウルフライ。サードが捕球", retired("F5")],
-      ["A B C H", "順に一塁・二塁・三塁・ホーム。数字の後ろに付くと、その野手が踏んだ塁"],
-      ["TO", "タッチアウト", retired("T.O", "second")],
-      ["E", "エラー（失策）。数字は失策した野手", note("E", "second")],
-      ["FC", "野手選択。先のランナーを狙って打った選手が出塁", result("FC")],
+      [m.ground, "ゴロ。ショートから一塁へ送球", ground("6-3")],
+      [m.fly, "フライアウト。数字は捕った選手", retired("8")],
+      [m.foulFly, "ファウルフライ。サードが捕球", retired("F5")],
+      [m.bases, "順に一塁・二塁・三塁・ホーム。数字の後ろに付くと、その野手が踏んだ塁"],
+      [m.tag, "タッチアウト", retired("T.O", "second")],
+      [m.error, "エラー（失策）。数字は失策した野手", note("6E", "second")],
+      [m.choice, "野手選択。サードが先のランナーを狙い、打った選手が出塁", result("5FC")],
       ["5-", "サードが処理。先のランナーがアウトになり、打った選手は一塁へ", result("5-")],
-      ["四角の5-3", "送りバント（犠打）", sacrificeBunt],
-      ["BH", "バント失敗", note("BH", "second")],
-      ["三角の9", "犠牲フライ（犠飛）", sacrificeFly],
-      ["DP", "ダブルプレー（併殺）", note("DP", "second")],
-      ["TP", "トリプルプレー（三重殺）", note("TP", "second")]
+      [m.sacBunt, "送りバント（犠打）", sacrificeBunt],
+      [m.bunt, "バント失敗", note("BH", "second")],
+      [m.sacFly, "犠牲フライ（犠飛）", sacrificeFly],
+      [m.dp, "ダブルプレー（併殺）", note("DP", "second")],
+      [m.tp, "トリプルプレー（三重殺）", note("TP", "second")]
     ],
     examples: [
       ["ショートゴロで一塁アウト", "ショート（6）からファースト（3）へ送球。通常の一塁への送球は 6-3 です。",
         { marks: [ground("6-3"), out("I")] }],
-      ["ファーストが自分で踏むと 3A", "上はファーストが自分で一塁を踏んだ例。下は一塁をカバーしたピッチャーに送球したので 3-1A です。",
+      [`ファーストが自分で踏むと ${code("3A")}`, "上はファーストが自分で一塁を踏んだ例。下は一塁をカバーしたピッチャーに送球したので 3-1A です。",
         { marks: [ground("3A"), out("I")] }, { marks: [ground("3-1A"), out("II")] }],
       ["フライでアウト", "上はセンターが捕ったフライ。下はサードがファウルゾーンで捕ったフライです。",
         { marks: [retired("8"), out("I")] }, { marks: [retired("F5"), out("II")] }],
-      ["送りバントの成功と失敗", "上はサードから一塁に送ってアウト。ランナーが進んだので犠打です。下は先のランナーがアウトになり、BH が付きました。",
+      ["送りバントの成功と失敗", `上はサードから一塁に送ってアウト。ランナーが進んだので犠打です。下は先のランナーがアウトになり、${m.bunt} が付きました。`,
         { marks: [sacrificeBunt, out("I")] }, { marks: [{ ...result("5-"), bunt:true }] }],
-      ["スクイズで生還", "ファーストがホームへ送球し、どちらもセーフ。野手選択で犠打も付いた例です。エラーで出塁したときも、犠打なら四角で囲みます。",
+      ["スクイズで生還", "ファーストがホームへ送球し、どちらもセーフ。野手選択で犠打も付いた例です。エラーで出塁したときも、犠打なら同じ印を付けます。",
         { marks: [{ ...result("3FC"), bunt:true, sacrificeBunt:true }] }],
-      ["ライトへの犠牲フライ", "上はタッチアップで生還したランナー。左下の ② は2番の打点です。下はフライを打った2番のマスです。",
+      ["ライトへの犠牲フライ", `上はタッチアップで生還したランナー。左下の ${rbi(2)} は2番の打点です。下はフライを打った2番のマスです。`,
         { marks: [hit("9"), note("②", "home"), score(true)], hitType:"three-base" },
         { marks: [sacrificeFly, out("I")] }],
-      ["5FC と 6-3E の違い", "上はサードが二塁を狙い、どちらもセーフ。下はショートからの送球をファーストが捕れず、打った選手が一塁に残りました。",
+      [`${code("5FC")} と ${code("6-3E")} の違い`, "上はサードが二塁を狙い、どちらもセーフ。下はショートからの送球をファーストが捕れず、打った選手が一塁に残りました。",
         { marks: reached("5FC") }, { marks: reached("6-3E") }],
-      ["後逸をカバーして二塁アウト", "上は一塁ランナー。セカンドが後逸し、ライトが拾ってセカンドへ送球。下は打った選手で、セカンドの失策を 4E と記録します。",
+      ["後逸をカバーして二塁アウト", `上は一塁ランナー。セカンドが後逸し、ライトが拾ってセカンドへ送球。下は打った選手で、セカンドの失策を ${code("4E")} と記録します。`,
         { marks: [...single, retired("4-9-4", "second"), out("I")] }, { marks: reached("4E") }],
       ["牽制でアウト", "ピッチャーからファーストへの牽制で一塁に戻れず、タッチアウト。記号は一つ先の二塁の欄です。",
         { marks: [...single, {...retired("1-3 T.O"), pickoff:true, timing:1}, out("I")] }],
-      ["フライの後にホームへ送球", "下のライトフライが2アウト目。9 の後ろの線は捕球後の送球です。上の三塁ランナーはホームで3アウト目になり、DP が付きます。",
+      ["フライの後にホームへ送球", `下のライトフライが2アウト目。9 の後ろの線は捕球後の送球です。上の三塁ランナーはホームで3アウト目になり、${m.dp} が付きます。`,
         { marks: [hit("9"), {...retired("9-2 T.O", "home"), flyThrow:true}, out("III")], hitType:"three-base", doublePlay:"top" },
         { marks: [{...retired("9"), flyOut:true, flyThrow:true}, out("II")], doublePlay:"bottom", showInningEndSlash:true }],
       ["三塁に戻れずアウト", "ライトフライのあと、ライトからサードへ送球。三塁ランナーは元の塁に戻れませんでした。",
@@ -183,44 +203,45 @@ export const topics: Topic[] = [
       ["6-4-3 のダブルプレー", "ショートからセカンドへ送球し、二塁で1アウト目。さらに一塁へ送って2アウト目。右の括弧で2人を結びます。",
         { marks: [...reached("B"), retired("6-4", "second"), out("I")], doublePlay:"top" },
         { marks: [ground("6-4-3"), out("II")], doublePlay:"bottom" }],
-      ["三塁からトリプルプレー", "サードが自分で三塁を踏んで 5C。続いて二塁、一塁へ送球し、3人がアウト。中央の Ⅰ・Ⅱ・Ⅲ がアウトになった順番です。",
+      ["三塁からトリプルプレー", `サードが自分で三塁を踏んで ${code("5C")}。続いて二塁、一塁へ送球し、3人がアウト。中央の ${m.outs.split(" ").join("・")} がアウトになった順番です。`,
         { marks: [...single, moved("second"), note("(2)", "second"), retired("5C", "third"), out("I", "tp:example")], doublePlay:"top" },
         { marks: [...reached("B"), retired("5-4", "second"), out("II", "tp:example")], doublePlay:"middle" },
         { marks: [ground("5-4-3"), out("III", "tp:example")], doublePlay:"end", showInningEndSlash:true }]
     ],
     notes: [
-      "自分で塁を踏んだときや、普段と違う守備位置の選手が塁をカバーしたときは、数字に塁の文字が付きます。",
+      m.solo === "U" ? "捕った選手が自分で塁を踏むと U、別の選手がカバーに入ると塁の文字が付きます。" :
+        "自分で塁を踏んだときや、普段と違う守備位置の選手が塁をカバーしたときは、数字に塁の文字が付きます。",
       "犠打と犠牲フライは打席に含め、打数には含めません。バントヒットには内野安打と同じ赤い弧が付きます。"
     ]
   },
   {
     name: "進塁と得点",
     keys: [
-      ["（3）", "3番の打席で次の塁へ進んだ", note("(3)", "second")],
+      [order(3), "3番の打席で次の塁へ進んだ", note("(3)", "second")],
       ["黒い曲線矢印", "後のバッターの打席で一度に2つ以上進んだ", "curve"],
-      ["S", "盗塁成功", note("S", "second")],
-      ["ST", "盗塁失敗", note("ST", "second")],
-      ["DS", "重盗。2人が同時に盗塁成功", note("DS", "second")],
-      ["TS", "三重盗。3人が同時に盗塁成功", note("TS", "second")],
-      ["PB", "捕逸・暴投。投球をそらして進塁", note("P", "second")],
-      ["BK", "ボーク。投球動作の反則で進塁", note("BK", "second")],
-      ["OB", "走塁妨害。守備側が走るのを妨げた", note("OB", "second")],
-      ["赤い塗り丸", "得点。ピッチャーの自責点", score(true)],
+      [m.steal, "盗塁成功", note("S", "second")],
+      [m.caught, "盗塁失敗", note("ST", "second")],
+      [m.ds, "重盗。2人が同時に盗塁成功", note("DS", "second")],
+      [m.ts, "三重盗。3人が同時に盗塁成功", note("TS", "second")],
+      [m.passed, "捕逸・暴投。投球をそらして進塁", note("P", "second")],
+      [m.balk, "ボーク。投球動作の反則で進塁", note("BK", "second")],
+      [m.obstruction, "走塁妨害。守備側が走るのを妨げた", note("OB", "second")],
+      [m.earned, "得点。ピッチャーの自責点", score(true)],
       ["赤い白抜き丸", "得点。自責点にならない", score(false)],
-      ["③", "ホームの欄なら、3番に打点が付いた", note("③", "home")],
+      [rbi(3), "ホームの欄なら、3番に打点が付いた", note("③", "home")],
       ["3", "ホームの欄なら、3番の打席で生還。打点なし", note("3", "home")]
     ],
     examples: [
-      ["一塁から三塁へ", "3番の打席で二塁を通過。三塁の欄に（3）が入り、黒い矢印でつながります。",
+      ["一塁から三塁へ", `3番の打席で二塁を通過。三塁の欄に${order(3)}が入り、黒い矢印でつながります。`,
         { marks: [...single, moved("second"), moved("third"), note("(3)", "third")] }],
-      ["四球で押し出されて二塁へ", "四球で出た一塁ランナーが、4番の四球で二塁へ。進んだ先に（4）が付きます。",
+      ["四球で押し出されて二塁へ", `四球で出た一塁ランナーが、4番の四球で二塁へ。進んだ先に${order(4)}が付きます。`,
         { marks: [...reached("B"), moved("second"), note("(4)", "second")] }],
-      ["二盗のあと、エラーで三塁へ", "二塁までが盗塁で、三塁へはエラーで進みました。盗塁は1つ。送球経路が分かる下の例では、三塁の欄が 2-6E になります。",
+      ["二盗のあと、エラーで三塁へ", `二塁までが盗塁で、三塁へはエラーで進みました。盗塁は1つ。送球経路が分かる下の例では、三塁の欄が ${code("2-6E")} になります。`,
         { marks: [...single, moved("second"), timed(note("S", "second")), moved("third"), note("E", "third")] },
         { marks: [...single, moved("second"), timed(note("S", "second")), moved("third"), note("2-6E", "third")] }],
-      ["盗塁失敗でタッチアウト", "キャッチャーからショートへ送球し、二塁でアウト。ST の下に送球の 2-6 とタッチアウトの TO が付きます。",
+      ["盗塁失敗でタッチアウト", `キャッチャーからショートへ送球し、二塁でアウト。${m.caught} の下に送球の 2-6 とタッチアウトの ${m.tag} が付きます。`,
         { marks: [...single, timed(retired("CS 2-6", "second")), out("II")] }],
-      ["二塁と三塁へダブルスチール", "上の二塁ランナーと下の一塁ランナーが同時に盗塁を決めました。同じプレーなので両方に DS′ が付きます。",
+      ["二塁と三塁へダブルスチール", `上の二塁ランナーと下の一塁ランナーが同時に盗塁を決めました。同じプレーなので両方に ${m.ds}${tick} が付きます。`,
         { marks: [hit("8", true), moved("third"), timed(note("DS", "third"))], hitType:"two-base" },
         { marks: [...reached("B"), moved("second"), timed(note("DS", "second"))] }],
       ["捕逸・暴投とボーク", "上は投球がそれて二塁へ。下はボークで二塁へ。どちらも盗塁は付きません。",
@@ -229,32 +250,32 @@ export const topics: Topic[] = [
       ["捕逸・暴投の後の送球", "キャッチャーからショートへ送球。上は二塁でタッチアウト、下はショートのエラーでセーフです。",
         { marks: [...single, timed(retired("2-6 T.O", "second")), out("I")] },
         { marks: [...single, timed(note("2-6E", "second"))] }],
-      ["牽制のエラーで二塁へ", "ピッチャーが一塁に牽制。エラーで一塁ランナーが進んだので、二塁の欄に 1-3E′ が付きます。",
+      ["牽制のエラーで二塁へ", `ピッチャーが一塁に牽制。エラーで一塁ランナーが進んだので、二塁の欄に ${code("1-3E")}${tick} が付きます。`,
         { marks: [...single, moved("second"), timed(note("1-3E", "second"))] }],
       ["走塁妨害で進塁", "守備側に走塁を妨げられ、一塁ランナーに二塁が与えられました。",
         { marks: [...single, moved("second"), note("OB", "second")] }],
-      ["どちらも1点、打点は上だけ", "得点はマスの中央、打点は左下を見ます。上の ③ は3番に打点が付き、下の 3 は打点が付きません。",
+      ["どちらも1点、打点は上だけ", `得点はマスの中央、打点は左下を見ます。上の ${rbi(3)} は3番に打点が付き、下の 3 は打点が付きません。`,
         { marks: [...oneToHome, note("③", "home"), score(true)] },
         { marks: [...oneToHome, note("3", "home"), score(false)] }]
     ],
-    notes: ["中央の丸はピッチャーの自責点、左下の丸数字はバッターの打点を示します。それぞれ別の判定です。"]
+    notes: ["中央の丸はピッチャーの自責点、左下の丸囲みはバッターの打点を示します。それぞれ別の判定です。"]
   },
   {
     name: "交代と回",
     keys: [
       ["#", "背番号。守備欄の数字は守備位置"],
       ["左右", "右打ち・左打ちなど、打席に立つ側"],
-      ["H", "守備欄では代打。マスの左端に赤い縦の波線"],
-      ["R", "代走。交代した塁に赤い波線と R"],
+      [m.ph, "守備欄では代打。マスの左端に赤い縦の波線"],
+      [m.pr, `代走。交代した塁に赤い波線と ${m.pr}`],
       ["赤い横波線", "ピッチャー交代", "wave"],
       ["6回 1/3", "6回の1アウトで守備に入った。2/3 は2アウト"],
       ["右下の二重斜線", "チェンジ。その回の攻撃が終了", "inning"],
       ["回の訂正", "同じ回に打順が一巡。書き直した数字が実際の回"]
     ],
     examples: [
-      ["代打がレフトフライ", "マスの左端の赤い波線から先が代打の選手の記録です。守備欄の H は代打を表します。",
+      ["代打がレフトフライ", `マスの左端の赤い波線から先が代打の選手の記録です。守備欄の ${m.ph} は代打を表します。`,
         { marks: [retired("7"), out("II")], batterChange:true }],
-      ["二塁打のあとに代走", "二塁のところに R。二塁打は交代前の選手に、その後の盗塁や得点は代走の選手に付きます。",
+      ["二塁打のあとに代走", `二塁のところに ${m.pr}。二塁打は交代前の選手に、その後の盗塁や得点は代走の選手に付きます。`,
         { marks: [hit("8", true)], hitType:"two-base", pinchRuns:[{base:"second", label:"#12"}] }],
       ["打席の途中でピッチャー交代", "2球目と3球目の間の赤い波線が交代の時点です。打席の最初から交代したときはマスの上に波線が入ります。",
         { marks: [pitch("●"), pitch("✕"), pitch("△")], pitching:[{afterPitch:2, label:"山田"}] }],
@@ -265,11 +286,14 @@ export const topics: Topic[] = [
   }
 ];
 
-export const limits = [
-  ["暴投・悪送球", "暴投と捕逸はどちらも PB です。悪送球と捕球ミスは区別できず、送球のエラーは受ける側に付きます。牽制も同じです。"],
+}
+export function limitsFor(m: Marks) {
+  return [
+  ["暴投・悪送球", `暴投と捕逸はどちらも ${m.passed} です。悪送球と捕球ミスは区別できず、送球のエラーは受ける側に付きます。牽制も同じです。`],
   ["外野手のエラー", "外野手の失策で、打った選手が同じプレーで二塁以上に進むと、少なくとも単打が付きます。普通に捕れるフライの落球でも同じです。"],
-  ["野手選択", "内野ゴロやバントで先のランナーを狙い、エラーなしで両者がセーフなら、一塁に投げればアウトにできたとみなし、FC と記録します。"],
-  ["重盗・三重盗", "同じプレーで2人または3人が盗塁で1つずつ進み、アウトもエラーもない場合に DS・TS が付きます。"],
+  ["野手選択", `内野ゴロやバントで先のランナーを狙い、エラーなしで両者がセーフなら、一塁に投げればアウトにできたとみなし、サードなら ${m.choice} と記録します。`],
+  ["重盗・三重盗", `同じプレーで2人または3人が盗塁で1つずつ進み、アウトもエラーもない場合に ${m.ds}・${m.ts} が付きます。`],
   ["自責点", "入力した内容からの推定です。暴投も捕逸として計算します。"],
-  ["走塁妨害・打撃妨害", "走塁妨害は守備番号を付けずに OB、打撃妨害はキャッチャーによる IF2 と記録します。"]
+  ["走塁妨害・打撃妨害", `走塁妨害は守備番号を付けずに ${m.obstruction}、打撃妨害はキャッチャーによる ${m.interference} と記録します。`]
 ];
+}

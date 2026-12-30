@@ -2310,6 +2310,62 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(map.get("aiscore.game.real"),before);
   } finally { delete globalThis.window; }
 }
+// A transfer contains one editable game. Previewing a file never changes storage.
+{
+  const { sampleId } = await importTypeScript("src/sample.ts");
+  const storage = await importTypeScript("src/persistence.ts");
+  await importTypeScript("src/validateGameRecord.ts");
+  const { exportGame, parseGameFile, importGame } = await importTypeScript("src/gameTransfer.ts");
+  const files = new Map();
+  let failOn;
+  globalThis.window = { localStorage: {
+    getItem: k => files.get(k) ?? null,
+    removeItem: k => files.delete(k),
+    setItem(k, v) {
+      if (failOn && k.startsWith(failOn)) throw new Error("Storage full");
+      files.set(k, v);
+    }
+  } };
+  try {
+    const live = makeWalkGame(2);
+    live.state = rules.confirmPlateAppearance(rules.applyPitch(live.state, "looking"));
+    live.notes = { event: "交流戦", memo: "給水で中断" };
+    assert.ok(storage.saveGame("live", live));
+    const original = new Map(files);
+    const { text } = exportGame("live");
+    const preview = parseGameFile(text);
+    assert.deepEqual(preview, storage.loadGame("live"));
+    const envelope = JSON.parse(text);
+    assert.equal(envelope.format, "dream-score");
+    assert.equal(envelope.version, 1);
+    for (const bad of ["{", "null", JSON.stringify(live), JSON.stringify({...envelope, format:"other"}),
+      JSON.stringify({...envelope, version:2})]) assert.throws(() => parseGameFile(bad));
+    for (const damage of [
+      r => { r.state.game.runners.first = {}; },
+      r => { r.state.scoreLog[0].marks = null; },
+      r => { r.preAtBatSnapshots[0].game = null; },
+      r => { r.currentAtBatStartSnapshot.ownOrder = []; }
+    ]) {
+      const broken = clone(envelope);
+      damage(broken.record);
+      assert.throws(() => parseGameFile(JSON.stringify(broken)));
+    }
+    assert.deepEqual(files, original);
+    // If the index write fails, the new record must not remain as an orphan.
+    for (failOn of ["aiscore.game.", "aiscore.gameIndex"]) {
+      assert.throws(() => importGame(preview));
+      assert.deepEqual(files, original);
+    }
+    failOn = undefined;
+    const copies = [importGame(preview), importGame(parseGameFile(text))];
+    assert.equal(new Set(["live", ...copies]).size, 3);
+    assert.equal(files.get("aiscore.game.live"), original.get("aiscore.game.live"));
+    for (const id of copies) assert.deepEqual(storage.loadGame(id), preview);
+    const sampleCopy = importGame(parseGameFile(exportGame(sampleId).text));
+    assert.deepEqual(storage.loadGame(sampleCopy), JSON.parse(JSON.stringify(storage.loadGame(sampleId))));
+    assert.deepEqual(new Set(storage.loadGameIndex().map(g => g.id)), new Set(["live", sampleId, sampleCopy, ...copies]));
+  } finally { delete globalThis.window; }
+}
 {
   const { createSample } = await importTypeScript("src/sample.ts");
   const { startCorrection, mergeCorrection, restoreCorrectionLineup } = await importTypeScript("src/correction.ts");
@@ -3251,4 +3307,51 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
     send("touchend");
     assert.deepEqual(taps, ["cap", "base"]);
   } finally { delete globalThis.document; }
+}
+
+// Only the display changes. Replay, scoring, import and totals keep canonical
+// codes, including fields shared between the legend, UI and PDF.
+{
+  const { readMarks, markGroups, defaultMarks, displayMark, displayCode, reserveLabel, pitchSymbol } =
+    await importTypeScript("src/notation.ts");
+  const { markExamples, topicsFor } = await importTypeScript("src/scoreLegendData.ts");
+  const items = markGroups.flatMap(g => g.items);
+  assert.equal(new Set(items.map(i => i.id)).size, items.length);
+  assert.deepEqual(readMarks({dead:123, looking:"invalid", bogus:"<svg>"}),defaultMarks);
+  const alt = readMarks(Object.fromEntries(items.map(i => [i.id,i.options[1]])));
+  const checks = [["S","SB"],["ST","CS"],["PB","P"],["6-3E","6-E3"],["4E","E4"],["5FC","FC5"],
+    ["TO","T.O"],["1-6TO","1-6T.O"],["3-1H","3-1D"],["3A","3U"],["3-1A","3-1A"],["(2)","b"],["9","9"]];
+  for (const [from,to] of checks) assert.equal(displayCode(from,alt),to);
+  assert.equal(pitchSymbol("✕",alt),"○");
+  assert.equal(pitchSymbol("◎",alt),alt.swinging);
+  const before = clone(markExamples);
+  function draw(id,m,hit="single") {
+    const base = geometry.getScoreMarkVisual(markExamples[id], hit);
+    return displayMark({...reserveLabel(base,m,hit),x:0,y:0,scale:1},m,hit);
+  }
+  for (const {id,options} of items) {
+    assert(options.length > 1);
+    assert.equal(defaultMarks[id],options[0]);
+    for (const choice of options) {
+      const m = readMarks({[id]:choice});
+      assert.equal(m[id],choice);
+      const mark = markExamples[id];
+      if (!mark || mark.kind === "pitch") continue;
+      const hit = ({double:"two-base",triple:"three-base",homer:"home-run"})[id] || "single";
+      const visual = draw(id,m,hit);
+      assert.equal(visual.mark,mark);
+      assert(visual.lines.every(l => l.fontSize > 0 && Number.isFinite(l.y) && (!l.textLength || l.textLength>0)));
+      if (choice === options[0]) assert.deepEqual(visual,{...geometry.getScoreMarkVisual(mark,hit),x:0,y:0,scale:1});
+      else assert.notDeepEqual(visual,draw(id,defaultMarks,hit),id+" "+choice);
+    }
+  }
+  assert.equal(draw("calledK",alt).lines[0].reversedK,true);
+  assert.equal(draw("swingK",alt).decoration,undefined);
+  assert.equal(draw("single",alt).lines[0].text,"1B8");
+  assert.equal(draw("sacFly",alt).lines[0].text,"SF9");
+  assert.equal(draw("rbi",alt).lines[0].text,"c");
+  assert.equal(draw("earned",alt).lines[0].text,"E");
+  assert.deepEqual(markExamples,before);
+  const guide = topicsFor(alt).flatMap(t=>t.keys.map(([label])=>label));
+  for (const key of ["BB","IBB","HP","SB","CS","PH","PR","A B C D"]) assert(guide.includes(key));
 }

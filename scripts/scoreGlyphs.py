@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[1]
 package = root / "node_modules/@fontsource/yomogi"
 glyphs = {}
 for file, chars in [
-    ("latin-400-normal", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZl-().×"),
+    ("latin-400-normal", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghikls#-().×"),
     ("japanese-400-normal-22", "○"),
     ("japanese-400-normal-41", "△"),
     ("japanese-400-normal-16", "振"),

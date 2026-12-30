@@ -1,0 +1,54 @@
+/* The classic palette is intentionally left to the original app stylesheet. */
+:root[data-app-theme],
+:root[data-app-theme] :is(.main-tabs, .phone-shell) {
+  --paper: var(--appearance-paper);
+  --paper-card: var(--appearance-card);
+  --paper-ink: var(--appearance-ink);
+  --paper-green: var(--appearance-accent);
+}
+:root[data-app-theme], :root[data-app-theme] :is(.main-tabs,.title-header) {
+  background-color: var(--paper-ink);
+}
+:root[data-app-theme] body { background: var(--appearance-tint); }
+:root[data-app-theme] :is(.app-version,.score-legend,.legend-list,.lesson-coach,.legend-item strong,.legend-memo dt,.legend-list h4) {
+  color: var(--paper-ink);
+}
+:root[data-app-theme] :is(.lesson-link,.order-view .order-row,.title-game-meta,.title-game-event,.order-team .team-name-input,
+  .legend-list nav button:not(:last-child),.legend-symbols td,.legend-symbols th,.score-legend h3) {
+  border-color: color-mix(in srgb, var(--paper-green) 32%, white);
+}
+:root[data-app-theme] :is(.lesson-coach,.legend-symbols th) { background: var(--paper-card); }
+:root[data-app-theme] :is(.lesson-coach header span,.lesson-coach header button,.legend-list nav button:not(:last-child)) {
+  color: var(--paper-green);
+}
+:root[data-app-theme] :is(.sample-tag,.lesson-link.first-visit,.title-game-row:active,
+  .score-legend h3,.legend-fielders b,.order-instructions.bench-title,.sheet-tabs button,.sheet-toolbar .sheet-legend) {
+  background: var(--appearance-tint);
+  color: var(--paper-ink);
+}
+:root[data-app-theme] :is(.sheet-tabs button[aria-pressed=true],.lesson-coach .lesson-next,.score-legend h3 b,
+  .score-shell .plate-actions .plate-confirm-button,.score-shell .plate-memo button[type=submit]) {
+  background: var(--paper-green);
+  color: white;
+}
+:root[data-app-theme] .sheet-toolbar { border-bottom-color: var(--paper-green); }
+:root[data-app-theme] .score-shell :is(.pitcher-select,.player-summary-main)::after { background: var(--appearance-tint); }
+
+/* Stable asset names identify the team even when batting order is reversed.
+   Replacing the image content keeps the existing hit areas and animation paths. */
+:root[data-own-uniform] img[src$="/cap-red.svg"] { content: var(--own-cap); }
+:root[data-own-uniform] img[src$="/runner-red.svg"] { content: var(--own-runner); }
+:root[data-own-uniform] img[src$="/batter-red.svg"] { content: var(--own-batter); }
+:root[data-opponent-uniform] img[src$="/cap-blue.svg"] { content: var(--opponent-cap); }
+:root[data-opponent-uniform] img[src$="/runner-blue.svg"] { content: var(--opponent-runner); }
+:root[data-opponent-uniform] img[src$="/batter-blue.svg"] { content: var(--opponent-batter); }
+:root[data-own-uniform] .own-order { --cap: var(--own-cap); --club: var(--own-ink); --own-team-color: var(--own-ink); }
+:root[data-opponent-uniform] .opponent-order { --cap: var(--opponent-cap); --club: var(--opponent-ink); --opponent-team-color: var(--opponent-ink); }
+:root[data-own-uniform] .field-stage { --team-red-bright: var(--own-line); }
+:root[data-opponent-uniform] .field-stage { --team-blue-bright: var(--opponent-line); }
+:root[data-own-uniform] .field-stage.opponent-batting { --fielder-art: var(--own-cap); }
+:root[data-opponent-uniform] .field-stage.own-batting { --fielder-art: var(--opponent-cap); }
+:root[data-own-uniform] .score-shell .player-summary-card:has(.batter-icon[src$="/batter-red.svg"])
+  :is(.player-copy p,.occupied .runner-score-title span,.occupied .runner-score-title b) { color: var(--own-ink); }
+:root[data-opponent-uniform] .score-shell .player-summary-card:has(.batter-icon[src$="/batter-blue.svg"])
+  :is(.player-copy p,.occupied .runner-score-title span,.occupied .runner-score-title b) { color: var(--opponent-ink); }

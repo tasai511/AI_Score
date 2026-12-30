@@ -1,14 +1,15 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { BatterChangeWave } from "./ScoreInk";
-import { limits, topics, type ExampleCell, type Key } from "./scoreLegendData";
+import { useMarks } from "./preferences";
+import { limitsFor, topicsFor, type ExampleCell, type Key } from "./scoreLegendData";
 import type { ScoreCellMark } from "./types";
 
 type Graphics = {
   Matrix: ComponentType<ExampleCell & { paper: boolean }>;
   Symbol: ComponentType<{ mark: ScoreCellMark }>;
 };
-const headings = [...topics.map(topic => topic.name), "注意事項とメモ"];
+
 
 function LegendIcon() {
   return <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -46,6 +47,10 @@ export function ScoreLegend({ Matrix, Symbol, disabled }: Graphics & { disabled:
 }
 
 function LegendDialog({ Matrix, Symbol, onClose }: Graphics & { onClose: () => void }) {
+  const marks = useMarks();
+  const topics = topicsFor(marks);
+  const limits = limitsFor(marks);
+  const headings = [...topics.map(topic => topic.name), "注意事項とメモ"];
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const pressedOutside = useRef(false);
@@ -96,7 +101,7 @@ function LegendDialog({ Matrix, Symbol, onClose }: Graphics & { onClose: () => v
           <table className="legend-symbols" aria-label={name + "の記号と意味"}>
             <tbody>
               {keys.map(([label, meaning, glyph]) =>
-                <tr key={label}>
+                <tr key={meaning}>
                   <th scope="row" aria-label={label}>
                     <span aria-hidden="true"><KeyMark label={label} glyph={glyph} Symbol={Symbol}/></span>
                   </th>

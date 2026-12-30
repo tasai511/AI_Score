@@ -175,6 +175,30 @@ export function saveGame(id: string, record: GameRecord) {
   }
 }
 
+// A transfer is always a new game. Never take an ID from the selected file,
+// or replace an unreadable index with an empty one during an import.
+export function saveGameCopy(record: GameRecord): string | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  const id = createNewGameId();
+  const key = GAME_KEY_PREFIX + id;
+  try {
+    const index = JSON.parse(storage.getItem(INDEX_KEY) ?? "[]");
+    if (!Array.isArray(index) || index.some(game => game.id === id) || storage.getItem(key) !== null) return null;
+    const summary = buildGameSummary(id, record.state, record.notes);
+    storage.setItem(key, JSON.stringify(record));
+    try {
+      storage.setItem(INDEX_KEY, JSON.stringify([summary, ...index]));
+    } catch {
+      storage.removeItem(key);
+      return null;
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 export function deleteGame(id: string) {
   const storage = getStorage();
   if (!storage) return;

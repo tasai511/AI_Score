@@ -1,3 +1,4 @@
+import { useMarks } from "./preferences";
 import { useLayoutEffect, useRef } from "react";
 import { bindSingleTap } from "./singleTap";
 import { initialState } from "./data";
@@ -27,7 +28,7 @@ const steps = {
   center: [".pos-center", "センターの正面にヒット", "3球目はセンターの手前でワンバウンド。守備の選手の正面に飛んだら、その選手の帽子をタップします。今回は「8」です。"],
   saveHit: [confirm, "センター前ヒットで一塁へ", "ワンバウンドしたので「ノーキャッチ」のままです。ランナーが一塁に着いたら「確定」をタップしましょう。"],
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球、ピッチャーが投げると同時に一塁ランナーが走りました。投球はボール。まず「ボール」をタップしましょう。"],
-  steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁の赤いランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
+  steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁のランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
   saveSteal: [confirm, "盗塁成功", "一塁ランナーは二塁でセーフ！「確定」をタップして、今の投球と盗塁を一緒に記録しましょう。"],
   advanceTip: [".runner-button.runner-second", "進塁の理由に迷ったら", "まずはどの塁まで進んだか、アウトかセーフかを記録しましょう。理由はあとで修正できます。"],
@@ -44,7 +45,7 @@ const steps = {
   first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
   unassisted: [".base-first", "一塁手が自分で踏む", "ゴロを拾った一塁手が、バッターより先に一塁を踏みました。「ノーキャッチ」のまま、白い一塁ベースをタップしましょう。"],
   firstOut: [retire, "バッターはアウト", "一塁の吹き出しで「アウト」をタップしましょう。"],
-  home: [".runner-button.runner-third", "三塁ランナーがスタート", "一塁手がベースを踏んで2アウト。その間に三塁ランナーがホームを狙います。赤いランナーをホームまで動かしましょう。", "home"],
+  home: [".runner-button.runner-third", "三塁ランナーがスタート", "一塁手がベースを踏んで2アウト。その間に三塁ランナーがホームを狙います。ランナーをホームまで動かしましょう。", "home"],
   throwHome: [".pos-catcher", "一塁からホームへ送球", "まだ確定しません。一塁手がホームへ投げました。ボールを受けたキャッチャーの帽子「2」をタップしましょう。"],
   tagHome: ['[data-play-key="base-home"] .danger-text', "ホームでタッグアウト", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
   saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
@@ -176,8 +177,12 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
   pdfError: string; introTab?: TabKey; reviewHit: boolean; retryNoCatch: boolean; nextReady: boolean; onNext?: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
-  const [selector,title,message,destination]: Instruction = introTab ? intro[introTab] :
+  const [selector,rawTitle,rawMessage,destination]: Instruction = introTab ? intro[introTab] :
     retryNoCatch ? ['[data-call="hit"] .play-decision-actions button:first-child', "地面に落ちてから拾いました", "打球が一度でも地面に落ちたら「ノーキャッチ」を選びましょう。"] : steps[step];
+  const marks = useMarks();
+  const title = rawTitle.replace("「PB」","「"+marks.passed+"」");
+  const message = rawMessage.replace("「△」","「"+marks.foul+"」").replace("「PB」","「"+marks.passed+"」")
+    .replace("四角で囲んだ「5-3」", marks.sacBunt === "四角で囲む" ? "四角で囲んだ「5-3」" : "「5-3」の上の「"+marks.sacBunt+"」");
   const order = Object.keys(steps);
   const sheetTarget = step === "runnerPB" || step === "note" || step === "explain";
   const editing = step === "opponent" || step === "registerSecond";

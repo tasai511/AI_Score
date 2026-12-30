@@ -1,4 +1,7 @@
 ﻿import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SettingsButton } from "./Settings";
+import { useMarks } from "./preferences";
+import { defaultMarks, displayMark, reserveLabel, pitchSymbol, type Marks } from "./notation";
 import { bindSingleTap } from "./singleTap";
 import type { CSSProperties, Dispatch, KeyboardEvent, PointerEvent, SetStateAction } from "react";
 import type {
@@ -22,6 +25,7 @@ import { startCorrection, mergeCorrection, restoreCorrectionLineup } from "./cor
 import { fieldHint } from "./fieldHints";
 import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, ContactFlight, HIT_START_MS, type HitZone } from "./FieldMarks";
 import { downloadSheets } from "./scorePdf";
+import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./GameFiles";
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, practiceMemo, type OutputLesson } from "./Lesson";
@@ -155,6 +159,12 @@ const RUNNER_PROGRESS_RANK: Record<RunnerSource | RunnerDestination, number> = {
 };
 
 function ScoreMarkIcon({ type, className = "" }: { type: Exclude<PitchType, "strike">; className?: string }) {
+  const prefs = useMarks();
+  if (type !== "dead" && prefs[type] !== defaultMarks[type]) {
+    return <svg className="pitch-mark-icon" viewBox="-50 -50 100 100" aria-hidden="true">
+      {renderScorePitchSymbol(prefs[type], 0, 0, 1.15, type, "currentColor")}
+    </svg>;
+  }
   if (type === "swinging") {
     return (
       <svg className="pitch-mark-icon" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9">
@@ -190,9 +200,9 @@ function ScoreMarkIcon({ type, className = "" }: { type: Exclude<PitchType, "str
   }
 
   return (
-    <svg className={`pitch-mark-icon text-mark dead-mark ${className}`.trim()} viewBox="0 0 28 20" aria-hidden="true">
+    <svg className={`pitch-mark-icon text-mark dead-mark ${className}`.trim()} viewBox={prefs.dead.length > 2 ? "-5 0 38 20" : "0 0 28 20"} aria-hidden="true">
       <text x="14" y="10.5">
-        DB
+        {prefs.dead}
       </text>
     </svg>
   );
@@ -1044,6 +1054,7 @@ export function App() {
           onNewGame={() => handleStartNewGame()}
           onResumeGame={handleResumeGame}
           onDeleteGame={handleDeleteGame}
+          onImportGame={() => setGameIndex(loadGameIndex())}
           onRequestConfirm={requestConfirm}
         />
         {confirmDialogElement}
@@ -1624,23 +1635,28 @@ const SCORE_MATRIX_HIT_PATHS: Record<Exclude<HitType, "">, RunnerDestination[]> 
 function TimingTicks({ number, x, y, width, height }: {
   number: number; x: number; y: number; width: number; height: number;
 }) {
+  const ticks = useMarks().timing;
   const count = Math.max(1, Math.min(99, Math.trunc(number)));
   const sy = height / 267;
   const sx = Math.min(sy, width / (count * 208));
   return <g className="matrix-timing" data-timing={count}
     transform={`translate(${x} ${y}) scale(${sx} ${sy})`} fill="#111">
-    {Array.from({ length: count }, (_, i) => <text key={i} x={320 + (i - (count - 1) / 2) * 208}
+    {ticks !== defaultMarks.timing ? Array.from({length:count},(_,i) =>
+      <path key={i} transform={`translate(${(i-(count-1)/2)*208} 0)`}
+        d="M-28 112 Q55 5 -7 -18 C-85 -47 -34 -139 29 -103 Q105 -60 5 126 Z"/>)
+    : Array.from({ length: count }, (_, i) => <text key={i} x={320 + (i - (count - 1) / 2) * 208}
       y={680} style={{fontSize: 1000, dominantBaseline: "alphabetic"}}>′</text>)}
   </g>;
 }
 
 // All result/note/compound glyphs use the same quadrant-aware layout. Their
 // local artwork stays centered in its measured design box before positioning.
-function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
+function renderPlacedScoreMark(original: ScoreMarkPlacement, key: string, prefs: Marks, hit: HitType = "") {
+  const placement = displayMark(original, prefs, hit);
   const { mark, decoration, lines, x, y, scale, area } = placement;
   // Yomogi has generous internal whitespace. Enlarge only the lettering,
   // leaving the placement, circles, dots and base paths fixed.
-  const leftOnBase = mark.kind === "note" && mark.text === "l";
+  const leftOnBase = mark.kind === "note" && mark.text === "l" && prefs.lob === "ℓ";
   const inkScale = scoreInkScale(placement);
   const sacrifice = decoration === "sacrificeFly";
   const arcPath = decoration === "fly" || decoration === "buntFly" || sacrifice ? getFlyOutArcPath(mark) : undefined;
@@ -1649,7 +1665,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
   const textClass = mark.kind === "hitLocation" ? "matrix-hit-location" :
     mark.kind === "result" ? "matrix-play" :
     mark.kind === "out" ? "matrix-out" : "matrix-note";
-  const textFill = mark.kind === "hitLocation" && decoration !== "infield" ? "#e83b2e" :
+  const textFill = decoration === "score" || mark.kind === "hitLocation" && decoration !== "infield" ? "#e83b2e" :
     mark.text === "B" || mark.text === "IB" || mark.text === "HP" ? "#006fc9" : "#111";
 
   return (
@@ -1660,14 +1676,14 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
       data-mark={mark.text}
       transform={`translate(${x} ${y}) scale(${scale})`}
       aria-label={leftOnBase ? "残塁" : mark.text === "振逃" ? ("振り逃げ" + (mark.droppedStrikeCause ? " " + mark.droppedStrikeCause : "")) :
-        sacrifice ? "犠牲フライ " + mark.text :
-        decoration === "sacrificeBunt" ? "犠牲バント " + mark.text :
+        mark.sacrificeFly ? "犠牲フライ " + mark.text :
+        mark.sacrificeBunt ? "犠牲バント " + mark.text :
         mark.text.endsWith("FC") ? "野手選択 " + mark.text :
-        decoration === "swing" ? "空振り三振" : lines.map(line => line.text).join(" ") || mark.text}
+        mark.text === "SK" ? "空振り三振" : lines.map(line => line.text).join(" ") || mark.text}
       key={key}
     >
       {decoration === "score" && (
-        <circle className={`matrix-score-mark${mark.text === "E" ? " earned" : ""}`} cx="0" cy="0" r="86" />
+        <circle className={`matrix-score-mark${mark.text === "E" && !lines.length ? " earned" : ""}`} cx="0" cy="0" r="86" />
       )}
       {decoration === "rbi" && <circle cx="0" cy="0" r="109" fill="none" stroke="#111" strokeWidth="12" />}
       {decoration === "swing" && <circle className="matrix-swing" r="132" fill="none" stroke="#111" strokeWidth="14"/>}
@@ -1694,7 +1710,7 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
         <path className="matrix-infield-arc" d={INFIELD_ARC} fill="none" stroke="#e83b2e" strokeWidth="20" strokeLinecap="round" />
       )}
       {(decoration === "front" || decoration === "over") && (
-        <circle className="matrix-hit-dot" data-location={decoration} cx="0" cy={decoration === "front" ? 100 : -100} r="21" />
+        <circle className="matrix-hit-dot" data-location={decoration} cx={lines[0].text === mark.text ? 0 : 86} cy={decoration === "front" ? 100 : -100} r="21" />
       )}
       {leftOnBase ? (
         <path d="M-55 44 C-12 14 52 -40 41 -75 C29 -108 -26 -39 -31 22 C-37 87 -3 101 52 46"
@@ -1714,7 +1730,12 @@ function renderPlacedScoreMark(placement: ScoreMarkPlacement, key: string) {
   );
 }
 
-function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: number, key: string) {
+function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: number, key: string, color = "#111") {
+  if (symbol === "一" || symbol === "二重の×（NPB）") {
+    return <path key={key} aria-label={symbol} className="score-symbol" fill="none" stroke={color} strokeWidth="7" strokeLinecap="round"
+      transform={`translate(${x} ${y}) scale(${scale})`}
+      d={symbol === "一" ? "M-33 0H33" : "M-32 -32L32 32M-34 15L15 -34M-15 34L34 -15"}/>;
+  }
   // Use the same circle primitives in the live cell and PDF, independent of font support.
   if (symbol === "●") return <circle key={key} aria-label={symbol} className="score-symbol" cx={x} cy={y} r={25 * scale} />;
   if (symbol === "◎") return (
@@ -1724,22 +1745,24 @@ function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: num
     </g>
   );
   const glyph = symbol === "✕" ? "×" : symbol;
-  const size = glyph === "×" ? 108 : glyph === "○" ? 74 : glyph === "△" ? 82 : 140;
+  const size = glyph === "×" ? 108 : glyph === "○" ? 74 : glyph === "△" ? 82 : glyph === "V" ? 90 : 140;
   return (
-    <ScoreInk className="score-symbol" text={glyph} x={x} y={y} key={key} size={size * scale} />
+    <ScoreInk className="score-symbol" color={color} text={glyph} x={x} y={y} key={key} size={size * scale} />
   );
 }
 
 // Isolate the actual score glyph for the legend without its surrounding grid.
-function LegendSymbol({ mark }: { mark: ScoreCellMark }) {
+function LegendSymbol({ mark, hitType="single" }: { mark: ScoreCellMark; hitType?:HitType }) {
+  const prefs = useMarks();
   if (mark.kind === "pitch") {
-    return <svg viewBox="-50 -50 100 100">{renderScorePitchSymbol(mark.text, 0, 0, 1, mark.text)}</svg>;
+    return <svg viewBox="-50 -50 100 100">{renderScorePitchSymbol(pitchSymbol(mark.text,prefs), 0, 0, 1, mark.text)}</svg>;
   }
-  const visual = getScoreMarkVisual(mark, "single");
-  if (!visual) return null;
+  const base = getScoreMarkVisual(mark, hitType);
+  if (!base) return null;
+  const visual = reserveLabel(base,prefs,hitType);
   const height = Math.max(232, visual.height + 18);
   return <svg viewBox={[-height, -height / 2, height * 2, height].join(" ")}>
-    {renderPlacedScoreMark({ ...visual, x: 0, y: 0, scale: 1 }, "legend")}
+    {renderPlacedScoreMark({ ...visual, x: 0, y: 0, scale: 1 }, "legend",prefs,hitType)}
   </svg>;
 }
 
@@ -1748,6 +1771,7 @@ const matrixWidth = 1382;
 const outputColumnWidth = 1 + 57 * matrixWidth / (matrixWidth - 350);
 
 function DoublePlayBracket({ part, label = "DP" }: { part: DoublePlayPart; label?: "DP" | "TP" }) {
+  const prefs = useMarks();
   const paths = {
     top: "M1400 460 Q1450 462 1450 550 V898 Q1450 1002 1500 1025",
     middle: "M1500 0 Q1450 23 1450 127 V1025",
@@ -1760,7 +1784,7 @@ function DoublePlayBracket({ part, label = "DP" }: { part: DoublePlayPart; label
     <g className="matrix-double-play" data-part={part} fill="#171717">
       <path d={paths[part]} fill="none" stroke="#171717" strokeWidth="22" strokeLinecap="round" />
       {(part === "top" || part === "split") && (
-        <ScoreInk x={1600} y={912} width={207} size={178} outline={24} text={label} />
+        <ScoreInk x={1600} y={912} width={207} size={178} outline={24} text={label === "TP" ? prefs.tp : prefs.dp} />
       )}
     </g>
   );
@@ -1803,6 +1827,7 @@ function ScoreMatrixMarksLayer({
   pitchOffset?: number;
   pitchLayout: ReturnType<typeof layoutPitches>;
 }) {
+  const prefs = useMarks();
   const pitchMarks = marks.filter((mark) => mark.kind === "pitch");
   const advanceMarks = marks.filter((mark) => mark.kind === "advance" && mark.area);
   const relievers = pitching?.map(c => c.label).join("→");
@@ -1817,7 +1842,7 @@ function ScoreMatrixMarksLayer({
   const batterPath = buildBatterAdvancePathD(marks);
   const { symbolScale: pitchSymbolScale, yGap, columnCount } = pitchLayout;
   const placements = layoutScoreMarks(scoreDisplayMarks(marks, hitType), hitType, hitAreas,
-    laterPath ? arrowEntries.map(entry => entry.area) : [], showInningEndSlash);
+    laterPath ? arrowEntries.map(entry => entry.area) : [], showInningEndSlash, v => reserveLabel(v,prefs,hitType));
 
   return (
     <>
@@ -1843,7 +1868,7 @@ function ScoreMatrixMarksLayer({
               const pitchIndex = pitchOffset + index;
               const { x, y } = pitchLayout.pitch(pitchIndex);
               return <g key={index}>
-                {renderScorePitchSymbol(mark.text, x, y, pitchSymbolScale, mark.text)}
+                {renderScorePitchSymbol(pitchSymbol(mark.text,prefs), x, y, pitchSymbolScale, mark.text)}
                 {mark.timing && <TimingTicks number={mark.timing} {...pitchLayout.pitchTiming(pitchIndex, mark.timing)} />}
               </g>;
             })}
@@ -1866,7 +1891,7 @@ function ScoreMatrixMarksLayer({
             <path d="M 1232 1068 L 1446 800" />
           </g>
         )}
-        {placements.map((placement, index) => renderPlacedScoreMark(placement, `${placement.mark.kind}-${index}`))}
+        {placements.map((placement, index) => renderPlacedScoreMark(placement, `${placement.mark.kind}-${index}`,prefs,hitType))}
 
     </>
   );
@@ -1879,6 +1904,7 @@ function getPinchRuns(state: AppState, key?: string) {
 }
 
 function PinchRunMark({ base }: { base: BaseKey }) {
+  const {pr} = useMarks();
   const { x, y, path } = {
     first: { x: 1293, y: 510, path: "M 1130 510 q 10 -25 20 0" + " t 20 0".repeat(4) },
     second: { x: 856, y: 90, path: "M 856 246 q -25 -10 0 -20" + " t 0 -20".repeat(4) },
@@ -1886,7 +1912,7 @@ function PinchRunMark({ base }: { base: BaseKey }) {
   }[base];
   return <g className="pinch-run-wave" data-base={base} stroke="#db352c" strokeLinecap="round">
     <path d={path} fill="none" strokeWidth="16" />
-    <text x={x} y={y} fill="#db352c" strokeWidth="6" fontSize="136">R</text>
+    <text x={x} y={y} fill="#db352c" strokeWidth="6" fontSize={pr === "R" ? 136 : 100}>{pr}</text>
   </g>;
 }
 
@@ -1962,24 +1988,12 @@ function ScoreMatrixGraphic({
   );
 }
 
-function GameResult({ game }: { game: GameSummary }) {
-  const own = { name: game.ownTeamName, score: game.ownScore, cap: "assets/cap-red.svg" };
-  const opponent = { name: game.opponentTeamName, score: game.opponentScore, cap: "assets/cap-blue.svg" };
-  const [first, second] = game.battingSide === "bottom" ? [opponent, own] : [own, opponent];
-  return (
-    <span className="title-game-teams">
-      <span><img src={first.cap} alt="" />{first.name}</span>
-      <span className="title-game-score"><b>{first.score}</b>–<b>{second.score}</b></span>
-      <span><img src={second.cap} alt="" />{second.name}</span>
-    </span>
-  );
-}
-
 function TitleScreen({
   games, hint, onLesson,
   onNewGame,
   onResumeGame,
   onDeleteGame,
+  onImportGame,
   onRequestConfirm
 }: {
   games: GameSummary[];
@@ -1988,8 +2002,18 @@ function TitleScreen({
   onNewGame: () => void;
   onResumeGame: (id: string) => void;
   onDeleteGame: (id: string) => void;
+  onImportGame: () => void;
   onRequestConfirm: (message: string, onConfirm: () => void) => void;
 }) {
+  const picker = useRef<HTMLInputElement>(null);
+  const [action, setAction] = useState<FileAction | null>(null);
+  const [addedId, setAddedId] = useState("");
+  const added = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!addedId) return;
+    added.current?.focus({preventScroll: true});
+    added.current?.scrollIntoView({block: "nearest"});
+  }, [addedId]);
   const ordered = [...games].sort((a, b) => Number(a.id === sampleId) - Number(b.id === sampleId) || b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   return (
     <main className="phone-shell title-shell" aria-label="試合一覧">
@@ -2018,8 +2042,19 @@ function TitleScreen({
           </svg>
           試合一覧
         </h1>
-        <button type="button" className="title-new-game-button" onClick={onNewGame}>＋ 新規試合</button>
+        <div className="game-toolbar">
+          <input hidden type="file" accept=".json,application/json" ref={picker} onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) setAction({ mode: "import", file });
+          }}/>
+          <button type="button" className="game-import" onClick={() => picker.current?.click()}>
+            <TransferIcon mode="import"/>読み込み
+          </button>
+          <button type="button" className="title-new-game-button" onClick={onNewGame}>＋ 新規試合</button>
+        </div>
       </header>
+      <div className="title-tools">
       <button type="button" className={"lesson-link" + (hint ? " first-visit" : "")} onClick={onLesson}>
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/>
@@ -2029,23 +2064,32 @@ function TitleScreen({
           {hint && <small>タップして練習。記録は残りません。</small>}</span>
         <span aria-hidden="true">›</span>
       </button>
+      <SettingsButton Symbol={LegendSymbol}/>
+      </div>
       <section className="title-game-list" aria-label="試合一覧">
         {games.length === 0 && <div className="title-empty">
           <img alt="" src="assets/school-field.svg" />
           <p>保存された試合はまだありません。</p>
         </div>}
         {ordered.map(game => (
-          <div className="title-game-card" key={game.id}>
-            <button type="button" className="title-game-row" onClick={() => onResumeGame(game.id)}>
+          <div className="title-game-card" key={game.id} data-added={addedId === game.id || undefined}>
+            <button type="button" className="title-game-row" ref={addedId === game.id ? added : undefined}
+              onClick={() => onResumeGame(game.id)}>
               <span className="title-game-meta">
                 <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
                   <rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 9h16"/>
                 </svg>
                 {game.id === sampleId && <span className="sample-tag">サンプル</span>}
+                {game.id === addedId && <span className="added-tag" role="status">追加済み</span>}
                 {game.date ? game.date.replace(/-/g, "/") : "日付未設定"}
               </span>
               {game.event && <span className="title-game-event">{game.event}</span>}
               <GameResult game={game} />
+            </button>
+            <button type="button" className="game-export" aria-haspopup="dialog"
+              aria-label={game.date + " " + game.ownTeamName + " 対 " + game.opponentTeamName + " を書き出し"}
+              onClick={() => setAction({mode:"export", game})}>
+              <TransferIcon mode="export"/>書き出し
             </button>
             <button type="button" className="title-game-delete" aria-label="この試合を削除"
               onClick={() => onRequestConfirm(game.id === sampleId ? "サンプル試合を削除しますか？ 削除後は一覧に表示されません。" : "この試合の記録を削除しますか？", () => onDeleteGame(game.id))}>
@@ -2056,7 +2100,10 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v184</small>
+      <small className="app-version">v185</small>
+      {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
+        onRetry={() => { setAction(null); picker.current?.click(); }}
+        onAdded={id => { setAddedId(id); onImportGame(); }} />}
     </main>
   );
 }
@@ -2177,6 +2224,7 @@ interface SheetProps {
 
 function PlateMemo({state, practicing, onSave}: {state:AppState; practicing:boolean; onSave:(memo:string) => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const {passed} = useMarks();
   const input = useRef<HTMLTextAreaElement>(null);
   const [hasText, setHasText] = useState(false);
   return <>
@@ -2194,7 +2242,7 @@ function PlateMemo({state, practicing, onSave}: {state:AppState; practicing:bool
         <label htmlFor="plate-note" id="plate-memo-title">
           {state.game.inning}回{state.game.half}　{state.game.battingOrder}番の打席メモ
         </label>
-        {practicing && <p id="memo-guide" tabIndex={-1}>「PB」だけでは分からない暴投の内容を補足します。このまま「保存」をタップしましょう。</p>}
+        {practicing && <p id="memo-guide" tabIndex={-1}>「{passed}」だけでは分からない暴投の内容を補足します。このまま「保存」をタップしましょう。</p>}
         <textarea id="plate-note" ref={input} rows={practicing ? 3 : 4}
           aria-describedby={practicing ? "memo-guide" : undefined}
           onChange={practicing ? e => setHasText(Boolean(e.currentTarget.value.trim())) : undefined}
@@ -2386,6 +2434,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
 }
 
 function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
+  const prefs = useMarks();
   const order = teamKey === "own" ? state.ownOrder : state.opponentOrder;
   const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
   const records = entries.map(({entry}) => entry);
@@ -2500,7 +2549,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                   </td>
                   {positions.map((position, positionIndex) => (
                     <td className="output-col-position-cell" key={positionIndex}>
-                      {position ?? ""}
+                      {position === "H" ? prefs.ph : position === "R" ? prefs.pr : position ?? ""}
                     </td>
                   ))}
                   <td className="output-col-box">{player ? (player.batterBox === "left" ? "左" : "右") : ""}</td>
@@ -2521,7 +2570,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                               aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席の解説`}
                               aria-description={[
                                 pitcherChangeText(pitching),
-                                linkedOuts === "TP" ? "三重殺 TP" : linkedOuts === "DP" ? "併殺 DP" : "",
+                                linkedOuts === "TP" ? "三重殺 " + prefs.tp : linkedOuts === "DP" ? "併殺 " + prefs.dp : "",
                                 found.entry.hitType === "two-base" ? "二塁打" : found.entry.hitType === "three-base" ? "三塁打" : ""
                               ].filter(Boolean).join(" ") || undefined}
                               title={changed ? (found.entry.pinchHitFor ? "代打 " : "打者変更 ") + (found.entry.playerName || formatJerseyNumber(found.entry.jerseyNumber)) : undefined}
@@ -2808,6 +2857,7 @@ function FieldStage({
   onPlateActionLockChange: (locked: boolean) => void;
   setFieldSelection: Dispatch<SetStateAction<string | null>>;
 }) {
+  const {foul} = useMarks();
   type FieldDecision = "fly-out" | "out" | "safe" | "error" | "home-run";
   type FieldPoint = { x: number; y: number };
   type FieldTarget = {
@@ -6179,7 +6229,7 @@ function FieldStage({
           onClick={() => handleFieldTarget(makeFoulTarget(side))}
         >
           <svg className="foul-zone-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M10.49 4.95 Q12 2.33 13.51 4.95 L21.02 18 Q22.18 20.12 19.7 20.12 H4.3 Q1.82 20.12 2.98 18 Z"/>
+            <path d={foul === "V" ? "M3 4L12 20L21 4" : foul === "一" ? "M3 12H21" : "M10.49 4.95 Q12 2.33 13.51 4.95 L21.02 18 Q22.18 20.12 19.7 20.12 H4.3 Q1.82 20.12 2.98 18 Z"} style={foul === "△" ? undefined : {fill:"none",strokeWidth:2}}/>
           </svg>
         </button>
       ))}

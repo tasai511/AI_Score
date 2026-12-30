@@ -4236,3 +4236,72 @@ html:has(.score-legend[open]) { overflow: hidden; }
 @media (orientation: portrait) and (max-height: 600px) {
   .score-shell .score-view { --edge-gap: 0px; }
 }
+
+/* One file per saved game. Keep file actions separate from opening a game. */
+.game-toolbar, .game-import, .game-export, .game-file-dialog h2 {
+  display: flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.game-toolbar { gap: 9px; }
+.game-import, .game-export { font-weight: 700; background: transparent; }
+.game-import {
+  color: inherit; font-size: 14px; border-radius: 12px; border: 1px solid #fff9;
+  padding: 0 10px; min-height: 42px;
+}
+.game-export {
+  position: absolute; top: 0; right: 45px; height: 40px; padding: 0 9px;
+  color: var(--paper-green); font-size: 13px;
+}
+.game-export::after { content:""; position: absolute; right:0; width:1px; height:16px; background:#95afa480; }
+.game-import:active { background:#ffffff1c; }
+.game-export:active { opacity:.6; }
+.title-game-card { container-type: inline-size; }
+.title-game-card[data-added] { border-color: var(--paper-green); box-shadow: 0 3px var(--paper-green),0 0 0 3px #b9dec7; }
+.added-tag { color: white; background: var(--paper-green); padding: 3px 6px; border-radius: 6px; font-size: 11px; }
+@container (max-width: 320px) {
+  .title-game-meta { gap:5px; font-size:13px; }
+  .title-game-meta:has(span) svg { display:none; }
+  .game-export { font-size:12px; padding:0 6px; }
+}
+@media (max-width: 376px) {
+  .title-header { padding-inline:10px; gap:5px; }
+  .title-header h1 { font-size:18px; gap:4px; }
+  .title-header h1 svg { width:30px; }
+  .game-toolbar { gap:6px; }
+  .game-toolbar button { font-size:13px; padding-inline:7px; }
+}
+html:has(.game-file-dialog[open]) { overflow:hidden; }
+.game-file-dialog {
+  width:min(380px, 100vw - 24px); max-width:none;
+  max-height:calc(100dvh - 2 * max(16px, var(--safe-top), env(safe-area-inset-bottom, 0px)));
+  border:2px solid var(--paper-ink); padding:16px min(4vw, 17px); background:var(--paper); color:var(--paper-ink);
+  border-radius:18px; box-shadow:0 5px var(--paper-ink); overscroll-behavior:contain;
+}
+/* Long team names and events scroll independently of the confirmation buttons. */
+.game-file-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:14px; }
+.game-file-content { overflow:auto; overflow-wrap:anywhere; display:grid; gap:12px; }
+.game-file-dialog::backdrop { background:rgb(10 34 32 / 56%); }
+.game-file-dialog h2 { font-size:18px; gap:9px; margin:0; }
+.game-file-dialog h2 svg { width:22px; height:22px; }
+.game-file-dialog p { margin:0; font-size:14px; line-height:1.65; }
+.game-file-dialog p strong { display:block; color:#93510b; margin-bottom:4px; }
+.game-file-dialog p[role=alert] { color:#a32922; }
+.game-file-preview { container-type:inline-size; padding:10px 8px 0; border:1px solid #adc6b7; background:var(--paper-card); border-radius:12px; font-size:14px; }
+.game-file-date { font-weight:700; color:var(--paper-green); font-variant-numeric: tabular-nums; }
+.game-file-preview strong { display:block; margin-top:3px; overflow-wrap:anywhere; }
+.game-file-preview .title-game-teams { padding-inline:0; text-align:center; border-top:1px solid #b5c9bc; margin-top:9px; }
+.game-file-actions { display:grid; grid-template-columns:1fr 1.25fr; gap:9px; }
+.game-file-actions button {
+  font-size:14px; font-weight:700; padding:6px 1px; min-height:45px; border-radius:11px;
+  color:var(--paper-ink); background:var(--paper-card); border:2px solid var(--paper-ink);
+}
+.game-file-actions button:last-child { background:var(--paper-ink); color:var(--paper-card); }
+.game-file-actions button:disabled { opacity:.5; }
+@container (max-width: 295px) {
+  .game-file-preview .title-game-teams > span:not(.title-game-score) { font-size:12px; }
+  .game-file-preview .title-game-score { gap:3px; padding-inline:5px; }
+  .game-file-preview .title-game-score b { font-size:20px; }
+}
+@media (orientation: landscape) and (min-width: 500px) and (max-height: 540px) {
+  .game-file-dialog:has(.game-file-preview) { width:min(640px, 100vw - 2 * var(--side-inset) - 32px); }
+  .game-file-content:has(.game-file-preview) { grid-template-columns:5fr 4fr; align-items:center; gap:16px; }
+}

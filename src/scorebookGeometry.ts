@@ -473,9 +473,10 @@ function findSectorFit(rows: ScoreLayoutRow[], shape: SectorShape, targetU: numb
  * No mark is removed, moved to another base, or semantically changed. */
 export function layoutScoreMarks(
   marks: ScoreCellMark[], hitType: HitType,
-  ownAreas: readonly RunnerDestination[], laterAreas: readonly RunnerDestination[], showInningEndSlash = false
+  ownAreas: readonly RunnerDestination[], laterAreas: readonly RunnerDestination[], showInningEndSlash = false,
+  measure: (v:ScoreMarkVisual) => ScoreMarkVisual = v => v
 ): ScoreMarkPlacement[] {
-  const visuals = marks.map((mark) => getScoreMarkVisual(mark, hitType)).filter((visual): visual is ScoreMarkVisual => Boolean(visual));
+  const visuals = marks.map((mark) => getScoreMarkVisual(mark, hitType)).filter((visual): visual is ScoreMarkVisual => Boolean(visual)).map(measure);
   const placements: ScoreMarkPlacement[] = [];
   const areas: ScoreMarkArea[] = ["first", "second", "third", "home", "center"];
   for (const area of areas) {
