@@ -618,6 +618,35 @@ function makeWalkGame(count, startOrder = 1) {
   assert.deepEqual(choices(balk, "first", "second"), ["balk"]);
 }
 
+// A pickoff at first doesn't identify the advancing runner with the bases loaded.
+{
+  assert.equal(rules.automaticPickoffAdvance(makeWalkGame(1).state, "first"), "second");
+  assert.equal(rules.automaticPickoffAdvance(makeWalkGame(2).state, "first"), null);
+  const loaded = rules.refreshScoreLogWithRunners(makeWalkGame(3).state);
+  const { first, second, third } = loaded.game.runners;
+  const context = { livePitch: false, pickoff: true, errorAtBase: true };
+  for (const [from, to] of [["first", "second"], ["second", "third"], ["third", "home"]]) {
+    assert.equal(rules.automaticPickoffAdvance(loaded, from), null);
+    assert.deepEqual(rules.runnerAdvanceReasons(loaded, from, to, context), ["error"]);
+  }
+  const home = rules.moveRunnerToDestination(loaded, "third", "home", "error", undefined, "1-3E");
+  const tag = rules.formatBasePlay(["3", "2"], "home", "tag");
+  const out = rules.applyHomeRunnerOut(home, "third", tag, third.id);
+  for (const [play, isOut] of [[home, false], [out, true]]) {
+    const after = rules.confirmPlateAppearance(play, true);
+    assert.equal(after.game.ownScore, isOut ? 0 : 1);
+    assert.equal(after.game.outs, isOut ? 1 : 0);
+    assert.equal(after.game.battingOrder, loaded.game.battingOrder);
+    assert.deepEqual(after.plate.pitches, loaded.plate.pitches);
+    assert.deepEqual(after.game.runners, {first, second, third: null});
+    assert.deepEqual(after.scoreLog.slice(1).map(e => e.marks), loaded.scoreLog.slice(1).map(e => e.marks));
+    const marks = after.scoreLog[0].marks;
+    assert.ok(marks.some(m => m.area === "home" && m.text === (isOut ? "3-2 T.O" : "1-3E")));
+    assert.equal(marks.some(m => m.kind === "score"), !isOut);
+    assert.equal(marks.some(m => m.kind === "out"), isOut);
+  }
+}
+
 // One steal, then an error on the same play. The timing stays on S even
 // when the runner is tagged attempting the extra base.
 {

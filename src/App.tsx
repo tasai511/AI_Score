@@ -35,6 +35,7 @@ import {
   addDelivery, explainAtBat, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
   isBattingInterference,
+  automaticPickoffAdvance,
   runnerAdvanceReasons,
   advanceRunner,
   applyFieldOut,
@@ -498,7 +499,9 @@ export function App() {
   })();
   const latestHistorySnapshot = historyStackRef.current.length > 0 ? historyStackRef.current[historyStackRef.current.length - 1] : null;
   const scoreDisplayState = needsPlateConfirm && latestHistorySnapshot ? latestHistorySnapshot : state;
-  const scoreBoardState = liveScorePreviewActive ? state : scoreDisplayState;
+  // A provisional run must disappear as soon as that runner is called out.
+  const scoreBoardState = !liveScorePreviewActive ? scoreDisplayState
+    : pendingFieldOuts.some(out => out.destination === "home") ? pendingPlateState() : state;
   // Use the pre-play runners for identity, including runners now home or out.
   const runnerScoreBaseState = needsPlateConfirm && latestHistorySnapshot ? latestHistorySnapshot : state;
   const currentPitcher =
@@ -2079,7 +2082,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v177</small>
+      <small className="app-version">v178</small>
     </main>
   );
 }
@@ -3496,6 +3499,7 @@ function FieldStage({
 
   const pendingBunt = fieldZones.find(z => z.kind === "bt" && z.key === fieldSelection);
   const zoneStart = fieldPlay.nodes[0];
+  const pickoffError = zoneStart?.pickoff && zoneStart.decision === "error" ? zoneStart : null;
   const awaitingPickup = Boolean(zoneStart?.marker);
   const canSelectZone = !needsPlateConfirm && !fieldPlay.nodes.length && !state.plate.result &&
     !pitchAdvanceRequest && !runnerDrag && !advanceTarget && !manualAdvancePlay;
@@ -3758,7 +3762,7 @@ function FieldStage({
 
     if (pickoffModeActive) return getOccupiedBaseRunnerSource(destination);
 
-    // During the initial 360 ms the previous occupant is still in state.
+    // During the initial advance the previous occupant is still in state.
     // A quick tap must target the incoming runner, just as it will after the move.
     const animatingSource = getAnimatingRunnerSourceToDestination(destination);
     if (runnerAnimationTimerRef.current && animatingSource) return animatingSource;
@@ -4804,8 +4808,8 @@ function FieldStage({
     );
   }
 
-  const forcedAdvanceMs = 360;
-  function startForcedAdvanceAnimation(onComplete: () => void, contactDelay = 0) {
+  const hitRunMs = 450;
+  function startForcedAdvanceAnimation(onComplete: () => void, contactDelay?: number) {
     if (runnerAnimationTimerRef.current) window.clearTimeout(runnerAnimationTimerRef.current);
     const thirdRunnerWillScore = forcedBases.includes("third");
     setRunnerAnimations(buildForcedHitAdvanceAnimations().map(a => ({...a, contactDelay})));
@@ -4814,7 +4818,7 @@ function FieldStage({
       onComplete();
       setRunnerAnimations([]);
       runnerAnimationTimerRef.current = null;
-    }, forcedAdvanceMs);
+    }, contactDelay === undefined ? 360 : contactDelay + hitRunMs);
   }
 
   function startForcedHitAdvanceAnimation(hitLocation: string, contactDelay: number, onComplete?: () => void) {
@@ -5247,8 +5251,14 @@ function FieldStage({
     if (node.advanceReason === "passed-ball") return pitchThrowLabel(node, "tag");
     if (node.advanceReason === "error") {
       // An extra-base attempt after an error is a tag, not a caught stealing.
-      const relay = fieldPlay.nodes.slice(fieldPlay.nodes.findIndex(n => n.id === node.id) + 1)
+      // A throw after a pickoff can be entered before or after the runner's drag.
+      const start = pickoffError ?? node;
+      const relay = fieldPlay.nodes.slice(fieldPlay.nodes.findIndex(n => n.id === start.id) + 1)
         .filter(n => n.kind === "position").map(n => n.label);
+      if (pickoffError && relay.length === 1 && relay[0] === "2" && node.key === "base-home") {
+        // The bag tap already identifies the covering fielder (e.g. 3 at first).
+        relay.unshift(getForceOutCoveringPosition(getBaseDestinationFromKey(pickoffError.key)));
+      }
       return formatBasePlay(relay, getJudgementDestination(node), "tag") || "T.O";
     }
     if (node.kind === "base" && node.runnerSource !== "batter" && node.advanceReason === "steal") {
@@ -5547,6 +5557,10 @@ function FieldStage({
       });
     }
 
+    if (target.kind === "position" && target.label === "2" && pickoffError) {
+      const home = fieldPlay.nodes.find(n => n.key === "base-home" && n.advanceReason === "error" && !n.decision);
+      if (home) activateFieldDecisionNode(home.id);
+    }
     if (target.kind === "position" && target.label === "2" && fieldHitModeActive) {
       const homeDecisionSource = pendingHomeRunnerSource ?? getPendingHomeRunnerSource();
       if (homeDecisionSource) {
@@ -5720,11 +5734,13 @@ function FieldStage({
           : hasHitPlay() ? formatBasePlay(fieldingSequence(decidedNode), destination, "error") : undefined
         : undefined;
       if (decision === "error" && decidedNode.pickoff && !hasHitPlay() && runnerAlreadyThere && destination !== "home") {
-        // A pickoff error advances the runner from the occupied bag. It
-        // belongs to the next sector and does not add a delivery.
-        const label = getRunnerThrowOutResultLabel(decidedNode).replace(/ T\.O$/, "") + "E";
-        onRunnerMove(resolvedRunnerSource, getNextRunnerDestination(destination), "error", undefined, label);
-        onLiveScorePreview();
+        // Moving the targeted runner would push everyone ahead of them along.
+        // With multiple runners wait for the scorer to indicate who advanced.
+        const next = automaticPickoffAdvance(state, destination);
+        if (next) {
+          onRunnerMove(resolvedRunnerSource, next, "error", undefined, pickoffErrorLabel(decidedNode));
+          onLiveScorePreview();
+        }
       } else if (runnerAlreadyThere && throwErrorResultLabel) {
         beforeThrowError.current = { id: nodeId, state };
         onThrowErrorDecision(throwErrorResultLabel, destination, resolvedRunnerSource === "batter" ? undefined : resolvedRunnerId);
@@ -5745,6 +5761,10 @@ function FieldStage({
       }
       setManualAdvancePlay(null);
     }
+  }
+
+  function pickoffErrorLabel(node: FieldPlayNode) {
+    return getRunnerThrowOutResultLabel(node).replace(/ T\.O$/, "") + "E";
   }
 
   function getAdvanceTitle(source: RunnerSource, destination: RunnerDestination) {
@@ -5777,11 +5797,13 @@ function FieldStage({
       const reasons = runnerAdvanceReasons(state, source, destination, {
         livePitch: liveCountPending,
         pickoff: fieldPlay.nodes.some(n => n.pickoff),
-        errorAtBase: priorCall?.decision === "error"
+        errorAtBase: Boolean(pickoffError) || priorCall?.decision === "error"
       });
       if (!reasons.length) return;
       if (reasons.length === 1) {
-        applyAdvance(source, destination, reasons[0], priorCall?.stealErrorLabel);
+        const alreadyMoved = state.game.runners[source]?.scoreAdvances.some(a => a.playGroup === getCurrentAdvancePlayGroup(state));
+        const errorLabel = pickoffError && !alreadyMoved ? pickoffErrorLabel(pickoffError) : priorCall?.stealErrorLabel;
+        applyAdvance(source, destination, reasons[0], errorLabel);
         return;
       }
       choices.push(...reasons.map(advanceChoice));
@@ -6352,9 +6374,9 @@ function FieldStage({
 
       {runnerAnimations.map((animation) => {
         const style = {
-          ...(animation.contactDelay && {
+          ...(animation.contactDelay !== undefined && {
             animationDelay: `${animation.contactDelay}ms`,
-            animationDuration: `${forcedAdvanceMs - animation.contactDelay}ms`,
+            animationDuration: `${hitRunMs}ms`,
             animationFillMode: "both"
           }),
           left: `${animation.from.x}px`,

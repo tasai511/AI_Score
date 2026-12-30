@@ -1475,6 +1475,12 @@ export function getCurrentAdvancePlayGroup(state: AppState): ScorePlayGroup {
   return `play:${getCurrentScoreLogKey(state)}:${state.plate.confirmedPlayCount ?? 0}`;
 }
 
+/** With several runners a pickoff error doesn't tell us who actually ran. */
+export function automaticPickoffAdvance(state: AppState, base: BaseKey): RunnerDestination | null {
+  return state.game.runners[base] && Object.values(state.game.runners).filter(Boolean).length === 1
+    ? nextBaseMap[base] : null;
+}
+
 /** Only consider movements since the last confirmation. A different runner
  * can still steal on this pitch, including the second half of a double steal. */
 export function runnerAdvanceReasons(
@@ -1483,6 +1489,7 @@ export function runnerAdvanceReasons(
 ): AdvanceReason[] {
   const runner = state.game.runners[from];
   if (!runner || !canMoveRunnerForward(state, from, to)) return [];
+  if (context.pickoff && context.errorAtBase) return ["error"];
   const group = getCurrentAdvancePlayGroup(state);
   const previous = runner.scoreAdvances.find(a => a.destination === from && a.playGroup === group);
   const oneBase = nextBaseMap[from] === to;
