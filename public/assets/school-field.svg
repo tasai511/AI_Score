@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     width="1254" height="1254" preserveAspectRatio="none" viewBox="-50.6953125 247.078125 491.390625 491.390625"
+     width="1254" height="1380" preserveAspectRatio="none" viewBox="-50.6953125 197.703947 491.390625 540.764803"
      stroke="#153f3c" stroke-linejoin="round" stroke-linecap="round" fill="none">
   <defs>
     <pattern id="net" width="7" height="7" patternUnits="userSpaceOnUse">
@@ -8,15 +8,18 @@
     <pattern id="dots" width="4.5" height="4.5" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r=".66" stroke="none" fill="#153f3c"/>
     </pattern>
-    <path id="lawn" d="M-58 302Q195 217 448 302V687Q195 784 -58 687Z"/>
+    <path id="lawn" d="M-58 252.626Q195 167.626 448 252.626V687Q195 784 -58 687Z"/>
     <rect id="base" x="-10" y="-10" width="20" height="20" rx="1" transform="rotate(45)" fill="#fffdf3" stroke-width="1.6"/>
   </defs>
-  <rect x="-58" y="242" width="506" height="502" fill="#fff7e4" stroke="none"/>
+  <rect x="-58" y="193" width="506" height="551" fill="#fff7e4" stroke="none"/>
 
-  <!-- Low outfield fence, leaving room for the landing markers. -->
+  <!-- Extend the fence and lawn 126 artwork pixels beyond the original
+       field. Keep the bases, lines and mound together at their original scale. -->
+  <g transform="translate(0 -49.374178)">
   <path d="M-58 291Q195 206 448 291V310Q195 225 -58 310Z" fill="#87bca4" stroke="#245749" stroke-width="1.6"/>
   <path d="M-58 291Q195 206 448 291V306Q195 221 -58 306Z" fill="url(#net)" stroke="none"/>
   <path d="M-58 294Q195 209 448 294" stroke="#fff7e4" stroke-width="1.6"/>
+  </g>
 
   <!-- Grass and sideline shelter -->
   <use xlink:href="#lawn" stroke-width="1.9" fill="#b4ddd0"/>

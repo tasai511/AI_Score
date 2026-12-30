@@ -108,30 +108,32 @@ type CorrectionSession = {
 };
 
 const FIELD_IMAGE_WIDTH = 1254;
-const FIELD_IMAGE_HEIGHT = 1254;
+// Match the extended outfield in school-field.svg. All anchors, including
+// the hit markers in FieldMarks.tsx, use the same 1254 × 1380 coordinate space.
+const FIELD_IMAGE_HEIGHT = 1380;
 
 const FIELD_IMAGE_POINTS = {
-  "base-first": { x: 913.03, y: 726.39 },
-  "base-second": { x: 626.48, y: 455.05 },
-  "base-third": { x: 340.97, y: 726.39 },
-  "base-home": { x: 626.39, y: 1017.65 },
-  "foul-zone-left": { x: 274, y: 852 },
-  "foul-zone-right": { x: 980, y: 852 },
-  "foul-zone-back": { x: 627, y: 1192 },
-  "position-1": { x: 627, y: 747 },
-  "position-2": { x: 627, y: 1101 },
-  "position-3": { x: 849, y: 670 },
-  "position-4": { x: 757, y: 495 },
-  "position-5": { x: 405, y: 670 },
-  "position-6": { x: 497, y: 495 },
-  "position-7": { x: 260, y: 271 },
+  "base-first": { x: 913.03, y: 852.39 },
+  "base-second": { x: 626.48, y: 581.05 },
+  "base-third": { x: 340.97, y: 852.39 },
+  "base-home": { x: 626.39, y: 1143.65 },
+  "foul-zone-left": { x: 274, y: 978 },
+  "foul-zone-right": { x: 980, y: 978 },
+  "foul-zone-back": { x: 627, y: 1318 },
+  "position-1": { x: 627, y: 873 },
+  "position-2": { x: 627, y: 1227 },
+  "position-3": { x: 849, y: 796 },
+  "position-4": { x: 757, y: 621 },
+  "position-5": { x: 405, y: 796 },
+  "position-6": { x: 497, y: 621 },
+  "position-7": { x: 260, y: 304 },
   "position-8": { x: 627, y: 229 },
-  "position-9": { x: 994, y: 271 },
-  "runner-slot-first": { x: 1030, y: 755 },
-  "runner-slot-second": { x: 753, y: 348 },
-  "runner-slot-third": { x: 224, y: 755 },
-  "batter-box-left": { x: 682.85, y: 974 },
-  "batter-box-right": { x: 571.47, y: 974 }
+  "position-9": { x: 994, y: 304 },
+  "runner-slot-first": { x: 1030, y: 881 },
+  "runner-slot-second": { x: 753, y: 460 },
+  "runner-slot-third": { x: 224, y: 881 },
+  "batter-box-left": { x: 682.85, y: 1100 },
+  "batter-box-right": { x: 571.47, y: 1100 }
 } as const;
 
 function batterAsset(ownBatting: boolean) {
@@ -846,6 +848,12 @@ export function App() {
   const contactPending = Boolean(fieldSelection?.startsWith("bt-") ||
     (contactStarted && !isCurrentBatterPlateAppearanceComplete(state) &&
      !pendingFieldOuts.some(out => out.source === "batter")));
+  // Only remind the scorer about the automatic first step on a ball in play.
+  // A pending out can leave the batter's card on first until confirmation.
+  const showRunnerReminder = !practicing && needsPlateConfirm && contactStarted && !plateActionsLocked &&
+    isScorebookCurrentBatterRunner(state, state.game.runners.first) &&
+    state.game.outs + pendingFieldOuts.length < 3 &&
+    !pendingFieldOuts.some(out => out.source === "batter" || (out.runnerId && out.runnerId === state.game.runners.first?.id));
   const pendingCorrection = correctionActive && needsPlateConfirm ? pendingPlateState() : null;
   const endsPendingPlate = pendingCorrection && endsPlate(pendingCorrection);
   const lastCorrection = (() => {
@@ -1146,7 +1154,6 @@ export function App() {
 
             <FieldStage
               practicing={practicing}
-              confirmLabel={confirmLabel}
               thirdOut={state.game.outs + pendingFieldOuts.length >= 3}
               practiceDestination={lesson && lessonDestination(lesson)}
               previewRunnerChoices={lesson === "advanceTip"}
@@ -1183,7 +1190,7 @@ export function App() {
               onPlateActionLockChange={setPlateActionsLocked}
               />
 
-            <section className="pitch-buttons" aria-label="投球入力">
+            <section className="pitch-buttons" aria-label={showRunnerReminder ? "走塁の確認" : "投球入力"}>
               {([["swinging", "空振り"], ["looking", "見逃し"], ["ball", "ボール"], ["dead", "デッドボール"]] as const).map(([type, label]) => (
                 <button
                   key={type}
@@ -1198,6 +1205,12 @@ export function App() {
                   {label}
                 </button>
               ))}
+              {showRunnerReminder && (
+                <div className="runner-reminder" role="status">
+                  <strong>バッターはどこまで走った？</strong>
+                  <span>一塁までは自動。その先はランナーを動かそう</span>
+                </div>
+              )}
             </section>
 
             <section className="plate-actions" data-memo={needsPlateConfirm && !practicing || undefined} aria-label="plate actions">
@@ -2071,7 +2084,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v169</small>
+      <small className="app-version">v170</small>
     </main>
   );
 }
@@ -2748,7 +2761,6 @@ function RunnerScoreStrip({
 
 function FieldStage({
   practicing,
-  confirmLabel,
   thirdOut,
   previewRunnerChoices,
   practiceHomeThrow,
@@ -2784,7 +2796,6 @@ function FieldStage({
 }: {
   state: AppState;
   practicing: boolean;
-  confirmLabel: string;
   thirdOut: boolean;
   practiceDestination?: RunnerDestination | null;
   previewRunnerChoices: boolean;
@@ -3539,7 +3550,7 @@ function FieldStage({
     return {
       left: `${(point.x / FIELD_IMAGE_WIDTH) * 100}%`,
       top: key === "position-7" || key === "position-9"
-        ? `max(94px, ${point.y / FIELD_IMAGE_HEIGHT * 100}%)`
+        ? `max(80px, ${point.y / FIELD_IMAGE_HEIGHT * 100}%)`
         : `${point.y / FIELD_IMAGE_HEIGHT * 100}%`
     } as CSSProperties;
   }
@@ -3948,8 +3959,9 @@ function FieldStage({
     const left = fieldArtBox?.left ?? 0;
     const top = fieldArtBox?.top ?? 0;
     const placementBounds = {
-      left: Math.max(0, -left) + bubbleInset,
-      right: Math.min(fieldArtBox?.width ?? 0, (stage?.clientWidth ?? 0) - left) - bubbleInset,
+      // Use the side margins on short screens to keep the center fielder clear.
+      left: -left + bubbleInset,
+      right: (stage?.clientWidth ?? 0) - left - bubbleInset,
       top: Math.max(0, -top) + (practicing ? bubbleInset : 30),
       bottom: Math.min(fieldArtBox?.height ?? 0, (stage?.clientHeight ?? 0) - top) - bubbleInset
     };
@@ -5938,8 +5950,8 @@ function FieldStage({
     isScorebookCurrentBatterRunner(state, state.game.runners.first);
   const last = fieldPlay.nodes[fieldPlay.nodes.length - 1];
   const hint = !practicing && fieldHint({
-    confirmLabel, needsPlateConfirm, thirdOut, canRunOnThirdStrike, droppedStrikeCall,
-    hasRunners: Object.values(state.game.runners).some(Boolean),
+    needsPlateConfirm, thirdOut, canRunOnThirdStrike, droppedStrikeCall,
+    hasRunners: Object.values(state.game.runners).some(runner => runner && !isScorebookCurrentBatterRunner(state, runner)),
     runnerDrag: !runnerDrag ? undefined : runnerDrag.source === "batter" && !currentBatterIsOnBase ? "box" : "runner",
     choosingAdvance: Boolean(menu),
     pitchAdvancing: Boolean(pitchAdvanceRequest), deadBall: deadBallPending,
