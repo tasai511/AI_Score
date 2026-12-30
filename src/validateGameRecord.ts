@@ -119,3 +119,7 @@ const record = shape<GameRecord>({
 export function isGameRecord(value: unknown): value is GameRecord {
   return record(value);
 }
+
+export function isLineup(value: unknown): value is Player[] {
+  return lineup(value);
+}

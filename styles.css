@@ -156,15 +156,10 @@ input {
   font-weight: 900;
 }
 
-.order-team header strong {
-  overflow: hidden;
-  font-size: 0.98rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .own-team-header-controls {
   display: flex;
+  flex: 1;
+  justify-content: flex-end;
   min-width: 0;
   align-items: center;
   gap: 8px;
@@ -3192,7 +3187,41 @@ i.red {
   line-height: 30px;
   font-weight: 700;
 }
-.order-team header strong { color: var(--paper-ink); }
+.own-team-header-controls .team-name-input {
+  min-width: 0;
+  flex: 1;
+  max-width: 190px;
+}
+.own-team-header-controls .batting-side-select { flex: none; }
+.starting-order-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px 7px;
+  font-size: 12px;
+  color: var(--paper-green);
+}
+.starting-order-tools [role="alert"] { color: #a1241b; }
+.starting-order-tools button, .add-reserve {
+  border: 1px solid #94b4a7;
+  border-radius: 7px;
+  font-weight: 700;
+  color: var(--paper-green);
+  background: var(--paper-card);
+}
+.starting-order-tools button { font-size: 12px; padding: 6px 8px; flex-shrink: 0; }
+.add-reserve { font-size: 13px; margin: 8px; min-height: 35px; }
+.starting-order-tools button:active, .add-reserve:active {
+  color: var(--paper-card);
+  background: var(--paper-green);
+}
+@media (max-width: 360px) {
+  .starting-order-tools { padding-inline: 7px; font-size: 11px; }
+  .starting-order-tools button { padding-inline: 5px; font-size: 11px; }
+  .own-team-header-controls { gap: 5px; }
+  .own-team-header-controls .batting-side-select { padding-inline: 5px; }
+}
 .order-team .order-error[hidden] { display: none; }
 .order-error:not([hidden]) {
   padding: 3px 6px;
@@ -3246,7 +3275,7 @@ i.red {
   background: #e8efeb; color: #74847d; border-color: #cddbd3;
   box-shadow: none; cursor: default;
 }
-.own-order .bench-row { cursor: pointer; }
+.order-team .order-jersey.is-invalid { border-color: #a1241b; color: #a1241b; background: #ffe2d3; }
 .order-view .order-row.is-selected { background: #fff3bb; }
 .order-view .order-team button:is(.bench-swap, .order-position)[aria-pressed=true] {
   color: #473400; background: #ffda62; border-color: #bc850c;

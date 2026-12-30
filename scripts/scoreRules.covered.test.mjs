@@ -2366,6 +2366,74 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.deepEqual(new Set(storage.loadGameIndex().map(g => g.id)), new Set(["live", sampleId, sampleCopy, ...copies]));
   } finally { delete globalThis.window; }
 }
+
+// The saved starting order is independent of active matches and their substitutions.
+{
+  const {
+    addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, rememberStartingOrder, startingOrderKey
+  } = await importTypeScript("src/startingOrder.ts");
+  const files = new Map();
+  let full = false;
+  globalThis.window = { localStorage: {
+    getItem: k => files.get(k) ?? null,
+    setItem(k, v) {
+      if (full) throw new Error("Storage full");
+      files.set(k, v);
+    }
+  } };
+  try {
+    const first = newGameWithStarters();
+    assert.deepEqual(first, data.initialState);
+    const initial = startingOrderKey(first);
+    first.opponentTeam.name = "相手の名前";
+    first.opponentOrder[0].jerseyNumber = "22";
+    first.ownTeam.battingSide = "bottom";
+    assert.equal(rememberStartingOrder(first, initial), initial);
+    assert.equal(files.size, 0);
+    first.ownTeam = ownTeamWithName(first.ownTeam, "若葉クラブ");
+    assert.equal(first.ownTeam.shortName, undefined);
+    let rows = blankOwnOrder();
+    Object.assign(rows[0], { jerseyNumber: "0", name: "山田", batterBox: "left" });
+    Object.assign(rows[2], { jerseyNumber: "17", name: "田中" });
+    Object.assign(rows[9], { jerseyNumber: "21", name: "青木" });
+    rows = rules.assignPosition(rows, 2, "1");
+    for (let i = rows.length; i < data.maxOrderRows; i++) rows = addOwnReserve(rows);
+    assert.equal(new Set(rows.map(p => p.rowId)).size, data.maxOrderRows);
+    assert.equal(addOwnReserve(rows), rows);
+    const edited = rules.updateLineup(first, "own", rows);
+    const remembered = rememberStartingOrder(edited, initial);
+    assert.ok(remembered);
+    assert.equal(files.size, 1);
+    assert.ok(!remembered.includes("相手の名前"));
+    const second = newGameWithStarters();
+    assert.equal(second.ownTeam.name, "若葉クラブ");
+    assert.equal(second.ownTeam.battingSide, "top");
+    assert.deepEqual(second.ownOrder, edited.ownOrder);
+    assert.deepEqual(second.opponentTeam, data.initialState.opponentTeam);
+    assert.deepEqual(second.opponentOrder, data.initialState.opponentOrder);
+    assert.equal(second.game.currentBatterJerseyNumber, "0");
+    assert.equal(second.game.currentPitcherJerseyNumber, "17");
+    assert.equal(second.game.gameStarted, false);
+    assert.deepEqual(second.scoreLog, []);
+    const sub = rules.selectBenchBatter(second, second.ownOrder[9].rowId);
+    assert.equal(sub.ownOrder[0].name, "青木");
+    assert.equal(rememberStartingOrder(sub, remembered), remembered);
+    const played = rules.applyPitch(second, "ball");
+    const swapped = rules.updateLineup(played, "own", rules.exchangePlayers(played.ownOrder, 0, 9));
+    assert.equal(rememberStartingOrder(swapped, remembered), remembered);
+    assert.deepEqual(newGameWithStarters(), second);
+    full = true;
+    assert.equal(rememberStartingOrder(first, remembered), null);
+    assert.deepEqual(newGameWithStarters(), second);
+    const key = files.keys().next().value;
+    for (const invalid of ["{", "{}", JSON.stringify({ name:"x", rows: rows.slice(0,8) }),
+      JSON.stringify({ name:"x", rows: [...rows.slice(1), rows[1]] })]) {
+      files.set(key, invalid);
+      assert.deepEqual(newGameWithStarters(), data.initialState);
+    }
+  } finally { delete globalThis.window; }
+}
+
 {
   const { createSample } = await importTypeScript("src/sample.ts");
   const { startCorrection, mergeCorrection, restoreCorrectionLineup } = await importTypeScript("src/correction.ts");

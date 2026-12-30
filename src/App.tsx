@@ -30,7 +30,10 @@ import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, practiceMemo, type OutputLesson } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
-import { initialState } from "./data";
+import { initialState, maxOrderRows } from "./data";
+import {
+  addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, rememberStartingOrder, startingOrderKey
+} from "./startingOrder";
 import { buildBatterAdvancePathD, buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
 import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
@@ -68,7 +71,6 @@ import {
   getPitcherChanges, type PitcherChange,
   selectBenchBatter, assignPosition, exchangePlayers, changePitcher, updateLineup,
   getCurrentBatter,
-  getCurrentBattingIndex,
   getCurrentOpponentBatter,
   getCurrentOwnBatter,
   getCurrentScoreLogKey,
@@ -273,6 +275,9 @@ export function App() {
   const [hint, setHint] = useState(showFirstHint);
   const [saveFailed, setSaveFailed] = useState(false);
   const justLoaded = useRef(false);
+  // Opening a game or editing only the opponent must not replace the latest own order.
+  const lastOwnOrder = useRef("");
+  const [orderSaveFailed, setOrderSaveFailed] = useState(false);
   const practicing = currentGameId === practiceId;
   useEffect(() => { dismissFirstHint(); }, []);
   const [gameIndex, setGameIndex] = useState<GameSummary[]>(() => loadGameIndex());
@@ -324,15 +329,22 @@ export function App() {
     // An animated field play is provisional. Its verdict lives in the field
     // component, so never persist half of it as a completed play.
     if (needsPlateConfirm || pitchAdvanceRequest) return;
+    if (!state.game.gameStarted && !state.scoreLog.length) preAtBatSnapshotRef.current = stripScoreLog(state);
     const ok = saveGame(currentGameId, { notes, state, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current });
     setSaveFailed(!ok);
+    if (ok && currentGameId !== sampleId && !state.game.gameStarted) {
+      const saved = rememberStartingOrder(state, lastOwnOrder.current);
+      setOrderSaveFailed(saved === null);
+      if (saved !== null) lastOwnOrder.current = saved;
+    }
     setGameIndex(loadGameIndex());
   }, [state, preAtBatSnapshots, currentGameId, notes, correctionActive, needsPlateConfirm, pitchAdvanceRequest]);
 
   function handleStartNewGame(lesson = false) {
     setHint(false);
     const id = lesson ? practiceId : createNewGameId();
-    const freshState = lesson ? practiceState() : structuredClone(initialState);
+    const freshState = lesson ? practiceState() : newGameWithStarters();
+    lastOwnOrder.current = startingOrderKey(freshState);
     setShowIntro(lesson);
     if (lesson) {
       setOrderLesson("roster");
@@ -370,6 +382,7 @@ export function App() {
     if (!record) return;
     setHint(false);
     justLoaded.current = true;
+    lastOwnOrder.current = startingOrderKey(record.state);
     setOutputTeamKey(null);
     setNotes(record.notes ?? {});
     setState(record.state);
@@ -413,6 +426,7 @@ export function App() {
     setPreAtBatSnapshots([]);
     preAtBatSnapshotRef.current = stripScoreLog(initialState);
     setSaveFailed(false);
+    setOrderSaveFailed(false);
     justLoaded.current = false;
     setCurrentGameId(null);
     window.scrollTo(0,0);
@@ -624,7 +638,8 @@ export function App() {
   }
 
   function updateOrderValue(teamKey: TeamKey, rowId: string, field: keyof Player, value: string) {
-    updateTeamOrder(teamKey, rows => rows.map(row => row.rowId === rowId ? { ...row, [field]: value.trim() } : row));
+    const input = field === "name" ? value : value.trim();
+    updateTeamOrder(teamKey, rows => rows.map(row => row.rowId === rowId ? { ...row, [field]: input } : row));
   }
 
   function selectOrderRow(team: TeamKey, index: number, position?: string) {
@@ -784,16 +799,8 @@ export function App() {
   }
 
   function handleBatterBoxChange(box: BatterBox) {
-    setState((current) => {
-      const teamKey = getBattingTeamKey(current);
-      if (teamKey === "own") return current;
-
-      const battingIndex = getCurrentBattingIndex(current);
-      return {
-        ...current,
-        opponentOrder: current.opponentOrder.map((player, index) => (index === battingIndex ? { ...player, batterBox: box } : player))
-      };
-    });
+    if (currentBatter && currentBatter.batterBox !== box)
+      updateOrderValue(battingTeamKey, currentBatter.rowId, "batterBox", box);
   }
 
   function handleFieldPlayStarted(contact = false, bunt = false) {
@@ -991,7 +998,7 @@ export function App() {
   }
 
   const batterText = ownBatting
-    ? `${state.game.battingOrder}番 ${currentOwnBatter?.name ?? "未登録"}`
+    ? `${state.game.battingOrder}番 ${currentOwnBatter?.name.trim() || formatJerseyNumber(currentOwnBatter?.jerseyNumber) || "未登録"}`
     : `${state.game.battingOrder}番 ${formatPlayerLabel(currentOpponentBatter, state.game.currentOpponentBatterJerseyNumber) || "未登録"}`;
   const activePitcher = pitcherNumber(state);
   const pitchCount = useMemo(() => pitchingTotals(state, battingTeamKey, correctionActive).rows.get(activePitcher)?.total ?? 0,
@@ -1120,6 +1127,13 @@ export function App() {
               ...state, [confirmDialog.lineup.team === "own" ? "ownOrder" : "opponentOrder"]: confirmDialog.lineup.rows
             } : state}
             dragging={dragging}
+            rememberOrder={!practicing && currentGameId !== sampleId && !state.game.gameStarted}
+            orderSaveFailed={orderSaveFailed}
+            onClearPlayers={() => requestConfirm("自チームの選手を空欄にして、守備と左右打席を初期値に戻しますか？ チーム名とほかの試合の記録は残ります。", () => {
+              setSelected(null);
+              updateTeamOrder("own", blankOwnOrder, false);
+            })}
+            onAddReserve={!practicing ? () => updateTeamOrder("own", addOwnReserve, false) : undefined}
             ownPositionDuplicates={ownPositionDuplicates}
             opponentPositionDuplicates={opponentPositionDuplicates}
             selected={selected}
@@ -1314,7 +1328,7 @@ type OrderActions = {
 };
 
 function OrderView({
-  selected, selectOrderRow,
+  selected, selectOrderRow, rememberOrder, orderSaveFailed, onClearPlayers, onAddReserve,
   state,
   dragging,
   ownPositionDuplicates,
@@ -1326,6 +1340,10 @@ function OrderView({
 }: OrderActions & {
   state: AppState;
   dragging: { teamKey: TeamKey; rowId: string } | null;
+  rememberOrder: boolean;
+  orderSaveFailed: boolean;
+  onClearPlayers: () => void;
+  onAddReserve?: () => void;
   ownPositionDuplicates: Set<string>;
   opponentPositionDuplicates: Set<string>;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
@@ -1339,7 +1357,11 @@ function OrderView({
         <header>
           <span>自チーム</span>
           <div className="own-team-header-controls">
-            <strong>{state.ownTeam.name}</strong>
+            <input className="team-name-input" type="text" aria-label="自チーム名" placeholder="未設定"
+              value={state.ownTeam.name} onChange={event => {
+                const name = event.currentTarget.value;
+                setState(current => ({ ...current, ownTeam: ownTeamWithName(current.ownTeam, name) }));
+              }} />
             <select
               className="batting-side-select"
               aria-label="先攻後攻"
@@ -1357,6 +1379,11 @@ function OrderView({
             </select>
           </div>
         </header>
+        {rememberOrder && <div className="starting-order-tools">
+          {orderSaveFailed ? <span role="alert">次の試合用に保存できません</span> :
+            <span>試合前のオーダーを次回も使います</span>}
+          <button type="button" onClick={onClearPlayers}>選手をクリア</button>
+        </div>}
         <OrderError duplicates={ownPositionDuplicates} />
         <OrderList
           teamKey="own"
@@ -1369,6 +1396,8 @@ function OrderView({
           reorder={reorder}
           updateOrderValue={updateOrderValue}
         />
+        {onAddReserve && state.ownOrder.length < maxOrderRows &&
+          <button type="button" className="add-reserve" onClick={onAddReserve}>＋ 控え選手を追加</button>}
       </section>
 
       <section className="order-team opponent-order" aria-label="相手チームオーダー">
@@ -1437,6 +1466,7 @@ function OrderList({
   reorder: (teamKey: TeamKey, fromRowId: string, to: number) => void;
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
 }) {
+  const duplicateNumbers = getDuplicateValues(rows, "jerseyNumber");
   // Keep each player's DOM subtree intact until drop. Measure untransformed
   // slots once so the dragged row never becomes its own hit-test target.
   const gesture = useRef<{
@@ -1504,6 +1534,9 @@ function OrderList({
 
   return (
     <>
+      {duplicateNumbers.size > 0 && <p className="order-error" role="alert">
+        背番号 {[...duplicateNumbers].join("・")} が重複しています
+      </p>}
       <div className="order-instructions">出場選手<span>打順は上下にスライド　守備はタップ</span></div>
     <div className="order-list"
       onPointerMove={event => {
@@ -1533,12 +1566,11 @@ function OrderList({
         const isDragging = dragging?.teamKey === teamKey && dragging.rowId === player.rowId;
         return (
           <Fragment key={player.rowId}>
-          {index === 9 && <div className="order-instructions bench-title">控え選手<span>守備欄と控え選手をタップして交代</span></div>}
+          {index === 9 && <div className="order-instructions bench-title">控え選手<span>守備欄と「交代」をタップ</span></div>}
           <div
             data-order-row={player.rowId}
             data-order-team={teamKey}
             style={shift ? { transform: `translate3d(0,${shift}px,0)` } : undefined}
-            onClick={bench && teamKey === "own" ? () => selectOrderRow(teamKey,index) : undefined}
             className={`order-row${bench ? " bench-row" : ""}${active ? " is-selected" : ""}${isDragging ? " is-dragging" : ""}`}
           >
             {bench ? (
@@ -1563,43 +1595,28 @@ function OrderList({
               {position ? positionNumber + " " + position[0] : "＋"}
             </button>
             </>}
-            {teamKey === "own" ? (
-              <span className={`order-readonly order-batter-box batter-box-text ${player.batterBox}`}>
-                {player.batterBox === "right" ? "右" : "左"}
-              </span>
-            ) : (
-              <select
-                className={`order-input order-batter-box batter-box-text ${player.batterBox}`}
-                value={player.batterBox}
-                aria-label="打席"
-                onChange={(event) => updateOrderValue(teamKey, player.rowId, "batterBox", event.target.value as BatterBox)}
-              >
-                <option value="right">右</option>
-                <option value="left">左</option>
-              </select>
-            )}
-            {teamKey === "own" ? (
-              <>
-                <span className="order-readonly order-name">{player.name}</span>
-                <span className="order-readonly order-jersey">{formatJerseyNumber(player.jerseyNumber)}</span>
-              </>
-            ) : (
-              <>
-                <input
-                  className="order-input order-name"
-                  value={player.name}
-                  aria-label="名前"
-                  onChange={(event) => updateOrderValue(teamKey, player.rowId, "name", event.target.value)}
-                />
-                <input
-                  className="order-input order-jersey"
-                  value={player.jerseyNumber}
-                  inputMode="numeric"
-                  aria-label="背番号"
-                  onChange={(event) => updateOrderValue(teamKey, player.rowId, "jerseyNumber", event.target.value)}
-                />
-              </>
-            )}
+            <select
+              className={`order-input order-batter-box batter-box-text ${player.batterBox}`}
+              value={player.batterBox}
+              aria-label="打席"
+              onChange={(event) => updateOrderValue(teamKey, player.rowId, "batterBox", event.target.value)}
+            >
+              <option value="right">右</option>
+              <option value="left">左</option>
+            </select>
+            <input
+              className="order-input order-name"
+              value={player.name}
+              aria-label="名前"
+              onChange={(event) => updateOrderValue(teamKey, player.rowId, "name", event.target.value)}
+            />
+            <input
+              className={`order-input order-jersey${duplicateNumbers.has(player.jerseyNumber) ? " is-invalid" : ""}`}
+              value={player.jerseyNumber}
+              inputMode="numeric"
+              aria-label="背番号"
+              onChange={(event) => updateOrderValue(teamKey, player.rowId, "jerseyNumber", event.target.value)}
+            />
           </div>
           {active && !bench && (!position || rows.slice(0,9).some(p => !p.positionNumber) || duplicates.size > 0) &&
             <div className="position-options">
@@ -2100,7 +2117,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v185</small>
+      <small className="app-version">v186</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -3062,7 +3079,8 @@ function FieldStage({
   const previewHome = previewBases.includes("third") && !animatingRunnerSources.has("third");
   const ownSlot = {
     key: "own",
-    name: getBroadcastTeamName(state.ownTeam.name),
+    name: state.ownTeam.name === initialState.ownTeam.name
+      ? getBroadcastTeamName(state.ownTeam.name) : state.ownTeam.name.trim() || "自チーム",
     score: displayOwnScore
   };
   const opponentSlot = {
@@ -6686,7 +6704,9 @@ function PlayerDialog({
 
         {showOwnPitchers && (
           <div className="bench-player-list">
-            {state.ownOrder.map((player, index) => (
+            {!state.ownOrder.some(p => p.name || p.jerseyNumber) &&
+              <div className="empty-bench-message">オーダーで選手を登録してください</div>}
+            {state.ownOrder.map((player, index) => (player.name || player.jerseyNumber) && (
               <button className="bench-player-button" data-player={player.rowId} type="button" key={player.rowId} onClick={() => setOwnPitcher(player)}>
                 <span>{formatJerseyNumber(player.jerseyNumber)}</span>
                 <strong>{player.name}</strong>
