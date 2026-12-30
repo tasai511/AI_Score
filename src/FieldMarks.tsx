@@ -1,3 +1,5 @@
+import { useLayoutEffect, useState } from "react";
+
 // Coordinates are relative to the 1254 × 1380 field artwork, shared with the bases and caps.
 type Point = { x: number; y: number };
 export type HitZone = Point & {
@@ -34,13 +36,50 @@ export function ZoneIcon({zone}: {zone: HitZone}) {
     : <svg width="40" height="39" viewBox="-20 -19.5 40 39" aria-hidden="true"><ellipse rx="15" ry="7"/></svg>;
 }
 
-export function BallAtPoint({point, picked, left}: {point: Point; picked: boolean; left?: boolean}) {
-  return <svg className={"field-ball" + (picked ? " picked" : "")} data-left={left || undefined} aria-hidden="true"
+export function BallAtPoint({point, picked, left, pitch}: {point: Point; picked: boolean; left?: boolean; pitch?: boolean}) {
+  return <svg className={"field-ball" + (picked ? " picked" : "") + (pitch ? " pitch-flight-ball" : "")} data-left={left || undefined} aria-hidden="true"
     viewBox="-16 -16 32 32" style={{left:point.x, top:point.y}} strokeLinecap="round">
     {!picked && <circle r="14" stroke="#fffdf3" strokeWidth="1.3" fill="#ffd15c"/>}
     <circle r="9.15" fill="#fffdf3" stroke="#163e3a" strokeWidth="1.55"/>
     <path d="M-8 -4C-2.6 -3 -1 4 -2 8M2 -8C1 -1 4 3 8 4" fill="none" stroke="#dd4932" strokeWidth="1.5"/>
   </svg>;
+}
+
+// Animate only the artwork. A pitch must never count as a fielding throw.
+export function PitchFlight({ delivered, x, pitcherY, catcherY, scale }: {
+  delivered: boolean; x: number; pitcherY: number; catcherY: number; scale: number;
+}) {
+  // A remount (e.g. rotating the phone) should show an already delivered pitch at the catcher.
+  const [progress, setProgress] = useState(delivered ? 1 : 0);
+  useLayoutEffect(() => {
+    if (!delivered || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setProgress(delivered ? 1 : 0);
+      return;
+    }
+    if (progress === 1) return;
+    // Start the clock on the first frame, even if updating the score took a while.
+    let start: number | undefined;
+    let frame: number;
+    const move = (now: number) => {
+      start ??= now;
+      const fraction = Math.min(1, (now - start) / 300);
+      setProgress(fraction);
+      if (fraction < 1) frame = requestAnimationFrame(move);
+    };
+    frame = requestAnimationFrame(move);
+    return () => cancelAnimationFrame(frame);
+  }, [delivered]);
+
+  const y = pitcherY + 10 * scale + (catcherY - pitcherY) * progress;
+  const startY = pitcherY + 14 * scale;
+  const endY = y - 12 * scale;
+  return <>
+    {endY > startY && <svg className="field-play-lines" aria-hidden="true">
+      <path className="field-play-line throw pitch-flight-line" markerEnd="url(#field-throw-arrow)"
+        d={`M ${x} ${startY} V ${endY}`} />
+    </svg>}
+    <BallAtPoint point={{x,y}} picked pitch />
+  </>;
 }
 
 export function zoneHitPath(from: Point, to: Point, fly: boolean) {

@@ -20,7 +20,7 @@ import type {
 } from "./types";
 import { startCorrection, mergeCorrection, restoreCorrectionLineup } from "./correction";
 import { fieldHint } from "./fieldHints";
-import { fieldZones, ZoneIcon, BallAtPoint, zoneHitPath, type HitZone } from "./FieldMarks";
+import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, zoneHitPath, type HitZone } from "./FieldMarks";
 import { downloadSheets } from "./scorePdf";
 import { ScoreLegend } from "./ScoreLegend";
 import { ScoreInk } from "./ScoreInk";
@@ -2079,7 +2079,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v175</small>
+      <small className="app-version">v176</small>
     </main>
   );
 }
@@ -6025,12 +6025,20 @@ function FieldStage({
       : point;
   }
 
-  // Only a hit or a throw puts a ball on the field. A runner's drag also
-  // creates a base node but must never move the ball away from its fielder.
+  // A runner's drag creates a base node but does not transfer the ball.
+  // A hit or an actual throw takes over from the pitch immediately.
   function fieldBall() {
-    if (homeRunPlayLocked || homeRunAnimating) return null;
+    if (!fieldArtBox || homeRunPlayLocked || homeRunAnimating) return null;
     if (pendingBunt) return <BallAtPoint point={landingPoint(pendingBunt)} picked={false}/>;
-    if (!fieldPlay.ballNodeId) return null;
+    if (!fieldPlay.ballNodeId) {
+      // Both caps share the center line. Keep the pitch clear of the batter.
+      const side = currentBatterBox === "left" ? -1 : 1;
+      return <PitchFlight delivered={pendingPitchContext !== null}
+        x={fieldArtBox.width / 2 + side * 13 * iconScale}
+        pitcherY={FIELD_IMAGE_POINTS["position-1"].y * fieldArtBox.height / FIELD_IMAGE_HEIGHT}
+        catcherY={FIELD_IMAGE_POINTS["position-2"].y * fieldArtBox.height / FIELD_IMAGE_HEIGHT}
+        scale={iconScale} />;
+    }
     const holder = last && isFoulCatchNode(last) ? last : getCurrentBallHolderNode();
     if (!holder) return null;
     const moving = positionMovePoints[holder.id];
