@@ -2,13 +2,13 @@ import { useMarks } from "./preferences";
 import { useLayoutEffect, useRef } from "react";
 import { bindSingleTap } from "./singleTap";
 import { initialState } from "./data";
-import type { AppState, RunnerDestination, TabKey } from "./types";
+import type { AppState, BatterBox, RunnerDestination, TabKey } from "./types";
 
 const confirm = ".plate-confirm-button";
 const retire = '[data-play-key="base-first"] .danger-text';
 const sheet = '.score-paper[aria-hidden="false"]';
 export const practiceMemo = "2球目は暴投で二塁ランナーが三塁へ";
-type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination];
+type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination | BatterBox];
 const intro = {
   order: ['[data-tab="order"]', "試合前は「オーダー」", "打順や守備位置を決めます。まだ決まっていなければ、試合が始まってからでも入力できます。"],
   score: ['[data-tab="score"]', "試合中は「スコア入力」", "投球や打球、ランナーの動きを見たままタップして記録します。"],
@@ -62,6 +62,7 @@ const steps = {
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   registerSecond: [".opponent-batter-form", "未登録の選手が打席に立ちました", "背番号がわかれば登録しましょう。わからなければスキップできます。ここでは背番号「2」を入力して「登録」をタップしましょう。"],
+  leftBox: [".batter-runner-button", "相手の2番は左打ち", "バッターを指で押さえて、ホームベースの右側にある左打席まで動かして離しましょう。", "left"],
   over: [".hit-zone.position-8-over", "打球がセンターの頭を越えた！", "サークルは「どこに飛んだか」、帽子は「誰が捕ったか」を表します。まずは「8」の奥のサークルをタップしましょう。"],
   pickup: [".pos-center", "誰が捕った？", "センターがワンバウンドで捕りました。帽子の「8」をタップしましょう。地面に落ちる前に捕ったときだけ、続けて「アウト」を選びます。"],
   double: [".runner-button.runner-first", "一塁を回って二塁へ", "今回はワンバウンドで拾ったので、打球のボタンは押しません。一塁で止まっているランナーを二塁まで動かしましょう。", "second"],
@@ -144,6 +145,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       return out || selection === "position-3" ? "saveFoulFly" : "catchFoul";
     case 4:
       if (dialog === "register" || (!state.opponentOrder[1].jerseyNumber && !state.promptedBatterKeys.length)) return "registerSecond";
+      if (state.opponentOrder[1].batterBox !== "left") return "leftBox";
       if (!pending) return "over";
       if (runners.second) return "saveDouble";
       return selection === "position-8-over" ? "pickup" : "double";
@@ -251,7 +253,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       const rect = el?.getBoundingClientRect();
       const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
       const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top) : rect;
-      const base = destination ? document.querySelector(".base-" + destination)?.getBoundingClientRect() : null;
+      const boxTarget = destination === "left" || destination === "right";
+      const base = destination ? document.querySelector((boxTarget ? ".batter-box-" : ".base-") + destination)?.getBoundingClientRect() : null;
       // Measure the target and overlay origin in the same coordinate space.
       // iOS standalone can offset fixed layers by the status bar after rotation.
       const anchor = origin.current?.getBoundingClientRect();
@@ -288,8 +291,11 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
             const x = base.left+base.width/2, y = base.top+base.height/2;
             const vx = x-r.left-r.width/2, vy = y-r.top-r.height/2;
             const angle = Math.atan2(vy,vx)*180/Math.PI;
-            path.current.querySelector("g")!.setAttribute("transform", `translate(${x+dx} ${y+dy}) rotate(${angle})`);
-            path.current.querySelector("line")!.setAttribute("x1", String(25-Math.hypot(vx,vy)));
+            const distance = Math.hypot(vx,vy);
+            // The two batter's boxes are closer together than a full-sized arrow.
+            const scale = boxTarget && distance > 0 ? Math.min(1, distance / 68) : 1;
+            path.current.querySelector("g")!.setAttribute("transform", `translate(${x+dx} ${y+dy}) rotate(${angle}) scale(${scale})`);
+            path.current.querySelector("line")!.setAttribute("x1", String(25-distance/scale));
           }
           if (other) {
             delete coach.dataset.side;

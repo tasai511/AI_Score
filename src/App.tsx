@@ -1,5 +1,5 @@
-﻿import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SettingsButton } from "./Settings";
+﻿import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SettingsButton, TeamColorDialog } from "./Settings";
 import { useMarks } from "./preferences";
 import { defaultMarks, displayMark, reserveLabel, pitchSymbol, type Marks } from "./notation";
 import { bindSingleTap } from "./singleTap";
@@ -34,8 +34,8 @@ import { initialState, maxOrderRows } from "./data";
 import {
   addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, rememberStartingOrder, startingOrderKey
 } from "./startingOrder";
-import { buildBatterAdvancePathD, buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
-import type { ScoreMarkPlacement } from "./scorebookGeometry";
+import { buildBatterAdvancePathD, buildLaterAdvancePathD, correctionGuide, SCORE_MATRIX_HIT_PATHS, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
+import type { ScoreMarkArea, ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
@@ -1351,11 +1351,14 @@ function OrderView({
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
   setState: Dispatch<SetStateAction<AppState>>;
 }) {
+  const [colorSide, setColorSide] = useState<TeamKey | null>(null);
   return (
     <section className="view order-view">
+      {colorSide && <TeamColorDialog side={colorSide} onClose={() => setColorSide(null)} />}
       <section className="order-team own-order" aria-label="自チームオーダー">
         <header>
-          <span>自チーム</span>
+          <button type="button" className="team-color-button" aria-haspopup="dialog"
+            aria-label="自チームの帽子の色を変更" onClick={() => setColorSide("own")}>自チーム</button>
           <div className="own-team-header-controls">
             <input className="team-name-input" type="text" aria-label="自チーム名" placeholder="未設定"
               value={state.ownTeam.name} onChange={event => {
@@ -1402,7 +1405,8 @@ function OrderView({
 
       <section className="order-team opponent-order" aria-label="相手チームオーダー">
         <header>
-          <span>相手チーム</span>
+          <button type="button" className="team-color-button" aria-haspopup="dialog"
+            aria-label="相手チームの帽子の色を変更" onClick={() => setColorSide("opponent")}>相手チーム</button>
           <input
             className="team-name-input"
             type="text"
@@ -1640,13 +1644,6 @@ const SCORE_MATRIX_BASE_PATHS: Record<RunnerDestination, { x1: number; y1: numbe
   home: { x1: 532, y1: 510, x2: 856, y2: 834 }
 };
 
-const SCORE_MATRIX_HIT_PATHS: Record<Exclude<HitType, "">, RunnerDestination[]> = {
-  single: ["first"],
-  "two-base": ["first", "second"],
-  "three-base": ["first", "second", "third"],
-  "home-run": ["first", "second", "third", "home"]
-};
-
 // The Yomogi prime (U+2032) sits at the top left of a full-width character.
 // Center its ink, not its 1000-unit advance, and keep repeated primes together.
 function TimingTicks({ number, x, y, width, height }: {
@@ -1825,6 +1822,28 @@ function PitcherChangeMarks({ changes, layout, marks }: {
   });
 }
 
+// One arrow can span several bases. Keep its original shape in the
+// untouched corners even after the start of the play has been replaced.
+function CorrectionArrows({ covered, paths }: { covered: ReadonlySet<ScoreMarkArea>; paths: string[] }) {
+  const id = useId();
+  const corners = (["first", "second", "third", "home"] as const).filter(area => !covered.has(area));
+  if (!corners.length) return null;
+  return <>
+    <defs>
+      <clipPath id={id}>
+        {corners.map(area => <rect key={area}
+          x={area === "first" || area === "second" ? 856 : 350}
+          y={area === "first" || area === "home" ? 510 : 0}
+          width={area === "first" || area === "second" ? 526 : 506}
+          height={area === "first" || area === "home" ? 515 : 510} />)}
+      </clipPath>
+    </defs>
+    <g className="matrix-advance-arrows" clipPath={`url(#${id})`}>
+      {paths.map(d => <path key={d} d={d} />)}
+    </g>
+  </>;
+}
+
 function ScoreMatrixMarksLayer({
   marks,
   hitType = "",
@@ -1833,6 +1852,7 @@ function ScoreMatrixMarksLayer({
   leftDP,
   pitching,
   pitchOffset = 0,
+  covered,
   pitchLayout
 }: {
   marks: ScoreCellMark[];
@@ -1842,6 +1862,7 @@ function ScoreMatrixMarksLayer({
   leftDP?: DoublePlayPart;
   pitching?: PitcherChange[];
   pitchOffset?: number;
+  covered?: ReadonlySet<ScoreMarkArea>;
   pitchLayout: ReturnType<typeof layoutPitches>;
 }) {
   const prefs = useMarks();
@@ -1857,6 +1878,7 @@ function ScoreMatrixMarksLayer({
     .map((mark) => ({ area: mark.area as RunnerDestination, group: mark.playGroup }));
   const laterPath = buildLaterAdvancePathD(arrowEntries);
   const batterPath = buildBatterAdvancePathD(marks);
+  const arrows = [batterPath, laterPath].filter(Boolean);
   const { symbolScale: pitchSymbolScale, yGap, columnCount } = pitchLayout;
   const placements = layoutScoreMarks(scoreDisplayMarks(marks, hitType), hitType, hitAreas,
     laterPath ? arrowEntries.map(entry => entry.area) : [], showInningEndSlash, v => reserveLabel(v,prefs,hitType));
@@ -1864,10 +1886,11 @@ function ScoreMatrixMarksLayer({
   return (
     <>
         <g className="matrix-advance-lines">
-          {hitAreas.map(area => <line {...SCORE_MATRIX_BASE_PATHS[area]} key={area} />)}
+          {hitAreas.filter(area => !covered?.has(area)).map(area => <line {...SCORE_MATRIX_BASE_PATHS[area]} key={area} />)}
         </g>
-        {batterPath && <g className="matrix-advance-arrows"><path d={batterPath} /></g>}
-        {laterPath && <g className="matrix-advance-arrows"><path d={laterPath} /></g>}
+        {covered && arrows.length > 0
+          ? <CorrectionArrows covered={covered} paths={arrows} />
+          : arrows.map(d => <g className="matrix-advance-arrows" key={d}><path d={d} /></g>)}
         {doublePlay && <DoublePlayBracket part={doublePlay} label={multipleOutLabel(marks.find(m => m.kind === "out")?.playGroup)} />}
         {pitching?.[0]?.afterPitch === 0 && (
           <path className="pitcher-change-wave" data-after-pitch="0" stroke="#db352c" strokeWidth="19" fill="none"
@@ -1902,13 +1925,13 @@ function ScoreMatrixMarksLayer({
             })}
           </g>
         </g>
-        {showInningEndSlash && (
+        {showInningEndSlash && !covered?.has("center") && (
           <g className="matrix-inning-end-slash">
             <path d="M 1180 1068 L 1394 800" />
             <path d="M 1232 1068 L 1446 800" />
           </g>
         )}
-        {placements.map((placement, index) => renderPlacedScoreMark(placement, `${placement.mark.kind}-${index}`,prefs,hitType))}
+        {placements.filter(p => !covered?.has(p.area)).map((placement, index) => renderPlacedScoreMark(placement, `${placement.mark.kind}-${index}`,prefs,hitType))}
 
     </>
   );
@@ -1963,12 +1986,8 @@ function ScoreMatrixGraphic({
   const recordedHit = getScoreHitType(marks, hitType);
   const hitName = recordedHit === "two-base" ? "二塁打" : recordedHit === "three-base" ? "三塁打" : undefined;
   const mainPitchCount = marks.filter((mark) => mark.kind === "pitch").length;
-  const mainHasOutcome = marks.some((mark) => mark.kind !== "pitch" && mark.kind !== "timing" && !(mark.kind === "advance" && mark.area === "pitch"));
-  const ghostPitchRemainder = (ghostMarks ?? []).filter((mark) => mark.kind === "pitch").slice(mainPitchCount);
-  const ghostOutcomeMarks = mainHasOutcome ? [] : (ghostMarks ?? []).filter((mark) => mark.kind !== "pitch");
-  const ghostLayerMarks = [...ghostPitchRemainder, ...ghostOutcomeMarks];
-  const pitchLayout = layoutPitches(mainPitchCount + ghostPitchRemainder.length,
-    ghostLayerMarks.length ? [...marks, ...ghostLayerMarks] : marks);
+  const guide = ghostMarks && correctionGuide(marks, recordedHit, ghostMarks, mainPitchCount);
+  const pitchLayout = layoutPitches(guide?.totalPitches ?? mainPitchCount, guide ? [...marks, ...guide.marks] : marks);
 
   return (
     <div className={`score-matrix ${className}`.trim()} data-hit-type={recordedHit || undefined} title={hitName}>
@@ -1987,12 +2006,13 @@ function ScoreMatrixGraphic({
         <img src="assets/score_matrix.png" alt="" />
       )}
       <svg className="matrix-overlay" viewBox={`0 0 ${matrixWidth} 1025`} preserveAspectRatio={paper ? "none" : undefined} aria-hidden="true">
-        {ghostLayerMarks.length > 0 && (
+        {guide && guide.marks.length > 0 && (
           <g className="matrix-ghost">
             <ScoreMatrixMarksLayer
-              marks={ghostLayerMarks}
-              hitType={mainHasOutcome ? "" : ghostHitType}
-              showInningEndSlash={!mainHasOutcome && ghostShowInningEndSlash}
+              marks={guide.marks}
+              covered={guide.covered}
+              hitType={ghostHitType}
+              showInningEndSlash={ghostShowInningEndSlash && !showInningEndSlash}
               pitchOffset={mainPitchCount}
               pitchLayout={pitchLayout}
             />
@@ -2117,7 +2137,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v191</small>
+      <small className="app-version">v192</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2837,7 +2857,7 @@ function FieldStage({
   state: AppState;
   practicing: boolean;
   thirdOut: boolean;
-  practiceDestination?: RunnerDestination | null;
+  practiceDestination?: RunnerDestination | BatterBox | null;
   previewRunnerChoices: boolean;
   practiceHomeThrow: boolean;
   practiceFoulCatch: boolean;
@@ -3369,7 +3389,7 @@ function FieldStage({
       };
       const drop = getNearestDrop(stagePoint);
       if (!drop) return;
-      if (practiceDestination && (drop.kind !== "base" || drop.destination !== practiceDestination)) return;
+      if (practiceDestination && (drop.kind === "box" ? drop.box : drop.destination) !== practiceDestination) return;
 
       if (currentDrag.source === "batter" && canRunOnThirdStrike) {
         if (drop.kind === "base" && drop.destination === "first") {

@@ -2756,13 +2756,14 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     } else if (area !== "first" && area !== "home" && (!samePlay || note === "P" || note === "S") && (path?.arrow || why || order)) {
       let cause = why ? why + "で" : order ? order + "番の打席で" : "";
       // The runner may have stolen a base earlier in this same at-bat.
-      // Only describe the grounder on the linked advance with no other reason.
+      // Only use the linked batter's play when the advance has no other reason.
       if (order && !why && typeof path?.playGroup === "string" && path.playGroup.startsWith("play:")) {
         const key = path.playGroup.split(":")[1];
         const batter = records.find(e => e.battingOrder === order && getScoreLogKey(e) === key);
         const ground = batter?.marks.find(m => m.kind === "fielderOut" && m.area === "first" && !m.flyOut);
-        if (ground) cause = groundCause(order, ground.text) || cause;
-        if (batter?.marks.some(m => m.kind === "result" && m.text === "振逃")) cause = order + "番の振り逃げで";
+        if (batter?.marks.some(m => m.sacrificeBunt)) cause = order + "番の犠牲バントで";
+        else if (batter?.marks.some(m => m.kind === "result" && m.text === "振逃")) cause = order + "番の振り逃げで";
+        else if (ground) cause = groundCause(order, ground.text) || cause;
       }
       moves.push(cause + bases[area] + "に進みました。");
     }

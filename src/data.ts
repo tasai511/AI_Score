@@ -9,17 +9,18 @@ const ownPlayers: Omit<Player, "rowId" | "batterBox">[] = [
   { battingOrder: "6", positionNumber: "4", jerseyNumber: "1", name: "湊谷" },
   { battingOrder: "7", positionNumber: "7", jerseyNumber: "9", name: "入澤" },
   { battingOrder: "8", positionNumber: "6", jerseyNumber: "4", name: "松長" },
-  { battingOrder: "9", positionNumber: "9", jerseyNumber: "13", name: "植原" },
+  { battingOrder: "9", positionNumber: "9", jerseyNumber: "14", name: "植原" },
   { battingOrder: "", positionNumber: "", jerseyNumber: "11", name: "平木" },
   { battingOrder: "", positionNumber: "", jerseyNumber: "8", name: "橋本" },
   { battingOrder: "", positionNumber: "", jerseyNumber: "12", name: "浅井" },
-  { battingOrder: "", positionNumber: "", jerseyNumber: "7", name: "望月" }
+  { battingOrder: "", positionNumber: "", jerseyNumber: "7", name: "望月" },
+  { battingOrder: "", positionNumber: "", jerseyNumber: "13", name: "伊藤" }
 ];
 
 export const maxOrderRows = 21;
 
 function getDefaultBatterBox(jerseyNumber: string): BatterBox {
-  return jerseyNumber === "10" || jerseyNumber === "11" || jerseyNumber === "13" ? "left" : "right";
+  return ["10", "11", "13", "14"].includes(jerseyNumber) ? "left" : "right";
 }
 
 export const initialState: AppState = {

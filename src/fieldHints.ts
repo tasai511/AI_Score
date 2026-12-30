@@ -30,8 +30,12 @@ type HintContext = {
   baseCalls: Step[];
 };
 
+function isOutfielder(fielder: Step) {
+  return /^[789]$/.test(fielder.label ?? "");
+}
+
 function fielderActionHint(fielder: Step) {
-  return /^[789]$/.test(fielder.label ?? "") ? "誰に投げた？" : "誰に投げた？　自分でベースを踏んだ？";
+  return isOutfielder(fielder) ? "誰に投げた？" : "誰に投げた？　自分でベースを踏んだ？";
 }
 
 // Read the live play and the calls actually shown on the field. No separate
@@ -72,8 +76,8 @@ export function fieldHint(c: HintContext): string {
   if (first?.decision === "fly-out") return c.hasRunners ? "タッチアップした？" : "";
   if (first?.decision === "error") return "こぼれたボールは誰が拾った？";
   if (first?.kind === "position") {
-    if (c.outfieldCircle) return "ノーバウンドで捕った？";
     if (first.suppressDecisionBubble) return "誰に投げた？";
+    if (c.outfieldCircle || isOutfielder(first)) return "ノーバウンドで捕った？";
     return fielderActionHint(first);
   }
   if (last?.advanceReason || last?.kind === "base") return "ほかに進んだランナーはいる？";

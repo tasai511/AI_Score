@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { themes, teamColors } from "./appearance";
+import { themes, teamColors, capPreview } from "./appearance";
 import type { ComponentType } from "react";
-import type { HitType, ScoreCellMark } from "./types";
+import type { HitType, ScoreCellMark, TeamKey } from "./types";
 import { markExamples } from "./scoreLegendData";
 import { markGroups } from "./notation";
 import { defaultPreferences, usePreferences } from "./preferences";
@@ -30,14 +30,49 @@ export function SettingsButton({Symbol}:Artwork) {
 
 type Preferences = ReturnType<typeof usePreferences>["settings"];
 
-function ColorSettings({ settings, change }: { settings: Preferences; change: (next: Preferences) => void }) {
-  function setColor(side: "own" | "opponent", id: string) {
-    const other = side === "own" ? "opponent" : "own";
-    const swap = settings[other] === id;
-    change({ ...settings, [side]: id, [other]: swap ? settings[side] : settings[other] });
+export function TeamColorDialog({ side, onClose }: { side: TeamKey; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { settings, save } = usePreferences();
+  const [color, setColor] = useState(settings[side]);
+  const [failed, setFailed] = useState(false);
+  const other = side === "own" ? "opponent" : "own";
+  const swap = settings[other] === color;
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    node.querySelector<HTMLInputElement>(":checked")?.focus({ preventScroll: true });
+    return () => node.close();
+  }, []);
+
+  function confirm() {
+    if (save({ ...settings, [side]: color, [other]: swap ? settings[side] : settings[other] })) onClose();
+    else setFailed(true);
   }
 
-  return <>
+  return <dialog className="settings-dialog team-color-dialog" ref={dialog} aria-labelledby="color-heading" onCancel={onClose}>
+    <header><h2 id="color-heading">{side === "own" ? "自チーム" : "相手チーム"}の帽子の色</h2></header>
+    <div className="settings-body">
+      <div className="team-color-options">
+        {teamColors.map(team => (
+          <label key={team.id}>
+            <input type="radio" name="team-color" value={team.id} checked={team.id === color}
+              onChange={() => setColor(team.id)} />
+            <span><span className="cap-preview" aria-hidden="true" style={{ backgroundImage: capPreview(team) }} />{team.name}</span>
+          </label>
+        ))}
+      </div>
+      <p aria-live="polite">{swap ? "もう一方のチームと色が入れ替わります。" : "帽子とユニフォームの色は全試合に反映されます。"}</p>
+    </div>
+    {failed && <p role="alert">帽子の色を保存できませんでした。</p>}
+    <footer>
+      <button type="button" onClick={onClose}>キャンセル</button>
+      <button type="button" onClick={confirm}>保存</button>
+    </footer>
+  </dialog>;
+}
+
+function ThemeSettings({ settings, change }: { settings: Preferences; change: (next: Preferences) => void }) {
+  return (
     <fieldset>
       <legend>画面のテーマ</legend>
       <div className="settings-themes">
@@ -55,34 +90,14 @@ function ColorSettings({ settings, change }: { settings: Preferences; change: (n
         ))}
       </div>
     </fieldset>
-    {(["own", "opponent"] as const).map(side => {
-      const selected = teamColors.find(color => color.id === settings[side]);
-      return <fieldset key={side}>
-        <legend>
-          <img src={side === "own" ? "assets/cap-red.svg" : "assets/cap-blue.svg"} alt=""/>
-          {side === "own" ? "自チーム" : "相手チーム"}
-          <small style={{ color: selected?.ink }}>{selected?.name}</small>
-        </legend>
-        <div className="settings-swatches">
-          {teamColors.map(color => (
-            <label key={color.id} title={color.name}>
-              <input type="radio" name={side} value={color.id} aria-label={color.name}
-                checked={color.id === settings[side]} onChange={() => setColor(side, color.id)}/>
-              <span style={{ background: color.color }}/>
-            </label>
-          ))}
-        </div>
-      </fieldset>;
-    })}
-    <p>もう一方のチームと同じ色を選ぶと、色が入れ替わります。</p>
-  </>;
+  );
 }
 
 function SettingsDialog({ onClose, Symbol }: Artwork & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { settings, preview, save } = usePreferences();
   const [original] = useState(settings);
-  const [page, setPage] = useState("配色");
+  const [page, setPage] = useState("テーマ");
   const {looking,swinging,foul,ball} = settings.marks;
   const duplicatePitch = new Set([looking,swinging,foul,ball]).size !== 4;
   const [failed, setFailed] = useState(false);
@@ -109,15 +124,15 @@ function SettingsDialog({ onClose, Symbol }: Artwork & { onClose: () => void }) 
   return <dialog className="settings-dialog" ref={dialog} aria-labelledby="settings-heading" onCancel={cancel}>
     <header>
       <h2 id="settings-heading"><SettingsIcon/>設定</h2>
-      <button type="button" className="settings-reset" onClick={() => change(defaultPreferences)}>すべて初期値に戻す</button>
+      <button type="button" className="settings-reset" onClick={() => change({ ...settings, theme: defaultPreferences.theme, marks: defaultPreferences.marks })}>テーマと記号を初期化</button>
     </header>
     <div className="settings-pages" role="group" aria-label="設定の種類">
-      {["配色", "スコア記号"].map(name => (
+      {["テーマ", "スコア記号"].map(name => (
         <button type="button" key={name} aria-pressed={page === name} onClick={() => setPage(name)}>{name}</button>
       ))}
     </div>
     <div className="settings-body" key={page}>
-      {page === "配色" ? <ColorSettings settings={settings} change={change}/> : <>
+      {page === "テーマ" ? <ThemeSettings settings={settings} change={change}/> : <>
         <p>記号を選ぶと、左の見本が変わります。過去の試合にも反映され、記録や集計は変わりません。</p>
         {markGroups.map(group => (
           <fieldset key={group.name}>

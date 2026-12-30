@@ -151,11 +151,6 @@ input {
   padding: 10px 12px 0;
 }
 
-.order-team header span {
-  font-size: 0.78rem;
-  font-weight: 900;
-}
-
 .own-team-header-controls {
   display: flex;
   flex: 1;
@@ -3161,15 +3156,26 @@ i.red {
   padding: 9px 10px;
   align-items: center;
 }
-.order-team header span {
-  padding-left: 34px;
-  background: var(--cap) no-repeat left center / 30px auto;
-}
-.order-team header span {
+.team-color-button {
+  padding: 0 0 0 34px;
+  min-height: 44px;
+  margin-block: -6px;
   flex-shrink: 0;
+  background: var(--cap) no-repeat left center / 30px auto;
   color: var(--club);
-  line-height: 30px;
   font-weight: 700;
+  font-size: .78rem;
+  white-space: nowrap;
+}
+.team-color-button::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px 6px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 .own-team-header-controls .team-name-input {
   min-width: 0;

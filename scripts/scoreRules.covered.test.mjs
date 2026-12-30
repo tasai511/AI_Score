@@ -2177,6 +2177,11 @@ for (const slot of [0, 2]) {
   const {advanceRunner, applyPitch, applyFieldOut, moveRunnerToDestination, confirmPlateAppearance} = rules;
   let s = confirmLoggedPlate(advanceRunner(applyPitches(clone(data.initialState),["strike","foul"]), "batter","hit","8"));
   s = confirmPlateAppearance(advanceRunner(applyPitch(s,"ball"),"first","steal"));
+  const bunt = { ...s, plate: { ...rules.addDelivery(s), bunt: true } };
+  const sacrifice = confirmLoggedPlate(applyFieldOut(moveRunnerToDestination(bunt,"second","third","hit"),"batter","5-3","first"));
+  assert.deepEqual(rules.explainAtBat(sacrifice.scoreLog[0],0,sacrifice.scoreLog).moves, [
+    "盗塁で二塁に進みました。", "2番の犠牲バントで三塁に進みました。"
+  ]);
   s = confirmLoggedPlate(applyFieldOut(moveRunnerToDestination(s,"second","third","hit"),"batter","6-3","first"));
   s = confirmLoggedPlate(applyFieldOut(moveRunnerToDestination(s,"third","home","hit"),"batter","3A","first"));
   assert.equal(s.game.ownScore,1);
@@ -2256,12 +2261,14 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     const roster = data.initialState.ownOrder;
     assert.ok(roster.every(p=>p.name && !/\s/.test(p.name)));
     assert.deepEqual(roster.slice(8).map(p=>[p.name,p.jerseyNumber,p.battingOrder,p.positionNumber]),[
-      ["植原","13","9","9"], ["平木","11","",""], ["橋本","8","",""], ["浅井","12","",""], ["望月","7","",""]
+      ["植原","14","9","9"], ["平木","11","",""], ["橋本","8","",""], ["浅井","12","",""], ["望月","7","",""], ["伊藤","13","",""]
     ]);
     assert.equal(roster[8].batterBox,"left");
+    assert.equal(roster.at(-1).batterBox,"left");
+    assert.equal(new Set(roster.map(p => p.jerseyNumber)).size, roster.length);
     assert.deepEqual(preAtBatSnapshots[0].ownOrder,roster);
     assert.deepEqual(sample.practiceState().ownOrder,roster);
-    assert.ok(log.some(e=>e.teamKey==="own" && e.battingOrder===9 && e.playerName==="植原" && e.jerseyNumber==="13"));
+    assert.ok(log.some(e=>e.teamKey==="own" && e.battingOrder===9 && e.playerName==="植原" && e.jerseyNumber==="14"));
     assert.ok(log.some(e=>e.calledStrikeout && rules.explainAtBat(e).play.includes("見逃し三振")));
     assert.ok(log.some(e=>e.marks.some(m=>m.text==="SK") && rules.explainAtBat(e).play.includes("空振り三振")));
     assert.equal(storage.loadGameIndex()[0].opponentTeamName, "西武ライオンズ");
@@ -2285,7 +2292,13 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.deepEqual(log.filter(e=>e.teamKey==="own" && e.inningPlateIndex===9).map(e=>e.inning),[6]);
     // Sample notes must stay with their individual at-bats, even after a substitution.
     assert.equal(game.notes["own-1"], undefined);
-    assert.ok(log.some(e => e.marks.some(m => m.sacrificeBunt)));
+    const runner = log.find(e => e.teamKey === "own" && e.inning === 2 && e.battingOrder === 8);
+    const bunt = log.find(e => e.teamKey === "own" && e.inning === 2 && e.battingOrder === 9);
+    assert.ok(bunt.marks.some(m => m.sacrificeBunt && m.text === "5-3"));
+    assert.deepEqual(rules.explainAtBat(runner, 0, log).moves, [
+      "9番の犠牲バントで二塁に進みました。",
+      "2番のバッターがセンターにヒットを打ち、ホームに帰りました。"
+    ]);
     assert.ok(log.some(e => e.marks.some(m => m.sacrificeFly)));
     assert.ok(state.lineupChanges.some(c => c.pinchRun && c.pinchRun.base === "third"));
     const notes = log.filter(e => e.memo);
@@ -3292,6 +3305,37 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
 }
 // End v167 pinch runners.
 
+// Editing the hit must leave the rest of the old play visible until replaced.
+{
+  const firstPitch = {kind:"pitch", text:"●"};
+  const secondPitch = {kind:"pitch", text:"◎"};
+  const timing = {kind:"timing", pitchIndex:1, text:"", timing:1};
+  const oldPlay = [
+    {kind:"hitLocation", text:"8"},
+    {kind:"advance", area:"first", text:"", nonHit:false},
+    {kind:"fielderOut", area:"second", text:"8-4", batterAdvance:true},
+    {kind:"out", text:"I"}
+  ];
+  const original = [firstPitch, timing, secondPitch, ...oldPlay];
+  const guide = (current, hit = "") => geometry.correctionGuide(current, hit, original,
+    current.filter(m => m.kind === "pitch").length);
+  assert.deepEqual(guide([]).marks, original);
+  assert.deepEqual(guide([secondPitch]).marks, [timing, secondPitch, ...oldPlay]);
+  assert.deepEqual(guide([secondPitch, timing]).marks, [secondPitch, ...oldPlay]);
+  const updated = guide([secondPitch, firstPitch, {kind:"hitLocation", text:"9"}], "single");
+  assert.deepEqual(updated.covered, new Set(["first"]));
+  assert.deepEqual(updated.marks, oldPlay);
+  assert.ok(geometry.buildBatterAdvancePathD(updated.marks));
+  assert.equal(updated.totalPitches, 2);
+  assert.equal(guide([firstPitch, firstPitch, firstPitch]).totalPitches, 3);
+  assert.deepEqual(guide([{kind:"advance", area:"pitch", text:""}]).covered, new Set());
+  assert.deepEqual(guide([{kind:"advance", area:"second", text:"", nonHit:true}]).covered, new Set(["second"]));
+  assert.deepEqual(guide([{kind:"result", text:"B"}, {kind:"out", text:"I"}]).covered, new Set(["first","center"]));
+  assert.deepEqual(guide([{kind:"score", text:""}]).covered, new Set(["center"]));
+  assert.deepEqual(guide([{kind:"fielderOut", area:"second", text:"1-6 T.O", pickoff:true}]).covered, new Set(["third"]));
+  assert.deepEqual(guide([], "home-run").covered, new Set(["first","second","third","home"]));
+}
+
 // The prompt follows the observed play, including cancelled and revised calls.
 {
   const { fieldHint } = await importTypeScript("src/fieldHints.ts");
@@ -3319,7 +3363,9 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   const fielderAction = "誰に投げた？　自分でベースを踏んだ？";
   for (const label of ["7", "8", "9"]) {
     const outfielder = { ...hit, label };
-    assert.equal(hint({ first: outfielder, last: outfielder }), "誰に投げた？");
+    assert.equal(hint({ first: outfielder, last: outfielder }), "ノーバウンドで捕った？");
+    const grounder = { ...outfielder, suppressDecisionBubble: true };
+    assert.equal(hint({ first: grounder, last: grounder }), "誰に投げた？");
     assert.equal(hint({ first: outfielder, last: outfielder, outfieldCircle: true }), "ノーバウンドで捕った？");
     assert.equal(hint({ first: outfielder, last: { ...hit, label: "6" }, outfieldCircle: true }), fielderAction);
     assert.equal(hint({ first: hit, last: outfielder }), "誰に投げた？");

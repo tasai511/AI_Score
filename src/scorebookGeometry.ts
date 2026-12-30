@@ -152,6 +152,43 @@ export function scoreDisplayMarks(marks: ScoreCellMark[], hitType: HitType = "")
 // an own-base diagonal or rounded continuation also reserves its stroke area.
 export type ScoreMarkArea = RunnerDestination | "center";
 
+export const SCORE_MATRIX_HIT_PATHS: Record<Exclude<HitType, "">, RunnerDestination[]> = {
+  single: ["first"],
+  "two-base": ["first", "second"],
+  "three-base": ["first", "second", "third"],
+  "home-run": ["first", "second", "third", "home"]
+};
+
+// A correction is a visual guide only. Preserve the original play as a whole
+// for placement and arrow geometry, then mask the parts already filled in.
+export function correctionGuide(current: ScoreCellMark[], hitType: HitType, original: ScoreCellMark[], pitchCount: number) {
+  const covered = new Set<ScoreMarkArea>();
+  const timings = new Set<number>();
+  let hasPaths = false;
+  for (const mark of scoreDisplayMarks(current, hitType)) {
+    if (mark.kind === "timing") timings.add(mark.pitchIndex ?? 0);
+    if (mark.kind === "advance" && mark.area) {
+      hasPaths = true;
+      if (mark.area === "first" || mark.area === "second" || mark.area === "third" || mark.area === "home") {
+        covered.add(mark.area);
+      }
+    } else {
+      const visual = getScoreMarkVisual(mark, hitType);
+      if (visual) covered.add(visual.area);
+    }
+  }
+  // Older records may have a hit type without explicit base paths.
+  if (!hasPaths && hitType) for (const area of SCORE_MATRIX_HIT_PATHS[hitType]) covered.add(area);
+  let originalPitches = 0;
+  const marks = original.filter(mark => {
+    if (mark.kind === "pitch") return originalPitches++ >= pitchCount;
+    if (mark.kind !== "timing") return true;
+    const index = mark.pitchIndex ?? 0;
+    return index >= pitchCount && !timings.has(index);
+  });
+  return { covered, marks, totalPitches: Math.max(pitchCount, originalPitches) };
+}
+
 export type ScoreMarkLine = { text: string; y: number; fontSize: number; textLength?: number; strokeWidth?: number; reversedK?: boolean };
 export type ScoreMarkVisual = {
   mark: ScoreCellMark;

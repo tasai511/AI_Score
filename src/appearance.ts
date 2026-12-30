@@ -34,16 +34,26 @@ function shade(hex: string, fraction: number) {
 }
 
 // Only change the uniform fills. CSS hue filters also recolor the skin, bat and outline.
-function uniformArt(color: string) {
+function uniformPainter(color: string) {
   const paint: Record<string,string> = {
     "#dc4734": color, "#da493c": color, "#bd332b": shade(color,-.21),
     "#e05940": shade(color,.11), "#85242b": shade(color,-.47),
     "#f37e6b": shade(color,.39), "#f58868": shade(color,.46)
   };
-  const url = (svg: string) => {
+  return (svg: string) => {
     const tinted = svg.replace(/#[0-9a-f]{6}/g, fill => paint[fill] ?? fill);
     return 'url("data:image/svg+xml,' + encodeURIComponent(tinted) + '")';
   };
+}
+
+export function capPreview(team: typeof teamColors[number]) {
+  return team.id === "red" || team.id === "blue"
+    ? 'url("assets/cap-' + team.id + '.svg")'
+    : uniformPainter(team.color)(cap);
+}
+
+function uniformArt(color: string) {
+  const url = uniformPainter(color);
   return { cap:url(cap), runner:url(runner), batter:url(batter) };
 }
 
