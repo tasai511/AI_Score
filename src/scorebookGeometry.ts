@@ -1,5 +1,42 @@
 import type { HitType, RunnerDestination, ScoreCellMark, ScorePlayGroup } from "./types";
 
+// The inning's runner-event ticks can sit on a pitch or between pitches.
+// Only the latter need their own space. Keep both columns aligned, including
+// the gap before the first pitch and a gap after the last pitch of a column.
+export function layoutPitches(total: number, marks: ScoreCellMark[]) {
+  const columnCount = total > 6 ? 2 : 1;
+  const rowCount = Math.max(6, Math.ceil(total / columnCount));
+  // The right column fills up before the left column starts.
+  const usedRows = Math.min(total, rowCount);
+  const gapRows = new Set(marks.filter(m => m.kind === "timing")
+    .map(m => ((m.pitchIndex ?? 0) - 1) % rowCount));
+  const extra = 0.75;
+  const rows = Math.max(6, usedRows + gapRows.size * extra);
+  const top = rows <= 6 ? 165 : 145;
+  const bottom = rows <= 6 ? 845 : 913;
+  const yGap = Math.min(136, (bottom - top) / (rows - 1));
+  const scale = rowCount <= 6 ? (columnCount === 1 ? 1.72 : 1.34) : rowCount <= 9 ? 1.12 : Math.max(0.82, 9 / rowCount);
+  // ◎ has a diameter of 66 units including its stroke. Leave room above
+  // and below even in a long plate appearance with several runner events.
+  const symbolScale = gapRows.size ? Math.min(scale, yGap / 79) : scale;
+
+  function pitch(index: number) {
+    const row = index % rowCount;
+    let offset = row;
+    for (const gap of gapRows) if (gap < row) offset += extra;
+    const x = columnCount === 1 ? 190 : 240 - Math.floor(index / rowCount) * 120;
+    return { x, y: top + offset * yGap };
+  }
+
+  function between(afterPitch: number) {
+    const { x, y } = pitch(Math.max(0, afterPitch - 1));
+    const distance = gapRows.has((afterPitch - 1) % rowCount) ? 1 + extra : 1;
+    return { x, y: y + (afterPitch ? 1 : -1) * distance * yGap / 2 };
+  }
+
+  return { columnCount, yGap, symbolScale, pitch, between };
+}
+
 // A later play connects only the corners the runner passed through.
 // The destination stays clear for the batting order or the scoring mark.
 export function buildLaterAdvancePathD(entries: { area: RunnerDestination; group?: ScorePlayGroup }[]) {

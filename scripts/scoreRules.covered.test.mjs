@@ -2922,6 +2922,39 @@ assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-versi
 }
 // End v165 timing.
 
+// A between-pitch ″ must clear both ◎ rings, even if the next pitch is
+// added later, the strip wraps, or a second event shares the same gap.
+{
+  const tick = (pitchIndex, timing = 2) => ({ kind: "timing", text: "", area: "pitch", timing, pitchIndex });
+  const plain = geometry.layoutPitches(2, [{ kind: "pitch", text: "◎", timing: 1 }]);
+  assert.equal(plain.pitch(1).y - plain.pitch(0).y, 136);
+  const single = geometry.layoutPitches(1, [tick(1)]);
+  const next = geometry.layoutPitches(2, [tick(1), tick(1, 3)]);
+  assert.deepEqual(single.between(1), next.between(1));
+  assert.equal(next.between(1).y, (next.pitch(0).y + next.pitch(1).y) / 2);
+  assert.equal(next.symbolScale, plain.symbolScale);
+
+  for (const count of [0, 1, 2, 6, 7, 12, 13, 20]) {
+    const indices = Array.from({ length: count + 1 }, (_, i) => i);
+    for (const gaps of [indices, ...indices.map(i => [i])]) {
+      const layout = geometry.layoutPitches(count, gaps.map(i => tick(i)));
+      const radius = 33 * layout.symbolScale;
+      const halfTick = Math.min(64, layout.yGap * .47) / 2;
+      for (const i of gaps) {
+        const mark = layout.between(i);
+        assert.ok(mark.y - halfTick > 20 && mark.y + halfTick < 1005);
+        if (i) {
+          assert.equal(mark.x, layout.pitch(i - 1).x);
+          assert.ok(mark.y - halfTick > layout.pitch(i - 1).y + radius);
+        }
+        if (i < count && layout.pitch(i).x === mark.x) {
+          assert.ok(mark.y + halfTick < layout.pitch(i).y - radius);
+        }
+      }
+    }
+  }
+}
+
 // v165: changes of pitcher are marked on the other team's batting sheet.
 {
   const start = clone(data.initialState);

@@ -27,7 +27,7 @@ import { ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState } from "./data";
-import { buildBatterAdvancePathD, buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, INFIELD_ARC, isNonHitAdvance, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
+import { buildBatterAdvancePathD, buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
 import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
@@ -1601,41 +1601,6 @@ function OrderList({
   );
 }
 
-function getPitchSymbolCoordinate(index: number, total: number) {
-  const layout = getPitchSymbolLayout(total);
-  const column = layout.columnCount === 1 ? 0 : Math.floor(index / layout.rowCount);
-  const row = layout.columnCount === 1 ? index : index % layout.rowCount;
-
-  return {
-    x: layout.columnCount > 1 ? layout.twoColumnRightX - column * layout.xGap : layout.singleColumnX,
-    y: layout.yTop + row * layout.yGap
-  };
-}
-
-function getPitchSymbolLayout(total: number) {
-  const columnCount = total > 6 ? 2 : 1;
-  const neededRows = columnCount === 1 ? total : Math.ceil(total / columnCount);
-  const rowCount = Math.max(6, neededRows);
-  const singleColumnX = 190;
-  const twoColumnRightX = 240;
-  const xGap = 120;
-  const yTop = rowCount <= 6 ? 165 : 145;
-  const yBottom = rowCount <= 6 ? 845 : 913;
-  const yGap = rowCount > 1 ? (yBottom - yTop) / (rowCount - 1) : 0;
-  const symbolScale = rowCount <= 6 ? (columnCount === 1 ? 1.72 : 1.34) : rowCount <= 9 ? 1.12 : Math.max(0.82, 9 / rowCount);
-
-  return {
-    columnCount,
-    rowCount,
-    singleColumnX,
-    twoColumnRightX,
-    xGap,
-    yTop,
-    yGap,
-    symbolScale
-  };
-}
-
 const SCORE_MATRIX_BASE_PATHS: Record<RunnerDestination, { x1: number; y1: number; x2: number; y2: number }> = {
   first: FIRST_BASE_LINE,
   second: { x1: 1180, y1: 510, x2: 856, y2: 186 },
@@ -1784,19 +1749,17 @@ function DoublePlayBracket({ part, label = "DP" }: { part: DoublePlayPart; label
   );
 }
 
-function PitcherChangeMarks({ changes, total, marks }: {
-  changes: PitcherChange[]; total: number; marks: ScoreCellMark[];
+function PitcherChangeMarks({ changes, layout, marks }: {
+  changes: PitcherChange[]; layout: ReturnType<typeof layoutPitches>; marks: ScoreCellMark[];
 }) {
-  const layout = getPitchSymbolLayout(total);
   return changes.map(({ afterPitch, label }) => {
-    const last = getPitchSymbolCoordinate(Math.max(0, afterPitch - 1), total);
+    const { x, y } = layout.between(afterPitch);
     const timed = marks.some(m => m.kind === "timing" && m.pitchIndex === afterPitch);
-    const y = Math.min(984, last.y + layout.yGap / 2);
     // On a shared gap leave the right half for the runner-event mark.
     const width = layout.columnCount === 1 ? 244 : 106;
     return afterPitch > 0 && (
       <g key={afterPitch} className="pitcher-change-wave" data-after-pitch={afterPitch} aria-label={label}
-        transform={`translate(${last.x - width/2} ${y}) scale(${width / 240} 1)`}
+        transform={`translate(${x - width/2} ${y}) scale(${width / 240} 1)`}
         stroke="#db352c" fill="none" strokeWidth="15" strokeLinecap="round">
         <path d={"M0 0 q12 -18 24 0" + " t24 0".repeat(timed ? 3 : 9)} />
       </g>
@@ -1812,7 +1775,7 @@ function ScoreMatrixMarksLayer({
   leftDP,
   pitching,
   pitchOffset = 0,
-  pitchTotal
+  pitchLayout
 }: {
   marks: ScoreCellMark[];
   hitType?: HitType;
@@ -1821,11 +1784,10 @@ function ScoreMatrixMarksLayer({
   leftDP?: DoublePlayPart;
   pitching?: PitcherChange[];
   pitchOffset?: number;
-  pitchTotal?: number;
+  pitchLayout: ReturnType<typeof layoutPitches>;
 }) {
   const pitchMarks = marks.filter((mark) => mark.kind === "pitch");
   const advanceMarks = marks.filter((mark) => mark.kind === "advance" && mark.area);
-  const effectivePitchTotal = pitchTotal ?? pitchOffset + pitchMarks.length;
   const relievers = pitching?.map(c => c.label).join("→");
   const hitAreas = advanceMarks.length
     ? advanceMarks.filter(m => !m.arrow && m.area !== "pitch" && !isNonHitAdvance(m, marks))
@@ -1836,7 +1798,7 @@ function ScoreMatrixMarksLayer({
     .map((mark) => ({ area: mark.area as RunnerDestination, group: mark.playGroup }));
   const laterPath = buildLaterAdvancePathD(arrowEntries);
   const batterPath = buildBatterAdvancePathD(marks);
-  const { symbolScale: pitchSymbolScale, yGap, columnCount } = getPitchSymbolLayout(effectivePitchTotal);
+  const { symbolScale: pitchSymbolScale, yGap, columnCount } = pitchLayout;
   const placements = layoutScoreMarks(scoreDisplayMarks(marks, hitType), hitType, hitAreas,
     laterPath ? arrowEntries.map(entry => entry.area) : [], showInningEndSlash);
 
@@ -1859,9 +1821,9 @@ function ScoreMatrixMarksLayer({
             fontSize="136" textLength={Math.min(263, relievers.length * (relievers.startsWith("#") ? 80 : 130))}
             lengthAdjust="spacingAndGlyphs">{relievers}</text>}
           <g transform={relievers ? "translate(0 111) scale(1 .89)" : undefined}>
-            {pitching && <PitcherChangeMarks changes={pitching} total={effectivePitchTotal} marks={marks} />}
+            {pitching && <PitcherChangeMarks changes={pitching} layout={pitchLayout} marks={marks} />}
             {pitchMarks.map((mark, index) => {
-              const { x, y } = getPitchSymbolCoordinate(pitchOffset + index, effectivePitchTotal);
+              const { x, y } = pitchLayout.pitch(pitchOffset + index);
               // Reserve the right shoulder of the widest pitch symbol (◎).
               // Widen the gap between columns only on rows with primes.
               const tickWidth = Math.min((mark.timing ?? 0) * 48, columnCount === 1 ? 110 : 52);
@@ -1875,14 +1837,14 @@ function ScoreMatrixMarksLayer({
             })}
             {marks.filter(m => m.kind === "timing").map((mark, index, between) => {
               const before = mark.pitchIndex ?? 0;
-              const { x, y } = getPitchSymbolCoordinate(Math.max(0, before - 1), effectivePitchTotal);
+              const { x, y } = pitchLayout.between(before);
               const group = between.filter(m => m.pitchIndex === mark.pitchIndex);
               const shared = before > 0 && pitching?.some(c => c.afterPitch === before);
               const space = columnCount === 1 ? 246 : 112;
               const width = space * (shared ? .5 : 1) / group.length;
               return <TimingTicks key={index} number={mark.timing ?? 1}
                 x={x + (shared ? space/4 : 0) + (group.indexOf(mark) - (group.length - 1) / 2) * width}
-                y={y + (before ? .5 : -.5) * yGap} width={width * .85} height={Math.min(64, yGap * .47)} />;
+                y={y} width={width * .85} height={Math.min(64, yGap * .47)} />;
             })}
           </g>
         </g>
@@ -1950,7 +1912,8 @@ function ScoreMatrixGraphic({
   const ghostPitchRemainder = (ghostMarks ?? []).filter((mark) => mark.kind === "pitch").slice(mainPitchCount);
   const ghostOutcomeMarks = mainHasOutcome ? [] : (ghostMarks ?? []).filter((mark) => mark.kind !== "pitch");
   const ghostLayerMarks = [...ghostPitchRemainder, ...ghostOutcomeMarks];
-  const pitchTotal = mainPitchCount + ghostPitchRemainder.length;
+  const pitchLayout = layoutPitches(mainPitchCount + ghostPitchRemainder.length,
+    ghostLayerMarks.length ? [...marks, ...ghostLayerMarks] : marks);
 
   return (
     <div className={`score-matrix ${className}`.trim()} data-hit-type={recordedHit || undefined} title={hitName}>
@@ -1976,11 +1939,11 @@ function ScoreMatrixGraphic({
               hitType={mainHasOutcome ? "" : ghostHitType}
               showInningEndSlash={!mainHasOutcome && ghostShowInningEndSlash}
               pitchOffset={mainPitchCount}
-              pitchTotal={pitchTotal}
+              pitchLayout={pitchLayout}
             />
           </g>
         )}
-        <ScoreMatrixMarksLayer marks={marks} doublePlay={doublePlay} leftDP={leftDP} pitching={pitching} hitType={recordedHit} showInningEndSlash={showInningEndSlash} pitchTotal={pitchTotal} />
+        <ScoreMatrixMarksLayer marks={marks} doublePlay={doublePlay} leftDP={leftDP} pitching={pitching} hitType={recordedHit} showInningEndSlash={showInningEndSlash} pitchLayout={pitchLayout} />
         {pinchRuns && [...new Set(pinchRuns.map(run => run.base))].map(base => <PinchRunMark key={base} base={base} />)}
       </svg>
     </div>
@@ -2081,7 +2044,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v179</small>
+      <small className="app-version">v180</small>
     </main>
   );
 }
