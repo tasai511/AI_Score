@@ -35,7 +35,6 @@ import {
   addDelivery, explainAtBat, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
   isBattingInterference,
-  automaticPickoffAdvance,
   runnerAdvanceReasons,
   advanceRunner,
   applyFieldOut,
@@ -2082,7 +2081,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v178</small>
+      <small className="app-version">v179</small>
     </main>
   );
 }
@@ -4809,6 +4808,11 @@ function FieldStage({
   }
 
   const hitRunMs = 450;
+  function isPendingHitAdvance(source: RunnerSource, destination: RunnerDestination) {
+    return runnerAnimationTimerRef.current !== null && hasHitPlay() &&
+      (source === "batter" ? destination === "first" : forcedBases.includes(source) && getNextRunnerDestination(source) === destination);
+  }
+
   function startForcedAdvanceAnimation(onComplete: () => void, contactDelay?: number) {
     if (runnerAnimationTimerRef.current) window.clearTimeout(runnerAnimationTimerRef.current);
     const thirdRunnerWillScore = forcedBases.includes("third");
@@ -5434,8 +5438,8 @@ function FieldStage({
     }
     const shouldSkipPendingHomeAnimation =
       target.kind === "base" && baseDestination === "home" && Boolean(runnerSource && pendingHomeRunnerSource === runnerSource);
-    if (target.kind === "base" && runnerSource && !shouldSkipPendingHomeAnimation) {
-      startFieldRunnerAnimation(runnerSource, getBaseDestinationFromKey(target.key));
+    if (baseDestination && runnerSource && !shouldSkipPendingHomeAnimation && !isPendingHitAdvance(runnerSource, baseDestination)) {
+      startFieldRunnerAnimation(runnerSource, baseDestination);
     }
     if (target.kind === "base" && runnerSource && getBaseDestinationFromKey(target.key) === "home" && !shouldSkipPendingHomeAnimation) {
       addScoredRunner(runnerSource, false, false, runnerSource === "batter");
@@ -5727,22 +5731,27 @@ function FieldStage({
         destination === "home" && resolvedRunnerId
           ? scoredRunners.find((runner) => runner.id === resolvedRunnerId)
           : null;
-      const runnerAlreadyThere =
-        destination === "home" ? Boolean(homeRunnerVisual?.arrived) : currentRunnerLocation === destination;
+      // A quick call can beat the end of the hit animation. Settle that
+      // advance once, so the call amends the arrival instead of moving twice.
+      const arriving = isPendingHitAdvance(resolvedRunnerSource, destination);
+      let arrivalState = state;
+      if (arriving) {
+        window.clearTimeout(runnerAnimationTimerRef.current!);
+        runnerAnimationTimerRef.current = null;
+        setRunnerAnimations([]);
+        if (forcedBases.includes("third")) addScoredRunner("third", false, true);
+        arrivalState = advanceRunner(state, "batter", "hit", getInitialHitLocation());
+        onRestorePlay(arrivalState);
+      }
+      const runnerAlreadyThere = arriving ||
+        (destination === "home" ? Boolean(homeRunnerVisual?.arrived) : currentRunnerLocation === destination);
       const throwErrorResultLabel = decision === "error" && decidedNode.kind === "base"
         ? decidedNode.advanceReason === "passed-ball" ? pitchThrowLabel(decidedNode, "error")
           : hasHitPlay() ? formatBasePlay(fieldingSequence(decidedNode), destination, "error") : undefined
         : undefined;
-      if (decision === "error" && decidedNode.pickoff && !hasHitPlay() && runnerAlreadyThere && destination !== "home") {
-        // Moving the targeted runner would push everyone ahead of them along.
-        // With multiple runners wait for the scorer to indicate who advanced.
-        const next = automaticPickoffAdvance(state, destination);
-        if (next) {
-          onRunnerMove(resolvedRunnerSource, next, "error", undefined, pickoffErrorLabel(decidedNode));
-          onLiveScorePreview();
-        }
-      } else if (runnerAlreadyThere && throwErrorResultLabel) {
-        beforeThrowError.current = { id: nodeId, state };
+      // The call is safe at this base. Only a later drag can add another leg.
+      if (runnerAlreadyThere && throwErrorResultLabel) {
+        beforeThrowError.current = { id: nodeId, state: arrivalState };
         onThrowErrorDecision(throwErrorResultLabel, destination, resolvedRunnerSource === "batter" ? undefined : resolvedRunnerId);
       } else if (!runnerAlreadyThere) {
         if (destination === "home") addScoredRunner(resolvedRunnerSource, false, false, resolvedRunnerSource === "batter");

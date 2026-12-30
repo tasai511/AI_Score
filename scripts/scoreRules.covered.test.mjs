@@ -618,17 +618,40 @@ function makeWalkGame(count, startOrder = 1) {
   assert.deepEqual(choices(balk, "first", "second"), ["balk"]);
 }
 
-// A pickoff at first doesn't identify the advancing runner with the bases loaded.
+// A throw error amends the incoming runner's arrival, with no extra base or run.
 {
-  assert.equal(rules.automaticPickoffAdvance(makeWalkGame(1).state, "first"), "second");
-  assert.equal(rules.automaticPickoffAdvance(makeWalkGame(2).state, "first"), null);
+  for (const [count, from, to, label] of [[0,null,"first","6-3E"], [1,"first","second","6-4E"],
+    [2,"second","third","6-5E"], [3,"third","home","6-2E"]]) {
+    const start = makeWalkGame(count).state;
+    const safe = rules.advanceRunner(start, "batter", "hit", "6");
+    const id = from ? start.game.runners[from].id : undefined;
+    const error = rules.applyThrowError(safe, label, to, id);
+    const positions = s => Object.values(s.game.runners).map(r => r?.id);
+    assert.deepEqual(positions(error), positions(safe));
+    assert.equal(error.game.ownScore, safe.game.ownScore);
+    assert.equal(error.game.outs, 0);
+    const arrival = to === "home" ? error.plate.scoringRunners.find(r => r.id === id) : error.game.runners[to];
+    assert.equal(arrival.scoreAdvances.at(-1).reason, "error");
+  }
+}
+
+// A pickoff error supplies a reason for a drag, even with only one runner.
+{
+  const context = { livePitch: false, pickoff: true, errorAtBase: true };
+  for (const count of [1, 2, 3]) {
+    const start = makeWalkGame(count).state;
+    const before = clone(start.game);
+    for (const [from, to] of [["first", "second"], ["second", "third"], ["third", "home"]].slice(0, count)) {
+      assert.deepEqual(rules.runnerAdvanceReasons(start, from, to, context), ["error"]);
+    }
+    const held = rules.confirmPlateAppearance(start, true);
+    assert.deepEqual(held.game.runners, before.runners);
+    assert.equal(held.game.ownScore, before.ownScore);
+    assert.equal(held.game.outs, before.outs);
+    assert.equal(held.game.battingOrder, before.battingOrder);
+  }
   const loaded = rules.refreshScoreLogWithRunners(makeWalkGame(3).state);
   const { first, second, third } = loaded.game.runners;
-  const context = { livePitch: false, pickoff: true, errorAtBase: true };
-  for (const [from, to] of [["first", "second"], ["second", "third"], ["third", "home"]]) {
-    assert.equal(rules.automaticPickoffAdvance(loaded, from), null);
-    assert.deepEqual(rules.runnerAdvanceReasons(loaded, from, to, context), ["error"]);
-  }
   const home = rules.moveRunnerToDestination(loaded, "third", "home", "error", undefined, "1-3E");
   const tag = rules.formatBasePlay(["3", "2"], "home", "tag");
   const out = rules.applyHomeRunnerOut(home, "third", tag, third.id);

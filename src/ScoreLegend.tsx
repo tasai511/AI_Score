@@ -126,13 +126,13 @@ function LegendDialog({ Matrix, onClose }: { Matrix: MatrixComponent; onClose: (
       {item({ marks: [{...retired("5-3"), bunt:true, sacrificeBunt:true}, out("I")] }, "四角で囲んだ数字　送りバント", "BT を押し、打球を処理した野手を選びます。見本はサードが一塁へ送球して、ランナーを進めた犠打です。打数には数えません。")}
       {item({ marks: [{kind:"result", text:"5-", area:"first", bunt:true}] }, "BH　バント失敗", "先のランナーがアウトになった例です。バントで野手選択やエラーなく一塁に出れば、安打になります。")}
       {item({ marks: reached("5FC") }, "5FC　野手選択", "サードが先のランナーを狙い、どちらもセーフ。安打は付きません。先のランナーをアウトにしたときは 5- と書きます。")}
-      {item({ marks: reached("6-3E") }, "E　エラー", "5E はサードのエラー、6-3E はショートから一塁への送球の際のエラーです。")}
+      {item({ marks: reached("6-3E") }, "E　エラー", "5E はサードのエラー、6-3E はショートから一塁への送球の際のエラーです。送球先の塁ではセーフです。さらに進んだときだけランナーを動かします。")}
       {item({ marks: [...single, retired("4-9-4", "second"), out("I")] }, "後逸した打球を別の野手が拾ったとき", "セカンドが後逸し、ライトが拾って二塁へ送球。ランナーには 4-9-4 とアウトを、バッターには 4E を記録します。",
         { marks: reached("4E") })}
       {item({ marks: [...single, onError("second"), note("8E", "second")] }, "単打のあと、エラーで二塁へ", "上はセンターのエラーで 8E。下はセンターからの送球を受けたセカンドのエラーで 8-4E。どちらも右下に単打が残ります。",
         { marks: [...single, onError("second"), note("8-4E", "second")] })}
       {item({ marks: [...single, onError("second"), onError("third"), onError("home"), note("8E", "home"), { kind:"score", text:"" }] }, "単打のあと、エラーで生還", "一塁でセンターの「エラー」を選んでからホームへ進むと単打＋失策です。二塁まで進んでから「エラー」を選び、さらに生還すれば二塁打＋失策です。")}
-      {item({ marks: [...single, moved("second",1), timed(note("1-3E","second"))] }, "1-3E′　牽制でエラー", "一塁への牽制で「エラー」を選ぶとランナーは二塁に進みます。二塁の欄と、そのときのバッターの投球欄に同じ印を付けます。")}
+      {item({ marks: [...single, moved("second",1), timed(note("1-3E","second"))] }, "1-3E′　牽制でエラー", "牽制で「エラー」を選んでもランナーは元の塁に残ります。この例では一塁ランナーが二塁まで進んだので、二塁へ動かします。二塁の欄と、そのときのバッターの投球欄に同じ印を付けます。")}
       {item({ marks: [...single, {...retired("1-3 T.O"), pickoff: true, timing:1}, out("I")] }, "1-3TO′　牽制アウト", "一塁で牽制死した例です。記号は次の塁の欄に書きます。TO はタッチアウト。牽制で戻れたときは入力不要です。")}
       {item({ marks: [hit("9"), {...retired("9-2 T.O", "home"), flyThrow:true}, out("III")], hitType:"three-base", doublePlay:"top" }, "フライを捕った後の送球", "ライトが捕球して2アウト。打者の9に送球を示す「-」が付きます。ホームで3アウトになったランナーの欄に9-2と書きます。",
         { marks: [{...retired("9"), flyOut:true, flyThrow:true}, out("II")], doublePlay:"bottom", showInningEndSlash:true })}
