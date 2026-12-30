@@ -848,12 +848,6 @@ export function App() {
   const contactPending = Boolean(fieldSelection?.startsWith("bt-") ||
     (contactStarted && !isCurrentBatterPlateAppearanceComplete(state) &&
      !pendingFieldOuts.some(out => out.source === "batter")));
-  // Only remind the scorer about the automatic first step on a ball in play.
-  // A pending out can leave the batter's card on first until confirmation.
-  const showRunnerReminder = !practicing && needsPlateConfirm && contactStarted && !plateActionsLocked &&
-    isScorebookCurrentBatterRunner(state, state.game.runners.first) &&
-    state.game.outs + pendingFieldOuts.length < 3 &&
-    !pendingFieldOuts.some(out => out.source === "batter" || (out.runnerId && out.runnerId === state.game.runners.first?.id));
   const pendingCorrection = correctionActive && needsPlateConfirm ? pendingPlateState() : null;
   const endsPendingPlate = pendingCorrection && endsPlate(pendingCorrection);
   const lastCorrection = (() => {
@@ -1190,7 +1184,7 @@ export function App() {
               onPlateActionLockChange={setPlateActionsLocked}
               />
 
-            <section className="pitch-buttons" aria-label={showRunnerReminder ? "走塁の確認" : "投球入力"}>
+            <section className="pitch-buttons" aria-label="投球入力">
               {([["swinging", "空振り"], ["looking", "見逃し"], ["ball", "ボール"], ["dead", "デッドボール"]] as const).map(([type, label]) => (
                 <button
                   key={type}
@@ -1205,12 +1199,6 @@ export function App() {
                   {label}
                 </button>
               ))}
-              {showRunnerReminder && (
-                <div className="runner-reminder" role="status">
-                  <strong>バッターはどこまで走った？</strong>
-                  <span>一塁までは自動。その先はランナーを動かそう</span>
-                </div>
-              )}
             </section>
 
             <section className="plate-actions" data-memo={needsPlateConfirm && !practicing || undefined} aria-label="plate actions">
@@ -2084,7 +2072,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v172</small>
+      <small className="app-version">v173</small>
     </main>
   );
 }
