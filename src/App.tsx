@@ -113,27 +113,27 @@ const FIELD_IMAGE_WIDTH = 1254;
 const FIELD_IMAGE_HEIGHT = 1380;
 
 const FIELD_IMAGE_POINTS = {
-  "base-first": { x: 913.03, y: 852.39 },
+  "base-first": { x: 913.03, y: 832.84 },
   "base-second": { x: 626.48, y: 581.05 },
-  "base-third": { x: 340.97, y: 852.39 },
-  "base-home": { x: 626.39, y: 1143.65 },
-  "foul-zone-left": { x: 274, y: 978 },
-  "foul-zone-right": { x: 980, y: 978 },
+  "base-third": { x: 340.97, y: 832.84 },
+  "base-home": { x: 626.39, y: 1103.12 },
+  "foul-zone-left": { x: 274, y: 950 },
+  "foul-zone-right": { x: 980, y: 950 },
   "foul-zone-back": { x: 627, y: 1318 },
-  "position-1": { x: 627, y: 873 },
-  "position-2": { x: 627, y: 1227 },
-  "position-3": { x: 849, y: 796 },
-  "position-4": { x: 757, y: 621 },
-  "position-5": { x: 405, y: 796 },
-  "position-6": { x: 497, y: 621 },
+  "position-1": { x: 627, y: 852 },
+  "position-2": { x: 627, y: 1186 },
+  "position-3": { x: 849, y: 780 },
+  "position-4": { x: 757, y: 618 },
+  "position-5": { x: 405, y: 780 },
+  "position-6": { x: 497, y: 618 },
   "position-7": { x: 260, y: 304 },
   "position-8": { x: 627, y: 229 },
   "position-9": { x: 994, y: 304 },
-  "runner-slot-first": { x: 1030, y: 881 },
+  "runner-slot-first": { x: 1030, y: 859 },
   "runner-slot-second": { x: 753, y: 460 },
-  "runner-slot-third": { x: 224, y: 881 },
-  "batter-box-left": { x: 682.85, y: 1100 },
-  "batter-box-right": { x: 571.47, y: 1100 }
+  "runner-slot-third": { x: 224, y: 859 },
+  "batter-box-left": { x: 682.85, y: 1063 },
+  "batter-box-right": { x: 571.47, y: 1063 }
 } as const;
 
 function batterAsset(ownBatting: boolean) {
@@ -2084,7 +2084,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v170</small>
+      <small className="app-version">v171</small>
     </main>
   );
 }
@@ -2916,6 +2916,7 @@ function FieldStage({
     top: number;
     width: number;
     height: number;
+    iconScale: number;
     splitPitchCount: boolean;
     landscape: boolean;
   };
@@ -3118,6 +3119,31 @@ function FieldStage({
     const board = boardRef.current;
     if (!stage || !fieldArt || !board) return;
 
+    // Compare the actual turf heights, not the viewport widths. The phone's
+    // landscape layout puts the score and controls beside the field.
+    const sideBySide = window.matchMedia("(orientation: landscape) and (min-width: 500px) and (max-height: 540px)");
+    let portrait: { width: number; height: number; field: number } | undefined;
+    // A game can open directly in landscape. On tablets the controls stay
+    // stacked. On phones allow for the portrait controls and safe areas.
+    function estimatePortraitHeight(w: number, h: number, height: number, inset: number) {
+      if (!sideBySide.matches) return Math.min(566, height + w - h);
+      const controls = w <= 650 ? 287 : w <= 705 ? 300 : 310;
+      const safeArea = inset > 0 ? inset + 34 : 0;
+      const extra = window.matchMedia("(display-mode: standalone)").matches && w > 600 ? 8 : 0;
+      return Math.min(566, h * 1.35, Math.max(280, w - controls - safeArea - extra));
+    }
+    function fieldIconScale(height: number, inset: number) {
+      const { innerWidth: w, innerHeight: h } = window;
+      if (w <= h) {
+        portrait = { width: w, height: h, field: height };
+        return 1;
+      }
+      const reference = portrait && portrait.width === h && portrait.height === w
+        ? portrait.field
+        : estimatePortraitHeight(w, h, height, inset);
+      return Math.min(1, Math.max(0.6, height / reference));
+    }
+
     const syncFieldArtBox = () => {
       const stageRect = stage.getBoundingClientRect();
       const fieldArtRect = fieldArt.getBoundingClientRect();
@@ -3130,12 +3156,13 @@ function FieldStage({
         top: fieldArtRect.top - stageRect.top,
         width: fieldArtRect.width,
         height: fieldArtRect.height,
+        iconScale: fieldIconScale(fieldArtRect.height, stageRect.left),
         landscape: window.innerWidth > window.innerHeight,
         // Leave room for the 38px target, the ball beside the cap and the badge gap.
         splitPitchCount: board.getBoundingClientRect().top - foulY < badgeHeight + 28
       };
       setFieldArtBox(current => current && current.left === next.left && current.top === next.top &&
-        current.width === next.width && current.height === next.height &&
+        current.width === next.width && current.height === next.height && current.iconScale === next.iconScale &&
         current.landscape === next.landscape && current.splitPitchCount === next.splitPitchCount ? current : next);
     };
 
@@ -5964,6 +5991,17 @@ function FieldStage({
     baseCalls: decisionBubbles.filter(({node}) => node.kind === "base").map(({node}) => node)
   });
 
+  const iconScale = fieldArtBox?.iconScale ?? 1;
+  // Keep the 32px cap and loose ball inside the backstop on short screens.
+  // The held ball needs 10px for its offset plus its radius. Only adjust
+  // the artwork, leaving touch targets and recorded play points alone.
+  function insideBackstop(point: FieldPoint, clearance = 16) {
+    const space = clearance * iconScale;
+    return fieldArtBox && point.y > fieldArtBox.height - space
+      ? { ...point, y: fieldArtBox.height - space }
+      : point;
+  }
+
   // Only a hit or a throw puts a ball on the field. A runner's drag also
   // creates a base node but must never move the ball away from its fielder.
   function fieldBall() {
@@ -5973,20 +6011,21 @@ function FieldStage({
     const holder = last && isFoulCatchNode(last) ? last : getCurrentBallHolderNode();
     if (!holder) return null;
     const moving = positionMovePoints[holder.id];
-    if (holder.marker || holder.kind === "foul") return <BallAtPoint point={holder.point} picked={false}/>;
+    if (holder.marker || holder.kind === "foul") return <BallAtPoint point={insideBackstop(holder.point)} picked={false}/>;
     const pickingUp = holder.pickupPoint && holder.displayPoint === holder.pickupPoint;
     if (moving && (pickingUp || isFoulCatchNode(holder)) && !hasOutgoingThrowSegment(holder.id)) {
-      return <BallAtPoint point={holder.pickupPoint ?? holder.displayPoint ?? holder.point} picked={false}/>;
+      return <BallAtPoint point={insideBackstop(holder.pickupPoint ?? holder.displayPoint ?? holder.point)} picked={false}/>;
     }
-    const point = moving ?? getNodeDisplayPoint(holder);
+    const point = insideBackstop(moving ?? getNodeDisplayPoint(holder), 20);
     // Put the ball on the inside of the cap, flipping it if a nearby call
     // would hide it on a narrow field.
     const preferLeft = point.x > (fieldArtBox?.width ?? 0) / 2 + 2;
     const covered = (left: boolean) => decisionBubbles.some(({node, point: origin, shift}) => {
       const {width, height} = getDecisionBubbleSize(node);
-      const dx = point.x + (left ? -13 : 13) - (origin.x + shift.x);
-      const dy = point.y + 10 - (origin.y + shift.y - 22);
-      return Math.abs(dx) < width / 2 + 9 && dy < 9 && dy > -height - 9;
+      const dx = point.x + (left ? -13 : 13) * iconScale - (origin.x + shift.x);
+      const dy = point.y + 10 * iconScale - (origin.y + shift.y - 22);
+      const radius = 9 * iconScale;
+      return Math.abs(dx) < width / 2 + radius && dy < radius && dy > -height - radius;
     });
     const left = covered(preferLeft) && !covered(!preferLeft) ? !preferLeft : preferLeft;
     return <BallAtPoint point={point} picked left={left}/>;
@@ -5995,6 +6034,7 @@ function FieldStage({
   return (
     <section
       ref={stageRef}
+      style={{ "--field-icon-scale": iconScale } as CSSProperties}
       className={`field-stage ${ownBatting ? "own-batting" : "opponent-batting"}`}
       aria-label="守備位置とランナー"
       onPointerDown={(event) => {
@@ -6149,7 +6189,7 @@ function FieldStage({
           const movingPoint = positionMovePoints[node.id];
           const originPoint = getPositionOriginPoint(node);
           const finalDisplayPoint = getNodeDisplayPoint(node);
-          const displayPoint = movingPoint ?? finalDisplayPoint;
+          const displayPoint = insideBackstop(movingPoint ?? finalDisplayPoint);
           const moved = isPositionDisplaced(node, displayPoint);
           const showTrail = !node.pickupPoint && moved && (node.showPositionTrail !== false || hasOutgoingThrowSegment(node.id));
           const hasOutgoingSegment = fieldPlay.segments.some((segment) => segment.fromNodeId === node.id);

@@ -38,8 +38,8 @@
     <path d="M-34 -1L-30 15M-30 0L-27 15" stroke-width="1.6"/>
   </g>
 
-  <!-- The diamond sits lower to leave more room beyond second base. -->
-  <g transform="translate(0 55.2) scale(1 .944)">
+  <!-- Keep second base at y=425.39 while leaving room behind the catcher. -->
+  <g transform="translate(0 81.8662) scale(1 .876)">
   <path d="M25 491C69 315 321 315 365 491L250 613Q251 690 195 690Q139 690 140 613Z" fill="#ebb17e" stroke="none"/>
   <circle cx="195" cy="514" r="26" fill="#da9667" stroke="#a86048" stroke-width="1.2"/>
   <!-- Both foul lines project from the back point of home (195,631).
@@ -48,7 +48,6 @@
     <path d="M-58 378L161 597 M229 597L448 378"/>
     <path d="M161 597A48.083 48.083 0 1 0 229 597"/>
     <path d="M162 601H182V641H162Z M208 601H228V641H208Z"/>
-    <path d="M36 551L48 539L85 576L73 588 M354 551L342 539L305 576L317 588"/>
   </g>
 
   <!-- Base centers projected from FIELD_IMAGE_POINTS in App.tsx -->

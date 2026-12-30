@@ -10,9 +10,9 @@ export type HitZone = Point & {
 };
 
 export const fieldZones: HitZone[] = [
-  {key:"gap-left", name:"三遊間", kind:"gap", location:"5・6", x:405, y:675, end:{x:359,y:453}, angle:-24},
-  {key:"gap-middle", name:"二遊間", kind:"gap", location:"6・4", x:627, y:688, end:{x:627,y:407}},
-  {key:"gap-right", name:"一二塁間", kind:"gap", location:"4・3", x:849, y:675, end:{x:895,y:453}, angle:24},
+  {key:"gap-left", name:"三遊間", kind:"gap", location:"5・6", x:405, y:668, end:{x:359,y:453}, angle:-24},
+  {key:"gap-middle", name:"二遊間", kind:"gap", location:"6・4", x:627, y:680, end:{x:627,y:407}},
+  {key:"gap-right", name:"一二塁間", kind:"gap", location:"4・3", x:849, y:668, end:{x:895,y:453}, angle:24},
   {key:"position-7-over", name:"レフトオーバー", kind:"landing", location:"7+", x:260, y:158},
   {key:"position-8-over", name:"センターオーバー", kind:"landing", location:"8+", x:627, y:132},
   {key:"position-9-over", name:"ライトオーバー", kind:"landing", location:"9+", x:994, y:158},
@@ -20,8 +20,8 @@ export const fieldZones: HitZone[] = [
   {key:"right-center", name:"右中間", kind:"landing", location:"8・9", x:816, y:256},
   {key:"left-line", name:"左線", kind:"landing", location:"・7", x:203, y:503},
   {key:"right-line", name:"右線", kind:"landing", location:"9・", x:1051, y:503},
-  {key:"bt-left", name:"三塁側バント", kind:"bt", location:"", x:507, y:950},
-  {key:"bt-right", name:"一塁側バント", kind:"bt", location:"", x:747, y:950}
+  {key:"bt-left", name:"三塁側バント", kind:"bt", location:"", x:507, y:923},
+  {key:"bt-right", name:"一塁側バント", kind:"bt", location:"", x:747, y:923}
 ];
 
 export function ZoneIcon({zone}: {zone: HitZone}) {
