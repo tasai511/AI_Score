@@ -26,7 +26,7 @@ const steps = {
   foul: [".foul-zone-left", "三塁側へファウル", "2球目を打って、打球が三塁線の外に落ちました。グラウンド左側の「△」をタップしましょう。"],
   saveFoul: [confirm, "これで2ストライク", "誰も捕らずにファウルになりました。これで2ストライクです。「確定」をタップしましょう。"],
   center: [".pos-center", "センターの正面にヒット", "3球目はセンターの手前でワンバウンド。守備の選手の正面に飛んだら、その選手の帽子をタップします。今回は「8」です。"],
-  saveHit: [confirm, "センター前ヒットで一塁へ", "ワンバウンドしたので「ノーキャッチ」のままです。ランナーが一塁に着いたら「確定」をタップしましょう。"],
+  saveHit: [confirm, "センター前ヒットで一塁へ", "ワンバウンドで拾ったので、打球の吹き出しはどちらも選びません。ランナーが一塁に着いたら「確定」をタップしましょう。"],
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球、ピッチャーが投げると同時に一塁ランナーが走りました。投球はボール。まず「ボール」をタップしましょう。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁のランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
@@ -38,12 +38,12 @@ const steps = {
   memo: [".plate-memo-button", "実際は暴投だったことを残そう", "このアプリでは暴投も捕逸と同じ「PB」で記録されます。区別できるように、確定前に「メモ」をタップしましょう。"],
   saveWildPitch: [confirm, "暴投のメモを残して確定", "三塁ランナーのマスには「PB」、2番の打席にはメモが残ります。「確定」をタップしましょう。"],
   short: [".pos-short", "ショートゴロ", "2番が3球目を打ちました。三塁ランナーは動きません。ゴロを取ったショートの「6」をタップしましょう。"],
-  throw: [".pos-first", "一塁手へ送球", "帽子をタップするとその選手に送球し、ベースをタップすると守備の選手がそこまで走ります。「ノーキャッチ」のまま、一塁手の帽子「3」をタップしましょう。"],
+  throw: [".pos-first", "一塁手へ送球", "ゴロを拾ったら、打球の吹き出しはそのまま。送球なら相手の帽子、自分で踏むならベースをタップします。今回は一塁手の帽子「3」です。"],
   cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
   groundOut: [retire, "一塁でアウト", "バッターより先に、ボールを持った一塁手がベースを踏みました。一塁の吹き出しで「アウト」をタップしましょう。"],
   saveGround: [confirm, "1アウト、ランナー三塁", "バッターは一塁でアウト。ランナーは三塁に残りました。「確定」をタップしましょう。"],
   first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
-  unassisted: [".base-first", "一塁手が自分で踏む", "ゴロを拾った一塁手が、バッターより先に一塁を踏みました。「ノーキャッチ」のまま、白い一塁ベースをタップしましょう。"],
+  unassisted: [".base-first", "一塁手が自分で踏む", "ゴロを拾った一塁手が、バッターより先に一塁を踏みました。白い一塁ベースをタップしましょう。"],
   firstOut: [retire, "バッターはアウト", "一塁の吹き出しで「アウト」をタップしましょう。"],
   home: [".runner-button.runner-third", "三塁ランナーがスタート", "一塁手がベースを踏んで2アウト。その間に三塁ランナーがホームを狙います。ランナーをホームまで動かしましょう。", "home"],
   throwHome: [".pos-catcher", "一塁からホームへ送球", "まだ確定しません。一塁手がホームへ投げました。ボールを受けたキャッチャーの帽子「2」をタップしましょう。"],
@@ -72,7 +72,7 @@ const steps = {
   pinch: [".batter-select", "相手の3番に代打です", "背番号11の選手が代打で打席に入ります。画面上の「3番」をタップしましょう。"],
   pickPinch: ['.bench-player-button[data-player="opponent-10"]', "控えから代打を選ぼう", "背番号「11」をタップしましょう。背番号が登録されていない選手は、選んでから入力できます。"],
   left: [".pos-left", "代打の選手がレフトフライ", "背番号11の選手が打ったフライをレフトが捕りました。帽子の「7」をタップ。"],
-  flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので「キャッチ」をタップします。これでバッターはアウトです。"],
+  flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の「アウト」をタップしましょう。ライナーを捕ったときも同じです。"],
   saveFly: [confirm, "レフトフライで2アウト", "代打の選手はアウト。ランナーは二塁に残りました。「確定」をタップしましょう。"],
   pickoff: [".base-second", "ピッチャーが二塁へ牽制", "次の投球の前に、ピッチャーが二塁に投げました。ランナーを動かさず、白い二塁ベースをタップしましょう。"],
   pickoffOut: ['[data-play-key="base-second"] .danger-text', "二塁に戻る前にタッチ！", "代走の選手が二塁に戻りきれませんでした。二塁走者の吹き出しで「アウト」をタップしましょう。"],
@@ -81,7 +81,7 @@ const steps = {
   saveGap: [confirm, "4番が一塁に出ました", "送球はありません。打球が抜けた場所を選んだら、そのまま「確定」をタップしましょう。"],
   bunt: [".hit-zone.bt-left", "三塁側に送りバント", "5番が一塁ランナーを二塁に送るためにバントしました。三塁側の「BT」をタップしましょう。"],
   buntPickup: [".pos-third", "誰が拾った？", "転がったボールをサードが拾いました。帽子の「5」をタップしましょう。"],
-  buntThrow: [".pos-first", "サードからファーストへ", "地面を転がったので「ノーキャッチ」のまま、送球を受けたファーストの「3」をタップしましょう。"],
+  buntThrow: [".pos-first", "サードからファーストへ", "サードが一塁へ送球しました。送球を受けたファーストの帽子「3」をタップしましょう。"],
   buntCover: [".base-first", "ファーストが一塁を踏む", "ボールを受けたファーストが一塁を踏みました。白い一塁ベースをタップしましょう。"],
   buntOut: [retire, "バッターは一塁でアウト", "一塁ランナーは二塁に進みました。打者走者の吹き出しで「アウト」をタップしましょう。"],
   saveBunt: [confirm, "送りバント成功！", "ランナーは二塁へ、バッターは一塁でアウト。四角で囲んだ「5-3」が犠打の印です。「確定」をタップしましょう。"],
@@ -173,12 +173,13 @@ export function lessonDestination(step: keyof typeof steps) {
   return steps[step][3];
 }
 
-export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiting, onExit, nextReady, onNext}: {
-  pdfError: string; introTab?: TabKey; reviewHit: boolean; retryNoCatch: boolean; nextReady: boolean; onNext?: () => void;
+export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoulCatch, waiting, onExit, nextReady, onNext}: {
+  pdfError: string; introTab?: TabKey; reviewHit: boolean; retryHit: boolean; retryFoulCatch: boolean; nextReady: boolean; onNext?: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
 }) {
   const [selector,rawTitle,rawMessage,destination]: Instruction = introTab ? intro[introTab] :
-    retryNoCatch ? ['[data-call="hit"] .play-decision-actions button:first-child', "地面に落ちてから拾いました", "打球が一度でも地面に落ちたら「ノーキャッチ」を選びましょう。"] : steps[step];
+    retryFoulCatch ? ['[data-call="foul"] .danger-text', "ファウルフライを捕りました", "地面に落ちる前に捕ったので、「アウト」をもう一度タップしましょう。"] :
+    retryHit ? ['[data-call="hit"] button[aria-pressed="true"]', "地面に落ちてから拾いました", "今回はエラーもありません。選んだボタンをもう一度タップして、選択を解除しましょう。"] : steps[step];
   const marks = useMarks();
   const title = rawTitle.replace("「PB」","「"+marks.passed+"」");
   const message = rawMessage.replace("「△」","「"+marks.foul+"」").replace("「PB」","「"+marks.passed+"」")
@@ -226,7 +227,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
         call = panel;
         // Keep the home run option clear of the cap without highlighting it.
         if (call && step !== "pickup") {
-          call.dataset.lessonCall = retryNoCatch ? "retry" : call.contains(el) ? "action" : "read";
+          call.dataset.lessonCall = retryHit ? "retry" : call.contains(el) ? "action" : "read";
         }
       }
       if (call) {
@@ -407,7 +408,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
         const b = button.getBoundingClientRect();
         if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) return button;
       }
-      if (introTab || retryNoCatch || waiting || destination || step === "advanceTip" ||
+      if (introTab || retryHit || waiting || destination || step === "advanceTip" ||
           step === "swap" || step === "reviewOrder" || step === "runnerPB" || !ring.current || ring.current.hidden) return;
       if (target instanceof HTMLButtonElement && target.isConnected && !target.disabled &&
           inside(ring.current)) return target;
@@ -422,7 +423,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
           (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
-      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open]") || (!retryNoCatch && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && step !== "runnerPB" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open]") || (!retryHit && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && step !== "runnerPB" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -476,7 +477,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryNoCatch, waiti
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
     };
-  },[step,introTab,reviewHit,retryNoCatch,selector,destination,waiting,onExit,editing]);
+  },[step,introTab,reviewHit,retryHit,selector,destination,waiting,onExit,editing]);
   return <>
     <div className="lesson-origin" ref={origin} aria-hidden="true" />
     <div className="lesson-ring" ref={ring} aria-hidden="true" hidden />

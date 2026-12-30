@@ -1475,12 +1475,6 @@ i.red {
 @container (max-width: 320px) {
   .play-decision-bubble[data-play-key^="base-"] .play-decision-actions button { padding-inline: 1px; }
 }
-@container (max-width: 345px) {
-  .play-decision-bubble[data-call="hit"] .play-decision-actions button {
-    padding-inline:0;
-    font-size:9px;
-  }
-}
 
 .play-decision-bubble {
   --bubble-shift-x: 0px;
@@ -1504,10 +1498,6 @@ i.red {
   .play-decision-bubble { transition: opacity 150ms ease; }
 }
 
-.play-decision-bubble[data-call="hit"] { width: 168px; }
-.play-decision-bubble[data-call="foul"] { width: 128px; }
-.play-decision-bubble[data-call="hit"] .play-decision-actions { grid-template-columns: 1.45fr 1fr .9fr; }
-.play-decision-bubble[data-call="foul"] .play-decision-actions { grid-template-columns: 1.35fr 1fr; }
 .play-decision-bubble.compact-bubble {
   width: 76px;
 }
@@ -1555,16 +1545,9 @@ i.red {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   border-top: 1px solid #d3d8e2;
-}
-
-.play-decision-actions.single-action {
-  grid-template-columns: 1fr;
-}
-
-.play-decision-actions.two-actions {
-  grid-template-columns: repeat(2, 1fr);
 }
 
 .play-decision-actions button {
@@ -3754,7 +3737,7 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 5px #ffcf4f;
 }
 .play-decision-bubble[data-lesson-call="action"] .danger-text,
-.play-decision-bubble[data-lesson-call="retry"] .play-decision-actions button:first-child {
+.play-decision-bubble[data-lesson-call="retry"] .play-decision-actions button[aria-pressed="true"] {
   box-shadow: inset 0 0 0 3px #ffcf4f;
 }
 .lesson-ring {

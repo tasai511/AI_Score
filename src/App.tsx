@@ -1013,7 +1013,7 @@ export function App() {
     forceRegistration ? "register" : dialogMode, selected?.index, !!confirmDialog) : null;
   const reviewHit = lesson === "saveHit";
   const practiceWildPitch = lesson === "memo" || lesson === "saveWildPitch";
-  const retryNoCatch = (reviewHit || lesson === "buntThrow" || lesson === "throw" || lesson === "unassisted") &&
+  const retryHit = (reviewHit || lesson === "buntThrow" || lesson === "throw" || lesson === "unassisted") &&
     (pendingFieldOuts.some(out => out.flyOut) || pendingFieldErrors.length > 0);
   const retryFoulCatch = lesson === "saveFoulFly" && pendingFieldOuts.length === 0;
   const lessonGuide = (() => {
@@ -1251,7 +1251,7 @@ export function App() {
                     }))}/>
                   )}
                   {needsPlateConfirm && (
-                    <button className="plate-confirm-button" type="button" disabled={contactPending || retryNoCatch || retryFoulCatch} onClick={() => handleConfirmPlate(lastCorrection)}>
+                    <button className="plate-confirm-button" type="button" disabled={contactPending || retryHit || retryFoulCatch} onClick={() => handleConfirmPlate(lastCorrection)}>
                       {confirmLabel}
                     </button>
                   )}
@@ -1294,7 +1294,7 @@ export function App() {
         )}
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
-      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryNoCatch={retryNoCatch} onExit={leaveGame}
+      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryHit={retryHit} retryFoulCatch={retryFoulCatch} onExit={leaveGame}
         nextReady={lesson !== "opponent" || state.opponentOrder[2].jerseyNumber === "3"}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("swap")
@@ -1303,7 +1303,7 @@ export function App() {
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
           : lesson === "runnerPB" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
-        waiting={!retryNoCatch && (lesson === "buntThrow" ? !state.game.runners.second :
+        waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
           ["saveHit","throw","unassisted","pickup","double","saveGap"].includes(lesson) && !state.game.runners.first)} />}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
@@ -2117,7 +2117,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v189</small>
+      <small className="app-version">v190</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -4012,7 +4012,8 @@ function FieldStage({
     if (isHomeRunDecisionNode(node)) {
       return { width: 116, height: 46 };
     }
-    if (isFoulCatchNode(node)) return { width: 128, height: 48 };
+    if (isFoulCatchNode(node)) return { width: 84, height: 48 };
+    if (isInitialHitDecisionNode(node)) return { width: 120, height: 48 };
     // Keep the center fielder reachable between two simultaneous calls.
     const stageWidth = stageRef.current?.clientWidth || 390;
     if (node.kind === "base" && fieldArtBox) {
@@ -4022,7 +4023,7 @@ function FieldStage({
       return { width: Math.max(103, Math.min(114, Math.floor(sideWidth))), height: 43 };
     }
     const available = Math.max(138, Math.floor(stageWidth / 2) - 23);
-    return { width: Math.min(isInitialHitDecisionNode(node) ? 168 : 144, available), height: 48 };
+    return { width: Math.min(144, available), height: 48 };
   }
 
   function getDecisionBubbleEntries() {
@@ -6019,12 +6020,12 @@ function FieldStage({
     }));
   }
 
-  function selectNoCatch(node: FieldPlayNode) {
+  function clearBattedBallDecision(node: FieldPlayNode) {
     if (!node.decision) return;
     onFieldDecisionCleared(node.id, "safe");
     if (isFoulCatchNode(node)) {
       if (practiceFoulCatch) {
-        // Keep the fielder and both calls available until the catch is confirmed.
+        // Keep the fielder visible so the learner can reselect the out.
         setFieldPlay(current => ({
           ...current, activeNodeId: node.id,
           nodes: current.nodes.map(n => n.id === node.id ? { ...n, decision: undefined } : n)
@@ -6056,7 +6057,7 @@ function FieldStage({
     if (node.decision === "out" || node.decision === "fly-out") return "アウト";
     if (node.kind === "foul") return "";
     if (node.decision === "error") return "エラー";
-    if (isInitialHitNode(node) && fieldPlay.nodes.some(other => other.kind === "base" && other.decisionEnabled)) return "";
+    if (isInitialHitDecisionNode(node) || isFoulCatchNode(node)) return "";
     if (node.kind === "base" && !getResolvedRunnerSource(node)) return "";
     return "セーフ";
   }
@@ -6070,23 +6071,26 @@ function FieldStage({
       );
     }
 
-    const fly = isInitialHitDecisionNode(node) || isFoulCatchNode(node);
-    const caught = fly ? "fly-out" : "out";
-    const normal = !node.decision || node.decision === "safe";
+    // A normal ground ball needs no selection. Only the batted-ball
+    // buttons toggle off. A runner still needs a separate call at the base.
+    const foul = isFoulCatchNode(node);
+    const battedBall = isInitialHitDecisionNode(node) || foul;
+    const out = battedBall ? "fly-out" : "out";
+    const safe = !node.decision || node.decision === "safe";
+    function select(decision: FieldDecision) {
+      if (battedBall && node.decision === decision) clearBattedBallDecision(node);
+      else chooseDecision(node.id, decision);
+    }
     return (
       <>
-        <button type="button" aria-pressed={normal} className={normal ? "selected" : ""}
-          onClick={() => fly ? selectNoCatch(node) : chooseDecision(node.id, "safe")}>
-          {fly ? "ノーキャッチ" : "セーフ"}
-        </button>
-        <button type="button" aria-pressed={node.decision === caught}
-          className={node.decision === caught ? "selected danger-text" : "danger-text"}
-          onClick={() => chooseDecision(node.id, caught)}>
-          {fly ? "キャッチ" : "アウト"}
-        </button>
-        {!isFoulCatchNode(node) && node.advanceReason !== "error" && <button type="button" aria-pressed={node.decision === "error"}
+        {!battedBall && <button type="button" aria-pressed={safe} className={safe ? "selected" : ""}
+          onClick={() => select("safe")}>セーフ</button>}
+        <button type="button" aria-pressed={node.decision === out}
+          className={node.decision === out ? "selected danger-text" : "danger-text"}
+          onClick={() => select(out)}>アウト</button>
+        {!foul && node.advanceReason !== "error" && <button type="button" aria-pressed={node.decision === "error"}
           className={node.decision === "error" ? "selected error-text" : "error-text"}
-          onClick={() => chooseDecision(node.id, "error")}>エラー</button>}
+          onClick={() => select("error")}>エラー</button>}
       </>
     );
   }
@@ -6581,8 +6585,8 @@ function FieldStage({
                 } as CSSProperties & Record<"--bubble-shift-x" | "--bubble-shift-y", string>
               }
             >
-              <div className="play-decision-subject">{node.subject}{verdict && (isHomeRunDecisionNode(node) || node.decision === "fly-out") && <strong>{verdict}</strong>}</div>
-              <div className={`play-decision-actions${isHomeRunDecisionNode(node) ? " single-action" : node.advanceReason === "error" ? " two-actions" : ""}`}>
+              <div className="play-decision-subject">{node.subject}{verdict && isHomeRunDecisionNode(node) && <strong>{verdict}</strong>}</div>
+              <div className="play-decision-actions">
                 {renderDecisionButtons(node)}
               </div>
             </div>
