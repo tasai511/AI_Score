@@ -23,7 +23,7 @@ import type {
 } from "./types";
 import { startCorrection, mergeCorrection, restoreCorrectionLineup } from "./correction";
 import { fieldHint } from "./fieldHints";
-import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, ContactFlight, HIT_START_MS, type HitZone } from "./FieldMarks";
+import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, ContactFlight, ThrowFlight, HIT_START_MS, type HitZone } from "./FieldMarks";
 import { downloadSheets } from "./scorePdf";
 import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./GameFiles";
 import { ScoreLegend } from "./ScoreLegend";
@@ -2117,7 +2117,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v186</small>
+      <small className="app-version">v187</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -3002,6 +3002,10 @@ function FieldStage({
   const [runnerDrag, setRunnerDrag] = useState<RunnerDrag | null>(null);
   const [contactFlight, setContactFlight] = useState(false);
   const finishContactFlight = useCallback(() => setContactFlight(false), []);
+  // Segments are appended in play order. Keep the visual cursor separate from
+  // the ball holder so quick relay taps and judgements take effect immediately.
+  const [nextThrowIndex, setNextThrowIndex] = useState(0);
+  const finishThrowFlight = useCallback((index: number) => setNextThrowIndex(index + 1), []);
   const [runnerAnimations, setRunnerAnimations] = useState<RunnerAnimation[]>([]);
   const [homeRunAnimating, setHomeRunAnimating] = useState(false);
   const [positionMovePoints, setPositionMovePoints] = useState<Record<string, FieldPoint>>({});
@@ -3127,6 +3131,7 @@ function FieldStage({
     setAdvanceTarget(null);
     setManualAdvancePlay(null);
     setContactFlight(false);
+    setNextThrowIndex(0);
     setRunnerAnimations([]);
     setHomeRunAnimating(false);
     setPositionMovePoints({});
@@ -3265,7 +3270,10 @@ function FieldStage({
     previousArtBox.current = fieldArtBox;
     if (!before || !fieldArtBox || (before.width === fieldArtBox.width && before.height === fieldArtBox.height)) return;
     // The runner labels can resize the field by a pixel between pitches.
-    if (before.landscape !== fieldArtBox.landscape) setContactFlight(false);
+    if (before.landscape !== fieldArtBox.landscape) {
+      setContactFlight(false);
+      setNextThrowIndex(fieldPlay.segments.length);
+    }
     const scaleX = fieldArtBox.width / before.width;
     const scaleY = fieldArtBox.height / before.height;
     const anchors = new Map<FieldPoint, FieldPoint>();
@@ -4693,9 +4701,14 @@ function FieldStage({
     return getPositionLineSourcePoint(sourceNode, segment.kind);
   }
 
+  function throwLine(segment: FieldPlaySegment, from: FieldPoint, to: FieldPoint) {
+    const source = fieldPlay.nodes.find(n => n.id === segment.fromNodeId) ?? null;
+    const target = fieldPlay.nodes.find(n => n.id === segment.toNodeId);
+    return getVisibleThrowSegment(from, to, getThrowSourceInset(source, from), getThrowTargetInset(target, to));
+  }
+
   function getSegmentPath(segment: FieldPlaySegment) {
     const targetNode = fieldPlay.nodes.find((node) => node.id === segment.toNodeId);
-    const sourceNode = segment.fromNodeId ? fieldPlay.nodes.find((node) => node.id === segment.fromNodeId) ?? null : null;
     const sourcePoint = getSegmentSourcePoint(segment);
     const targetPoint = getSegmentTargetPoint(segment);
     if (segment.kind === "hit") {
@@ -4705,12 +4718,7 @@ function FieldStage({
     }
     if (segment.kind === "run") return getCoverRunPath(sourcePoint, targetPoint, segment.fromNodeId);
     if (segment.kind === "throw") {
-      const visibleThrow = getVisibleThrowSegment(
-        sourcePoint,
-        targetPoint,
-        getThrowSourceInset(sourceNode, sourcePoint),
-        getThrowTargetInset(targetNode, targetPoint)
-      );
+      const visibleThrow = throwLine(segment, sourcePoint, targetPoint);
       return getStraightPath(visibleThrow.from, visibleThrow.to);
     }
 
@@ -6024,6 +6032,7 @@ function FieldStage({
         return;
       }
       const foul = fieldPlay.nodes[0];
+      setNextThrowIndex(0);
       setFieldPlay(current => ({
         ...current, nodes: [foul], segments: current.segments.slice(0, 1),
         activeNodeId: foul.id, ballNodeId: foul.id
@@ -6118,6 +6127,18 @@ function FieldStage({
       : point;
   }
 
+  // A ball that went through an infielder is picked up, not thrown.
+  function isOutfieldRecovery(segment: FieldPlaySegment) {
+    const source = fieldPlay.nodes.find(n => n.id === segment.fromNodeId);
+    return source?.decision === "error" && isInitialHitNode(source) &&
+      /^[1-6]$/.test(source.label) && fieldPlay.nodes.some(n =>
+        n.id === segment.toNodeId && n.kind === "position" && /^[789]$/.test(n.label));
+  }
+
+  const throwIndex = fieldPlay.segments.findIndex((s, i) =>
+    i >= nextThrowIndex && s.kind === "throw" && !isOutfieldRecovery(s));
+  const completedSegments = throwIndex < 0 ? fieldPlay.segments : fieldPlay.segments.slice(0, throwIndex);
+
   // A runner's drag creates a base node but does not transfer the ball.
   // A hit or an actual throw takes over from the pitch immediately.
   function fieldBall() {
@@ -6129,6 +6150,14 @@ function FieldStage({
       home={getTargetPoint("base-home")} target={insideBackstop(flightTarget)}
       scale={iconScale} onFinish={finishContactFlight} />;
     if (pendingBunt) return <BallAtPoint point={landingPoint(pendingBunt)} picked={false}/>;
+    if (throwIndex >= 0) {
+      const segment = fieldPlay.segments[throwIndex];
+      const from = insideBackstop(segment.from, 20);
+      const to = insideBackstop(getSegmentTargetPoint(segment), 20);
+      return <ThrowFlight key={segment.id} index={throwIndex} scale={iconScale} from={from} to={to}
+        fromLeft={segment.fromNodeId ? ballOnLeft(from) : side === -1} toLeft={ballOnLeft(to)}
+        line={throwLine(segment, from, to)} onFinish={finishThrowFlight} />;
+    }
     if (!fieldPlay.ballNodeId) {
       return <PitchFlight delivered={pendingPitchContext !== null} x={pitchX} pitcherY={pitcherY}
         catcherY={FIELD_IMAGE_POINTS["position-2"].y * fieldArtBox.height / FIELD_IMAGE_HEIGHT}
@@ -6143,6 +6172,10 @@ function FieldStage({
       return <BallAtPoint point={insideBackstop(holder.pickupPoint ?? holder.displayPoint ?? holder.point)} picked={false}/>;
     }
     const point = insideBackstop(moving ?? getNodeDisplayPoint(holder), 20);
+    return <BallAtPoint point={point} picked left={ballOnLeft(point)}/>;
+  }
+
+  function ballOnLeft(point: FieldPoint) {
     // Put the ball on the inside of the cap, flipping it if a nearby call
     // would hide it on a narrow field.
     const preferLeft = point.x > (fieldArtBox?.width ?? 0) / 2 + 2;
@@ -6153,8 +6186,7 @@ function FieldStage({
       const radius = 9 * iconScale;
       return Math.abs(dx) < width / 2 + radius && dy < radius && dy > -height - radius;
     });
-    const left = covered(preferLeft) && !covered(!preferLeft) ? !preferLeft : preferLeft;
-    return <BallAtPoint point={point} picked left={left}/>;
+    return covered(preferLeft) && !covered(!preferLeft) ? !preferLeft : preferLeft;
   }
 
   return (
@@ -6192,13 +6224,10 @@ function FieldStage({
         </defs>
         {pendingBunt && !flightTarget && <path className="field-play-line hit" markerEnd="url(#field-hit-arrow)"
           d={getStraightPath(getTargetPoint("base-home"), getVisibleLineEnd(getTargetPoint("base-home"), landingPoint(pendingBunt), 20))}/>}
-        {fieldPlay.segments.filter((segment) => segment.kind !== "run").map((segment) => {
+        {completedSegments.filter((segment) => segment.kind !== "run").map((segment) => {
           if (flightTarget && segment.kind === "hit") return null;
           const sourceNode = segment.fromNodeId ? fieldPlay.nodes.find((node) => node.id === segment.fromNodeId) : null;
-          // The next outfielder picks up a ball that went through the infield.
-          const recovery = sourceNode?.decision === "error" && isInitialHitNode(sourceNode) &&
-            /^[1-6]$/.test(sourceNode.label) && fieldPlay.nodes.some(n =>
-              n.id === segment.toNodeId && n.kind === "position" && /^[789]$/.test(n.label));
+          const recovery = isOutfieldRecovery(segment);
           const lineKind = recovery ? "hit" : segment.kind;
           const shouldMaskSourceCircle = segment.kind === "throw" && sourceNode?.kind === "position";
           const sourcePoint = shouldMaskSourceCircle ? getSegmentSourcePoint(segment) : null;

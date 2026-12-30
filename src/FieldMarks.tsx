@@ -36,7 +36,7 @@ export function ZoneIcon({zone}: {zone: HitZone}) {
     : <svg width="40" height="39" viewBox="-20 -19.5 40 39" aria-hidden="true"><ellipse rx="15" ry="7"/></svg>;
 }
 
-export function BallAtPoint({point, picked, left, flight}: {point: Point; picked: boolean; left?: boolean; flight?: "pitch" | "contact"}) {
+export function BallAtPoint({point, picked, left, flight}: {point: Point; picked: boolean; left?: boolean; flight?: "pitch" | "contact" | "throw"}) {
   return <svg className={"field-ball" + (picked ? " picked" : "") + (flight ? " " + flight + "-flight-ball" : "")} data-left={left || undefined} aria-hidden="true"
     viewBox="-16 -16 32 32" style={{left:point.x, top:point.y}} strokeLinecap="round">
     {!picked && <circle r="14" stroke="#fffdf3" strokeWidth="1.3" fill="#ffd15c"/>}
@@ -131,5 +131,60 @@ export function ContactFlight({ pitcher, home, target, scale, onFinish }: {
         d={`M ${from.x} ${from.y} L ${from.x + dx * trail} ${from.y + dy * trail}`} />
     </svg>}
     <BallAtPoint point={ball} picked flight="contact" />
+  </>;
+}
+
+// The receiver may run to a base during the throw. Follow the new endpoint
+// without restarting the clock or animating the entire field on every frame.
+export function ThrowFlight({ index, from, to, fromLeft, toLeft, line, scale, onFinish }: {
+  index: number; from: Point; to: Point; fromLeft: boolean; toLeft: boolean;
+  line: { from: Point; to: Point }; scale: number; onFinish: (index: number) => void;
+}) {
+  const [progress, setProgress] = useState(0);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const distance = Math.hypot(dx, dy) / scale;
+  const [duration] = useState(() => distance < 1 ? 0 : Math.min(380, 185 + distance * .78));
+
+  useLayoutEffect(() => {
+    if (!duration || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onFinish(index);
+      return;
+    }
+    let start: number | undefined;
+    let frame: number;
+    const move = (now: number) => {
+      start ??= now;
+      const fraction = (now - start) / duration;
+      if (fraction >= 1) {
+        onFinish(index);
+        return;
+      }
+      setProgress(fraction);
+      frame = requestAnimationFrame(move);
+    };
+    frame = requestAnimationFrame(move);
+    return () => cancelAnimationFrame(frame);
+  }, [index, duration, onFinish]);
+
+  // Ease out of the held-ball offset, follow the arrow and settle beside the receiver.
+  const hand = Math.min(.5, 32 / Math.max(1, distance));
+  const release = Math.max(0, 1 - progress / hand);
+  const catchBall = Math.max(0, 1 - (1 - progress) / hand);
+  const ball = {
+    x: from.x + dx * progress + 13 * scale * ((fromLeft ? -release : release) + (toLeft ? -catchBall : catchBall)),
+    y: from.y + dy * progress + 10 * scale * (release + catchBall)
+  };
+  const trailX = line.to.x - line.from.x;
+  const trailY = line.to.y - line.from.y;
+  const trailLength = Math.hypot(trailX, trailY);
+  const inset = Math.hypot(line.from.x - from.x, line.from.y - from.y);
+  const trail = Math.min(1, ((distance * progress - 12) * scale - inset) / (trailLength || 1));
+  return <>
+    {trailLength > 0 && trail > 0 && <svg className="field-play-lines" aria-hidden="true">
+      <path className="field-play-line throw throw-flight-line" markerEnd="url(#field-throw-arrow)"
+        d={`M ${line.from.x} ${line.from.y} L ${line.from.x + trailX * trail} ${line.from.y + trailY * trail}`} />
+    </svg>}
+    <BallAtPoint point={ball} picked flight="throw" />
   </>;
 }
