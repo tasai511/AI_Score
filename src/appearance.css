@@ -34,6 +34,13 @@
 :root[data-app-theme] .sheet-toolbar { border-bottom-color: var(--paper-green); }
 :root[data-app-theme] .score-shell :is(.pitcher-select,.player-summary-main)::after { background: var(--appearance-tint); }
 
+/* Keep the selection, duplicate position and disabled states distinct. */
+:root[data-app-theme] .order-team :is(.order-position, .bench-swap):where(:enabled:not(.is-invalid, [aria-pressed=true])) {
+  background: linear-gradient(#ffffff14, #00000012), var(--paper-green);
+  border-color: var(--paper-ink);
+  box-shadow: inset 0 1px #ffffff42, 0 2px var(--paper-ink);
+}
+
 /* Stable asset names identify the team even when batting order is reversed.
    Replacing the image content keeps the existing hit areas and animation paths. */
 :root[data-own-uniform] img[src$="/cap-red.svg"] { content: var(--own-cap); }
