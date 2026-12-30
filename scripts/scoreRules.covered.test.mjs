@@ -426,9 +426,17 @@ for (const outResult of ["K", "SK", "\u30a2\u30a6\u30c8", "1", "F9", "4-3"]) {
 
 {
   const next = rules.advanceRunner(clone(data.initialState), "batter", "catcher-interference");
+  assert.equal(rules.advanceReasonLabels["catcher-interference"], "打撃妨害");
+  assert.equal(next.plate.result, "打撃妨害");
   const currentMarks = rules.buildCurrentScoreCellMarks(next);
   const runnerMarks = rules.buildRunnerScoreCellMarks(next.game.runners.first, null, "first");
 
+  for (const previousLabel of ["捕手妨害", "CI"]) {
+    const oldGame = clone(next);
+    oldGame.plate.result = oldGame.game.runners.first.scoreCard.result = previousLabel;
+    assert.deepEqual(rules.buildCurrentScoreCellMarks(oldGame), currentMarks);
+    assert.deepEqual(rules.buildRunnerScoreCellMarks(oldGame.game.runners.first, null, "first"), runnerMarks);
+  }
   assert.equal(currentMarks.filter((mark) => mark.kind === "result" && mark.text === "IF").length, 1);
   assert.equal(runnerMarks.filter((mark) => mark.kind === "result" && mark.text === "IF").length, 1);
   assert.equal(hasJapaneseScoreText(currentMarks), false);
@@ -581,6 +589,73 @@ function makeWalkGame(count, startOrder = 1) {
     state = confirmLoggedPlate(applyPitches(state, ["ball", "ball", "ball", "ball"]));
   }
   return { state, preAtBatSnapshots, currentAtBatStartSnapshot: snapshotState(state) };
+}
+
+// Advance prompts belong to one runner and one unconfirmed play.
+{
+  const choices = (state, from, to, flags = {}) => rules.runnerAdvanceReasons(state, from, to,
+    { livePitch: false, pickoff: false, errorAtBase: false, ...flags });
+  const initial = makeWalkGame(1).state;
+  const ordinary = ["steal", "passed-ball", "balk", "runner-interference"];
+  assert.deepEqual(choices(initial, "first", "second"), ordinary);
+  assert.deepEqual(choices(initial, "first", "third"), ["passed-ball", "runner-interference"]);
+  assert.deepEqual(choices(initial, "first", "second", { pickoff:true }), ["steal","runner-interference"]);
+  const pitched = rules.applyPitch(initial, "looking");
+  assert.deepEqual(choices(pitched, "first", "second", { livePitch:true }), ["steal","passed-ball","runner-interference"]);
+  const steal = rules.advanceRunner(pitched, "first", "steal");
+  assert.deepEqual(choices(steal, "second", "third"), ["error","runner-interference"]);
+  assert.deepEqual(choices(steal, "second", "third", { errorAtBase:true }), ["error"]);
+  assert.deepEqual(choices(rules.confirmPlateAppearance(steal), "second", "third"), ordinary);
+  const pb = rules.advanceRunner(pitched, "first", "passed-ball");
+  assert.deepEqual(choices(pb, "second", "third"), ["passed-ball","error","runner-interference"]);
+  const pbError = rules.applyThrowError(pb,"2-6E","second",pb.game.runners.second.id);
+  assert.deepEqual(choices(pbError, "second", "third"), ["error"]);
+  const lead = rules.advanceRunner(makeWalkGame(2).state, "second", "steal");
+  assert.deepEqual(choices(lead, "first", "second"), ["steal","passed-ball","runner-interference"]);
+  assert.deepEqual(choices(lead, "third", "home", { errorAtBase:true }), ["error"]);
+  const balk = rules.advanceRunner(makeWalkGame(2).state, "second", "balk");
+  assert.deepEqual(choices(balk, "third", "home"), []);
+  assert.deepEqual(choices(balk, "first", "second"), ["balk"]);
+}
+
+// One steal, then an error on the same play. The timing stays on S even
+// when the runner is tagged attempting the extra base.
+{
+  for (const [count, from, bag, extra] of [[1,"first","second","third"],[2,"second","third","home"]]) {
+    const before = rules.applyPitch(makeWalkGame(count).state, "looking");
+    const id = before.game.runners[from].id;
+    const stolen = rules.advanceRunner(before,from,"steal");
+    for (const label of ["E", bag === "second" ? "2-6E" : "2-5E"]) {
+      const safe = rules.moveRunnerToDestination(stolen, bag, extra, "error", undefined, label);
+      const out = extra === "home" ? rules.applyHomeRunnerOut(safe,bag,"T.O",id)
+        : rules.applyFieldOut(safe,extra,"T.O",extra,false,false);
+      for (const [play, outs] of [[safe,0],[out,1]]) {
+        const saved = JSON.parse(JSON.stringify(rules.confirmPlateAppearance(play, true)));
+        const entry = saved.scoreLog[0];
+        const notes = geometry.scoreDisplayMarks(entry.marks).filter(m =>
+          (m.kind === "note" || m.kind === "fielderOut") && [bag,extra].includes(m.area));
+        assert.deepEqual(notes.map(m=>[m.text,m.area,m.timing]), [["S",bag,1],[outs ? "T.O" : label,extra,undefined]]);
+        assert.equal(saved.plate.steps[0].timing,1);
+        assert.equal(saved.plate.steps[0].pitch,1);
+        assert.equal(saved.game.outs,outs);
+        assert.equal(saved.game.ownScore,Number(extra === "home" && !outs));
+        assert.equal(rules.battingTotals(saved.scoreLog).steals,1);
+        assert.equal(rules.battingTotals(saved.scoreLog).rbi,0);
+        const moves = rules.explainAtBat(entry).moves.slice(-2);
+        assert.match(moves[0], /盗塁/);
+        assert.match(moves[1], outs ? /タッチアウト/ : /エラー/);
+      }
+      if (extra === "third") {
+        const home = rules.moveRunnerToDestination(safe,"third","home","error");
+        const direct = rules.moveRunnerToDestination(stolen,"second","home","error",undefined,label);
+        for (const play of [home,direct]) {
+          const notes = play.scoreLog[0].marks.filter(m => m.kind === "note");
+          assert.equal(notes.filter(m => m.text.endsWith("E")).length,1);
+          assert.equal(notes.filter(m => m.timing).length,1);
+        }
+      }
+    }
+  }
 }
 
 // Passed balls and wild pitches share PB. A throw can change the provisional
@@ -2695,6 +2770,15 @@ assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-versi
   assert.match(rules.explainAtBat(advanced.scoreLog[1]).moves.at(-1), /三塁でタッチアウト/);
 
   const loaded = makeWalkGame(3).state.game.runners;
+  // A first-base award only moves runners who have someone behind them.
+  for (const [mask, expected] of [[], ["first"], [], ["first","second"], [], ["first"], [], ["first","second","third"]].entries()) {
+    const runners = {
+      first: mask & 1 ? loaded.first : null,
+      second: mask & 2 ? loaded.second : null,
+      third: mask & 4 ? loaded.third : null
+    };
+    assert.deepEqual(rules.forcedRunnerBases(runners), expected);
+  }
   const force = rules.getForcedRunnerBase;
   assert.equal(force(loaded, "home", loaded.third.id), "third");
   assert.equal(force(loaded, "third", loaded.second.id), "second");

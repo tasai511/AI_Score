@@ -1556,6 +1556,10 @@ i.red {
   grid-template-columns: 1fr;
 }
 
+.play-decision-actions.two-actions {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .play-decision-actions button {
   min-height: 25px;
   padding: 3px 2px;
@@ -1667,7 +1671,7 @@ i.red {
   border-top: 1px solid #d3d8e2;
 }
 
-.advance-actions button:nth-child(3):last-child {
+.advance-actions button:nth-child(odd):last-child {
   grid-column: 1 / -1;
 }
 

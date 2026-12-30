@@ -81,7 +81,7 @@ export const advanceReasonLabels: Record<AdvanceReason, string> = {
   "intentional-walk": "申告敬遠",
   "dead-ball": "死球",
   "dropped-third-strike": "振り逃げ",
-  "catcher-interference": "捕手妨害",
+  "catcher-interference": "打撃妨害",
   steal: "盗塁",
   "passed-ball": "捕逸・暴投",
   balk: "ボーク",
@@ -163,7 +163,10 @@ function currentTiming(state: AppState, pendingOuts: ScoreCellPendingOut[] = [])
   const moves = runners.flatMap(r => r?.scoreAdvances.filter(a => a.playGroup === group && a.timing) ?? []);
   const outs = plate.runnerOutKeys?.length ? getLatestScoreLogEntries(state.scoreLog)
     .filter(({ entry }) => plate.runnerOutKeys?.includes(getScoreLogKey(entry)))
-    .flatMap(({ entry }) => entry.marks.filter(m => m.kind === "fielderOut" && m.timing)) : [];
+    // A tag on the next base retires the runner, but the preceding steal
+    // or passed ball still belongs to this pitch.
+    .flatMap(({ entry }) => entry.marks.filter(m => m.timing && (m.kind === "fielderOut" ||
+      (m.kind === "note" && entry.marks.some(a => a.kind === "advance" && a.area === m.area && a.playGroup === group))))) : [];
   if (!moves.length && !outs.length && !pendingOuts.some(timedOut)) return;
   const timing = nextTiming(state);
   if (!timing) return;
@@ -336,9 +339,14 @@ function hasJapaneseScoreText(text: string) {
   return /[\u3040-\u30ff\u3400-\u9fff]/.test(text);
 }
 
+export function isBattingInterference(result: string) {
+  // Earlier games store the old Japanese label in the plate and runner snapshots.
+  return result === advanceReasonLabels["catcher-interference"] || result === "捕手妨害" || result === "CI";
+}
+
 function getScoreResultLabel(result: string) {
   if (isDroppedThirdStrikeResult(result) || result === "アウト" || result === "本") return "";
-  if (result === advanceReasonLabels["catcher-interference"] || result === "CI") return scoreAdvanceLabels["catcher-interference"];
+  if (isBattingInterference(result)) return scoreAdvanceLabels["catcher-interference"];
   if (hasJapaneseScoreText(result)) return "";
   return result;
 }
@@ -1294,6 +1302,17 @@ const runnerProgressRank: Record<RunnerSource | RunnerDestination, number> = {
 
 const runnerDestinationOrder: RunnerDestination[] = ["first", "second", "third", "home"];
 
+/** Only the uninterrupted line of runners from first is forced forward. */
+export function forcedRunnerBases(runners: AppState["game"]["runners"], retiredIds: string[] = []): BaseKey[] {
+  const forced: BaseKey[] = [];
+  for (const base of ["first", "second", "third"] as const) {
+    const runner = runners[base];
+    if (!runner || retiredIds.includes(runner.id)) break;
+    forced.push(base);
+  }
+  return forced;
+}
+
 /** Forced runners are identified at contact. By the time the scorer taps a
  * base, the animation may already have placed someone else on the old base. */
 export function getForcedRunnerBase(
@@ -1301,12 +1320,8 @@ export function getForcedRunnerBase(
   runnerId: string | undefined, retiredIds: string[] = []
 ): BaseKey | null {
   if (!runnerId || destination === "first") return null;
-  for (const base of ["first", "second", "third"] as const) {
-    const runner = atContact[base];
-    if (!runner || retiredIds.includes(runner.id)) return null;
-    if (nextBaseMap[base] === destination) return runner.id === runnerId ? base : null;
-  }
-  return null;
+  return forcedRunnerBases(atContact, retiredIds).find(base =>
+    nextBaseMap[base] === destination && atContact[base]?.id === runnerId) ?? null;
 }
 
 export function normalizeNumber(value: unknown) {
@@ -1458,6 +1473,35 @@ export function shouldResetPlateAfterConfirm(state: AppState) {
 /** All changes made before the next 確定 belong to one play, not to the whole at-bat. */
 export function getCurrentAdvancePlayGroup(state: AppState): ScorePlayGroup {
   return `play:${getCurrentScoreLogKey(state)}:${state.plate.confirmedPlayCount ?? 0}`;
+}
+
+/** Only consider movements since the last confirmation. A different runner
+ * can still steal on this pitch, including the second half of a double steal. */
+export function runnerAdvanceReasons(
+  state: AppState, from: BaseKey, to: RunnerDestination,
+  context: { livePitch: boolean; pickoff: boolean; errorAtBase: boolean }
+): AdvanceReason[] {
+  const runner = state.game.runners[from];
+  if (!runner || !canMoveRunnerForward(state, from, to)) return [];
+  const group = getCurrentAdvancePlayGroup(state);
+  const previous = runner.scoreAdvances.find(a => a.destination === from && a.playGroup === group);
+  const oneBase = nextBaseMap[from] === to;
+  if (previous) {
+    if (context.errorAtBase || previous.reason === "error") return ["error"];
+    if (previous.reason === "steal") return ["error", "runner-interference"];
+    if (previous.reason === "passed-ball") return ["passed-ball", "error", "runner-interference"];
+    if (previous.reason === "balk") return [];
+    if (previous.reason === "runner-interference") return ["runner-interference"];
+  }
+  const runners = [...Object.values(state.game.runners), ...(state.plate.scoringRunners ?? [])];
+  const moves = runners.flatMap(r => r?.scoreAdvances.filter(a => a.playGroup === group) ?? []);
+  if (moves.some(a => a.reason === "balk")) return oneBase ? ["balk"] : [];
+  const reasons: AdvanceReason[] = [];
+  if (oneBase) reasons.push("steal");
+  if (!context.pickoff) reasons.push("passed-ball");
+  if (oneBase && !context.livePitch && !context.pickoff && !moves.length) reasons.push("balk");
+  reasons.push("runner-interference");
+  return reasons;
 }
 
 /**
@@ -2053,17 +2097,26 @@ export function moveRunnerToDestination(
     setBatterError(next, placed, destination, resultLabel || "E", hitBases);
   } else if (batter && isErrorResult(next.plate.result)) {
     setBatterError(next, placed, destination, next.plate.result, 0);
-  } else if (reason === "error" && resultLabel) {
+  } else if (reason === "error") {
     const last = placed.scoreAdvances[placed.scoreAdvances.length - 1];
     const previous = runner.scoreAdvances[runner.scoreAdvances.length - 1];
-    last.errorLabel = resultLabel;
-    if (previous?.passedBallError && previous.playGroup === last.playGroup && previous.errorLabel === resultLabel) {
+    const samePlay = previous && previous.playGroup === last.playGroup;
+    // A single misplay can allow more than one extra base. Keep one E and
+    // a single pitch link, whether the runner was dragged once or in steps.
+    for (const step of placed.scoreAdvances.slice(runner.scoreAdvances.length, -1)) step.errorLabel = "";
+    if (samePlay && previous.reason === "error" && !previous.passedBallError && !resultLabel) {
+      last.errorLabel = "";
+    } else if (resultLabel) last.errorLabel = resultLabel;
+    if (samePlay && previous.passedBallError) {
       // The runner made the first base on the passed ball, then advanced
       // further on the same throw. Only the passed ball links to the pitch.
+      last.errorLabel = previous.errorLabel;
       previous.reason = "passed-ball";
       delete previous.errorLabel;
       delete previous.passedBallError;
-    } else if (!next.plate.result && !getCurrentBatterBase(next) && !next.plate.batterScored) last.timing = nextTiming(next);
+    } else if (resultLabel && !samePlay && !next.plate.result && !getCurrentBatterBase(next) && !next.plate.batterScored) {
+      last.timing = nextTiming(next);
+    }
   }
   if (destination === "home") scoreRunner(next, placed);
   else placeRunnerOnBase(next, destination, placed, reason, false);
@@ -2252,7 +2305,7 @@ function recordPlateStep(state: AppState) {
     if (!runner) continue;
     const path = runner.scoreAdvances.filter(a => a.playGroup === group)
       .map(({ destination, reason, stealLabel, errorLabel, timing }) => ({
-        destination, reason, ...(stealLabel && { stealLabel }), ...(errorLabel && { errorLabel }), ...(timing && { timing })
+        destination, reason, ...(stealLabel && { stealLabel }), ...(errorLabel !== undefined && { errorLabel }), ...(timing && { timing })
       }));
     if (path.length) (step.moves ??= []).push({ key: runnerCellKey(state, runner), path });
   }
@@ -2698,7 +2751,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
       m.playGroup === path.playGroup && runnerProgressRank[m.area as RunnerDestination] > runnerProgressRank[area]);
     if (area === "home" && score && hit !== "home-run") {
       moves.push(scoringCause(order || 0, /^[①-⑨]$/.test(source ?? ""), note, why) + "ホームに帰りました。");
-    } else if (area !== "first" && area !== "home" && (!samePlay || note === "P") && (path?.arrow || why || order)) {
+    } else if (area !== "first" && area !== "home" && (!samePlay || note === "P" || note === "S") && (path?.arrow || why || order)) {
       let cause = why ? why + "で" : order ? order + "番の打席で" : "";
       // The runner may have stolen a base earlier in this same at-bat.
       // Only describe the grounder on the linked advance with no other reason.

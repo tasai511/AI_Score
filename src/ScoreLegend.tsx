@@ -147,6 +147,7 @@ function LegendDialog({ Matrix, onClose }: { Matrix: MatrixComponent; onClose: (
       {item({ marks: [...single, moved("second", 1), moved("third", 1), note("(3)", "third")] }, "黒い曲線と（3）", "3番の打席で一塁から三塁へ進んだ例です。一度に2つ以上進むときだけ、通過した塁を線でつなぎます。")}
       {item({ marks: [...single, moved("second", 1), timed(note("S", "second"))] }, "S′　盗塁", "ランナーと、そのときのバッターの投球欄に同じ印が付きます。同じ回の攻撃中は ′、″ と印が増えます。同時に2人なら DS（重盗）、3人なら TS（三重盗）です。",
         {marks:[pitch("✕"),timed(pitch("●")),pitch("△")]})}
+      {item({ marks: [...single, moved("second", 1), timed(note("S", "second")), moved("third", 1), note("E", "third")] }, "二盗のあと、エラーで三塁へ", "二塁で「盗塁」→「エラー」を選び、ランナーを三塁へ動かします。三塁でセーフなら二塁に S、三塁に E が付きます。盗塁は1つです。")}
       {item({ marks: [...single, timed(retired("CS 2-6", "second")), out("II")] }, "ST′　盗塁失敗", "二塁への盗塁で、キャッチャーからショートへ送球されてタッチアウト。送球経路が分かる場合は下に 2-6TO と書きます。")}
       {item({marks:[...single, timed(note("P","second"))]}, "PB　捕逸・暴投 ／ BK　ボーク", "捕逸と暴投は PB にまとめます。ボークは BK です。投球の合間に起きた場合は投球欄に印だけが付き、球数には含めません。")}
       {item({marks:[...single, {...timed(retired("2-6 T.O","second")), pickoff:false}, out("I")]}, "捕逸・暴投の後の送球", "キャッチャーからショートに送球し、二塁でアウトなら 2-6TO、エラーなら 2-6E。送球せず進んだときはセーフのまま確定します。",
