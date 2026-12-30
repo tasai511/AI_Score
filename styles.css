@@ -3978,7 +3978,7 @@ html:has(.score-legend[open]) { overflow: hidden; }
   --scorebook-green: #18894c;
   width: min(570px, 100vw - 2 * var(--side-inset, 0px) - 20px);
   max-width: none; max-height: none; margin: auto; padding: 0;
-  border: 0; border-radius: 16px; color: #1a3730;
+  font-synthesis: weight; border: 0; border-radius: 16px; color: #1a3730;
   box-shadow: 0 14px 50px #061d2040; background: white; overflow: hidden;
 }
 .score-legend[open] {
@@ -3990,47 +3990,93 @@ html:has(.score-legend[open]) { overflow: hidden; }
   display: flex; align-items: center; justify-content: space-between; margin: 0;
   padding: 7px 14px; font-size: 16px; line-height: 1.4;
 }
-.score-legend header { color: #fff; background: var(--paper-ink, #153f3c); }
+.score-legend header { flex: none; color: white; background: var(--paper-ink, #153f3c); }
+.score-legend h2, .score-legend h3 span { display: flex; gap: 9px; align-items: center; }
 .score-legend h2 { margin: 0; font-size: 18px; }
 .score-legend button {
   color: inherit; background: transparent; border-radius: 8px; min-height: 38px;
   padding: 0 9px; font-size: 13px; font-weight: 700;
 }
 .score-legend header button { border: 1px solid #ffffff90; min-width: 70px; }
-.legend-list { position: relative; overflow-y: auto; overscroll-behavior: contain; }
+.legend-list {
+  --inset: 14px;
+  position: relative; overflow-y: auto; overscroll-behavior: contain; min-height: 0;
+  line-height: 1.6; font-size: 14px; text-align: left; color: #355049;
+}
 .legend-list nav, .legend-fielders {
-  margin: 0; padding: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+  margin: 0; padding: 12px var(--inset); display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
 }
 .legend-list nav button { color: #146241; padding: 0; border: 1px solid #b9d8c4; min-height: 40px; }
 .legend-list nav button:last-child { grid-column: 1 / -1; background: #fff7e4; border-color: #d5bc79; color: #664510; }
-.legend-memo { padding: 14px; color: #355049; font-size: 14px; line-height: 1.6; }
-.legend-memo p { margin: 0; }
-.legend-memo p + p { margin-top: 8px; }
-.score-legend h3 { background: #e9f5ed; color: #125a3c; padding-block: 2px; }
+.score-legend h3 {
+  position: sticky; top: 0; z-index: 3; padding: 2px var(--inset);
+  color: #125a3c; background: #e6f4eb; border-block: 1px solid #c7e1d1;
+}
+.score-legend h3 b {
+  padding: 3px 6px; background: #21644f; color: white; border-radius: 5px;
+  font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums;
+}
 .score-legend h3 button { padding-right: 0; }
 .score-legend button:active { background: #1f88452e; }
-.legend-item {
-  display: grid; grid-template-columns: min(30%, 125px) 1fr; align-items: center;
-  gap: 12px; padding: 14px; font-size: 14px; line-height: 1.55;
+.legend-list h4 {
+  margin: 17px var(--inset) 9px; border-left: 4px solid #e5ab44; padding-left: 8px;
+  color: #183f37; font-size: 15px; line-height: 1.3;
 }
+.legend-list p, .legend-list dl, .legend-list dd { margin: 0; }
+.legend-list section { padding-bottom: 16px; }
+.legend-symbols {
+  width: calc(100% - 2 * var(--inset)); margin: 0 var(--inset); table-layout: fixed;
+  border-collapse: collapse; color: inherit; font-size: 14px; line-height: 1.45;
+}
+.legend-symbols th, .legend-symbols td { border-block: 1px solid #dbe6e0; padding: 7px 10px; }
+.legend-symbols td { white-space: pre-line; }
+.legend-symbols th { width: 86px; padding: 3px; background: #f5f9f6; color: #111; }
+.legend-symbols th span { display: flex; align-items: center; justify-content: center; min-height: 30px; font-size: 17px; }
+.legend-symbols th[aria-label="′"] span, .legend-symbols th[aria-label="″"] span { font: 400 31px/1 system-ui; transform: translateY(5px); }
+.legend-symbols th svg { width: 60px; height: 30px; overflow: visible; }
+.legend-symbols .matrix-inning-end-slash path { stroke-width: 1.7; }
+.legend-item {
+  display: grid; grid-template-columns: min(33%, 136px) minmax(0, 1fr); align-items: center;
+  gap: 12px; margin-inline: var(--inset); padding-block: 14px; line-height: 1.55;
+}
+.legend-item:first-child { padding-top: 4px; }
+.legend-item:last-child { padding-bottom: 0; }
 .legend-item + .legend-item { border-top: 1px solid #d8e8dc; }
 .legend-key { text-align: center; font: 400 22px/1.3 var(--score-pen); color: #111; }
+.legend-key > div { position: relative; }
 .legend-key .score-matrix {
   width: 100%; aspect-ratio: 1382 / 1025; box-shadow: none; border: 1px solid var(--scorebook-green);
   border-radius: 0;
 }
-.legend-key:has(.matrix-double-play) .score-matrix { width: 84%; }
-.legend-key .score-matrix + .score-matrix { border-top: none; }
+.legend-key:has(.matrix-double-play) .score-matrix { width: 82%; }
+.legend-key > div + div .score-matrix { border-top: none; }
 .legend-key .printed-inning { font: 700 21px system-ui; color: var(--scorebook-green); }
 .legend-key .written-inning { position: static; }
-.legend-item strong { font-size: 15px; }
-.legend-item p { margin: 3px 0 0; color: #355049; }
-.legend-fielders { list-style: none; gap: 5px; font-size: 14px; padding-bottom: 0; }
-.legend-fielders li { display: flex; gap: 7px; align-items: center; }
-.legend-fielders b { color: #157748; width: 23px; line-height: 23px; text-align: center; background: #edf6ef; border-radius: 6px; }
-@media (max-width: 359px) {
-  .legend-item { gap: 9px; padding: 12px 10px; }
+.legend-item strong, .legend-memo dt { font-size: 15px; font-weight: 700; color: #183f37; }
+.legend-item p, .legend-list dd { margin-top: 3px; }
+.legend-fielders { list-style: none; gap: 6px 2px; padding-block: 2px 0; }
+.legend-fielders li { display: flex; gap: 5px; align-items: center; font-size: 13px; }
+.legend-fielders b { color: #157748; width: 22px; line-height: 23px; text-align: center; background: #edf6ef; border-radius: 6px; }
+.legend-note { background: #fff8e7; border-radius: 9px; padding: 10px 12px; margin: 16px var(--inset) 0; }
+.legend-note strong { display: block; color: #855016; margin-bottom: 3px; }
+.legend-note p + p, .legend-memo p + p { margin-top: 8px; }
+.legend-memo { padding: 14px var(--inset) 0; }
+.legend-memo h4, .legend-memo .legend-note { margin-inline: 0; }
+.legend-memo dl > div + div { margin-top: 10px; border-top: 1px solid #d8e8dc; padding-top: 10px; }
+.legend-memo-example { font-weight: 700; color: #183f37; }
+@media (max-width: 380px) {
+  .legend-symbols th { width: 66px; }
+  .legend-symbols td { padding-inline: 5px; font-size: clamp(13px, 3.9vw, 14px); }
+}
+@media (max-width: 374px) {
+  .legend-list { --inset: 10px; }
+  .legend-item { gap: 9px; }
   .legend-list nav button { font-size: 12px; }
+  .legend-fielders { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 330px) {
+  .legend-list { --inset: 7px; }
 }
 
 /* Keep the runner label on one line; extend its touch target into the margins. */

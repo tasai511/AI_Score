@@ -34,3 +34,9 @@ export function ScoreInk({text,size,x=0,y=0,width,outline=0,color="#111",classNa
     {paths}
   </g>;
 }
+
+export function BatterChangeWave() {
+  return <svg className="batter-change-wave" viewBox="0 0 60 1025" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M 30 54 q -34 30 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60" />
+  </svg>;
+}

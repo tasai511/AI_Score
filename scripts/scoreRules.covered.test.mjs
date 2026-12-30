@@ -2138,7 +2138,25 @@ for (const slot of [0, 2]) {
   assert.match(explainRun(twice,0), /四球/);
   assert.match(explainRun(twice,9), /4番のバッターがライトの頭上を越えるホームラン/);
 }
-// The lesson runner steals, advances on a throw, and scores on a separate 3A.
+// In the lesson the first runner gets S and PB. The second batter's memo
+// explains the wild pitch and survives confirmation of that individual pitch.
+{
+  const {advanceRunner, applyPitch, applyFieldOut, confirmPlateAppearance} = rules;
+  let s = confirmLoggedPlate(advanceRunner(applyPitches(clone(data.initialState),["looking","foul"]), "batter","hit","8"));
+  s = confirmPlateAppearance(advanceRunner(applyPitch(s,"ball"),"first","steal"));
+  s = advanceRunner(applyPitch(s,"ball"),"second","passed-ball");
+  s.plate.memo = "2球目は暴投で二塁ランナーが三塁へ";
+  s = confirmPlateAppearance(s);
+  assert.equal(s.plate.confirmedPlayCount, 2);
+  s = confirmLoggedPlate(applyFieldOut(s,"batter","6-3","first"));
+  const [runner, batter] = s.scoreLog;
+  assert.ok(runner.marks.some(m => m.area === "second" && m.text === "S"));
+  assert.ok(runner.marks.some(m => m.area === "third" && m.text === "P"));
+  assert.equal(rules.formatPlateMemo(runner,"表"), "");
+  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目は暴投で二塁ランナーが三塁へ");
+  assert.equal(s.plate.memo, undefined);
+}
+// A runner steals, advances on a throw, and scores on a separate 3A.
 {
   const {advanceRunner, applyPitch, applyFieldOut, moveRunnerToDestination, confirmPlateAppearance} = rules;
   let s = confirmLoggedPlate(advanceRunner(applyPitches(clone(data.initialState),["strike","foul"]), "batter","hit","8"));
@@ -2249,7 +2267,24 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(rules.getDoublePlayParts(log).size,6);
     assert.ok(log.some(e=>e.pinchHitFor && e.inning===6));
     assert.deepEqual(log.filter(e=>e.teamKey==="own" && e.inningPlateIndex===9).map(e=>e.inning),[6]);
-    assert.ok(game.notes["own-1"].includes("三塁打"));
+    // Sample notes must stay with their individual at-bats, even after a substitution.
+    assert.equal(game.notes["own-1"], undefined);
+    assert.ok(log.some(e => e.marks.some(m => m.sacrificeBunt)));
+    assert.ok(log.some(e => e.marks.some(m => m.sacrificeFly)));
+    assert.ok(state.lineupChanges.some(c => c.pinchRun && c.pinchRun.base === "third"));
+    const notes = log.filter(e => e.memo);
+    assert.deepEqual(notes.map(e => [e.teamKey, e.inning, e.battingOrder]), [["own",4,2], ["own",6,1]]);
+    const [interference, wildPitch] = notes;
+    assert.match(interference.memo, /守備妨害/);
+    assert.equal(interference.hitType, "single");
+    const retired = log[log.indexOf(interference) - 1];
+    assert.ok(retired.marks.some(m => m.kind === "out" && m.text === "II"));
+    assert.ok(!retired.marks.some(m => m.text === "6-4"));
+    assert.ok(wildPitch.pinchHitFor);
+    assert.match(wildPitch.memo, /暴投/);
+    assert.ok(log[log.indexOf(wildPitch) - 1].marks.some(m => m.area === "third" && m.text === "P"));
+    assert.equal(rules.formatPlateMemo(wildPitch,"表"), "6回表①: " + wildPitch.memo);
+    assert.ok(preAtBatSnapshots.every(s => !s.plate.memo));
     for (const team of ["own","opponent"]) {
       const entries = log.filter(e=>e.teamKey===team);
       assert.equal(entries.filter(e=>e.showInningEndSlash).length,7);
@@ -2262,7 +2297,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     const fresh = sample.practiceState();
     storage.saveGame("real",{state:fresh,preAtBatSnapshots:[],currentAtBatStartSnapshot:storage.stripScoreLog(fresh)});
     const before = map.get("aiscore.game.real");
-    assert.ok(game.notes.memo.startsWith("1回裏は併殺"));
+    assert.match(game.notes.memo, /給水/);
     game.notes.memo = "西武の先発メンバーは6月4日の阪神戦と同じです。試合内容は架空です。\nマスをタップすると打席の解説が読めます。\n追加した試合メモ";
     storage.saveGame(sample.sampleId,game);
     assert.equal(storage.loadGame(sample.sampleId).notes.memo,"追加した試合メモ");

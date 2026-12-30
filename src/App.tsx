@@ -23,11 +23,11 @@ import { fieldHint } from "./fieldHints";
 import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, ContactFlight, HIT_START_MS, type HitZone } from "./FieldMarks";
 import { downloadSheets } from "./scorePdf";
 import { ScoreLegend } from "./ScoreLegend";
-import { ScoreInk } from "./ScoreInk";
-import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
+import { BatterChangeWave, ScoreInk } from "./ScoreInk";
+import { Lesson, LessonFinish, lessonStep, lessonDestination, practiceMemo, type OutputLesson } from "./Lesson";
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState } from "./data";
-import { buildBatterAdvancePathD, buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
+import { buildBatterAdvancePathD, buildLaterAdvancePathD, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
 import type { ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
@@ -293,7 +293,7 @@ export function App() {
   const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
   const [advanceTipDone, setAdvanceTipDone] = useState(false);
   const [pdfLessonError, setPdfLessonError] = useState("");
-  const [outputLesson, setOutputLesson] = useState<OutputLesson>("note");
+  const [outputLesson, setOutputLesson] = useState<OutputLesson>("runnerPB");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionConflict, setCorrectionConflict] = useState("");
   const [correctionActive, setCorrectionActive] = useState(false);
@@ -397,7 +397,7 @@ export function App() {
     setState(initialState);
     setShowIntro(false);
     setAdvanceTipDone(false);
-    setOutputLesson("note");
+    setOutputLesson("runnerPB");
     setPdfLessonError("");
     setNotes({});
     setPreAtBatSnapshots([]);
@@ -994,14 +994,15 @@ export function App() {
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts, fieldSelection,
     outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson,
     forceRegistration ? "register" : dialogMode, selected?.index, !!confirmDialog) : null;
-  const reviewHit = lesson === "memo" || lesson === "saveHit";
-  const retryNoCatch = (reviewHit || lesson === "throw" || lesson === "unassisted") &&
+  const reviewHit = lesson === "saveHit";
+  const practiceWildPitch = lesson === "memo" || lesson === "saveWildPitch";
+  const retryNoCatch = (reviewHit || lesson === "buntThrow" || lesson === "throw" || lesson === "unassisted") &&
     (pendingFieldOuts.some(out => out.flyOut) || pendingFieldErrors.length > 0);
   const retryFoulCatch = lesson === "saveFoulFly" && pendingFieldOuts.length === 0;
   const lessonGuide = (() => {
     if (!lesson || showIntro || activeTab !== "score") return;
-    if (lesson === "saveSteal" || lesson === "savePickoff") return "runner";
-    if (retryFoulCatch || ["saveStrike", "foul", "saveFoul", "steal", "reason", "catchFoul"].includes(lesson)) {
+    if (practiceWildPitch || lesson === "saveSteal" || lesson === "savePickoff") return "runner";
+    if (retryFoulCatch || ["saveStrike", "foul", "saveFoul", "steal", "reason", "toThird", "passedBall", "catchFoul"].includes(lesson)) {
       return state.plate.pitches.some(Boolean) ? "pitches" : undefined;
     }
     if (!needsPlateConfirm) return;
@@ -1220,7 +1221,7 @@ export function App() {
                     </button>
                   )}
                   {needsPlateConfirm && (
-                    <PlateMemo state={state} practicing={reviewHit} onSave={memo => setState(current => ({
+                    <PlateMemo state={state} practicing={practiceWildPitch} onSave={memo => setState(current => ({
                       ...current, plate: { ...current.plate, memo }
                     }))}/>
                   )}
@@ -1275,8 +1276,10 @@ export function App() {
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
+          : lesson === "runnerPB" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
-        waiting={!retryNoCatch && ["memo","throw","unassisted","pickup","double"].includes(lesson) && !state.game.runners.first} />}
+        waiting={!retryNoCatch && (lesson === "buntThrow" ? !state.game.runners.second :
+          ["saveHit","throw","unassisted","pickup","double","saveGap"].includes(lesson) && !state.game.runners.first)} />}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
           <div className="confirm-panel">
@@ -1727,6 +1730,19 @@ function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: num
   );
 }
 
+// Isolate the actual score glyph for the legend without its surrounding grid.
+function LegendSymbol({ mark }: { mark: ScoreCellMark }) {
+  if (mark.kind === "pitch") {
+    return <svg viewBox="-50 -50 100 100">{renderScorePitchSymbol(mark.text, 0, 0, 1, mark.text)}</svg>;
+  }
+  const visual = getScoreMarkVisual(mark, "single");
+  if (!visual) return null;
+  const height = Math.max(232, visual.height + 18);
+  return <svg viewBox={[-height, -height / 2, height * 2, height].join(" ")}>
+    {renderPlacedScoreMark({ ...visual, x: 0, y: 0, scale: 1 }, "legend")}
+  </svg>;
+}
+
 // All innings share the same square scoring area and left pitch strip.
 const matrixWidth = 1382;
 const outputColumnWidth = 1 + 57 * matrixWidth / (matrixWidth - 350);
@@ -2040,7 +2056,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v183</small>
+      <small className="app-version">v184</small>
     </main>
   );
 }
@@ -2166,7 +2182,7 @@ function PlateMemo({state, practicing, onSave}: {state:AppState; practicing:bool
   return <>
     <button className="plate-memo-button" type="button" aria-haspopup="dialog"
       data-written={Boolean(state.plate.memo) || undefined} onClick={() => {
-        input.current!.value = state.plate.memo || (practicing ? "2ストライクからバットを短く持ってセンター前へ" : "");
+        input.current!.value = state.plate.memo || (practicing ? practiceMemo : "");
         if (practicing) setHasText(Boolean(input.current!.value.trim()));
         dialog.current!.showModal();
         if (!practicing) input.current!.focus();
@@ -2178,11 +2194,11 @@ function PlateMemo({state, practicing, onSave}: {state:AppState; practicing:bool
         <label htmlFor="plate-note" id="plate-memo-title">
           {state.game.inning}回{state.game.half}　{state.game.battingOrder}番の打席メモ
         </label>
-        {practicing && <p id="memo-guide" tabIndex={-1}>このまま「保存」をタップするか、自分の言葉に書き換えてから保存しましょう。</p>}
+        {practicing && <p id="memo-guide" tabIndex={-1}>「PB」だけでは分からない暴投の内容を補足します。このまま「保存」をタップしましょう。</p>}
         <textarea id="plate-note" ref={input} rows={practicing ? 3 : 4}
           aria-describedby={practicing ? "memo-guide" : undefined}
           onChange={practicing ? e => setHasText(Boolean(e.currentTarget.value.trim())) : undefined}
-          placeholder={practicing ? "打球の様子などをひとこと" : "例　守備妨害でアウト"}/>
+          placeholder={practicing ? "例　" + practiceMemo : "例　守備妨害でアウト"}/>
         <footer>
           <button type="button" onClick={() => dialog.current?.close()}>キャンセル</button>
           <button type="submit" disabled={practicing && !hasText}>保存</button>
@@ -2270,7 +2286,7 @@ function ScoreOutputView(props: SheetProps & { onPdfError?: (error: string) => v
         {teams.map((key, i) => <button type="button" key={key} aria-pressed={key === teamKey}
           onClick={() => { setTeamKey(key); window.scrollTo(0, 0); }}>{i ? "後攻" : "先攻"}</button>)}
       </div>
-      <ScoreLegend Matrix={ScoreMatrixGraphic} disabled={busy} />
+      <ScoreLegend Matrix={ScoreMatrixGraphic} Symbol={LegendSymbol} disabled={busy} />
       <button className="sheet-export" type="button" onClick={exportPdf} disabled={busy}>
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4" />
@@ -2512,11 +2528,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                               aria-haspopup="dialog"
                               onClick={event => setSelected({ anchor: event.currentTarget, index: found.index })}
                             >
-                              {changed && (
-                                <svg className="batter-change-wave" viewBox="0 0 60 1025" preserveAspectRatio="none" aria-hidden="true">
-                                  <path d="M 30 54 q -34 30 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60" />
-                                </svg>
-                              )}
+                              {changed && <BatterChangeWave />}
                               <ScoreMatrixGraphic
                                 pitching={pitching}
                                 pinchRuns={getPinchRuns(state, getScoreLogKey(found.entry))}
