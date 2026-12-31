@@ -236,6 +236,14 @@ function hasJapaneseScoreText(marks) {
 }
 
 {
+  const cover = rules.coverSequence;
+  assert.deepEqual(cover(["3"], "3"), ["3"]);
+  assert.deepEqual(cover(["3"], "1"), ["3", "1"]);
+  assert.deepEqual(cover(cover(["6"], "4"), "3"), ["6","4","3"]);
+  assert.deepEqual(cover([], "4", "1"), ["1","4"]);
+  assert.deepEqual(cover([], "6", "2"), ["2","6"]);
+  assert.deepEqual(cover(["2","4"], "6", "2"), ["2","4","6"]);
+  assert.deepEqual(cover(["3"], "2"), ["3","2"]);
   const play = (positions, base, kind = "force") => rules.formatBasePlay([...positions],base,kind);
   assert.equal(play("3", "first"), "3A");
   assert.equal(play("31", "first"), "3-1A");
@@ -3502,20 +3510,23 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.match(hint({ awaitingPickup: true, outfieldCircle: true, homeRunOffered: true }), /ホームラン.*誰が捕った/);
   assert.equal(hint({ homeRunAnimating: true, awaitingPickup: true }), "");
   assert.equal(hint({ homeRun: true, awaitingPickup: true }), "");
-  const fielderAction = "誰に投げた？　自分でベースを踏んだ？";
+  assert.equal(hint({ cover: "force", first: hit }), "誰がベースに入った？");
+  assert.equal(hint({ cover: "tag", first: hit, baseCalls: [out] }), "誰がタッチにいった？");
+  assert.equal(hint({ last: { ...second, advanceReason: "steal" } }), "送球はあった？　どの塁へ？");
+  const fielderAction = "どの塁でプレーした？　中継なら誰？";
   for (const label of ["7", "8", "9"]) {
     const outfielder = { ...hit, label };
     assert.equal(hint({ first: outfielder, last: outfielder }), "ノーバウンドで捕った？");
     const grounder = { ...outfielder, suppressDecisionBubble: true };
-    assert.equal(hint({ first: grounder, last: grounder }), "誰に投げた？");
+    assert.equal(hint({ first: grounder, last: grounder }), "どの塁に投げた？　中継なら誰？");
     assert.equal(hint({ first: outfielder, last: outfielder, outfieldCircle: true }), "ノーバウンドで捕った？");
     assert.equal(hint({ first: outfielder, last: { ...hit, label: "6" }, outfieldCircle: true }), fielderAction);
-    assert.equal(hint({ first: hit, last: outfielder }), "誰に投げた？");
+    assert.equal(hint({ first: hit, last: outfielder }), "どの塁に投げた？　中継なら誰？");
   }
   assert.equal(hint({ first: fly, last: fly, outfieldCircle: true }), "");
   assert.equal(hint({ first: fly, last: fly, outfieldCircle: true, hasRunners: true }), "タッチアップした？");
   assert.equal(hint({ first: hit, last: hit }), fielderAction);
-  assert.equal(hint({ first: { ...hit, suppressDecisionBubble: true } }), "誰に投げた？");
+  assert.equal(hint({ first: { ...hit, suppressDecisionBubble: true } }), "どの塁に投げた？　中継なら誰？");
   assert.equal(hint({ first: hit, last: { ...hit } }), fielderAction);
   assert.equal(hint({ first: { ...hit, suppressDecisionBubble: true }, last: hit }), fielderAction);
   assert.match(hint({ first: { ...hit, decision: "error" } }), /誰が拾った/);

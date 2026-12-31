@@ -31,7 +31,10 @@ const steps = {
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球、ピッチャーが投げると同時に一塁ランナーが走りました。投球はボール。まず「ボール」をタップしましょう。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁のランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
-  saveSteal: [confirm, "盗塁成功", "一塁ランナーは二塁でセーフ！「確定」をタップして、今の投球と盗塁を一緒に記録しましょう。"],
+  stealThrow: [".base-second", "キャッチャーが二塁へ送球", "盗塁を防ごうと、キャッチャーが二塁へ投げました。白い二塁ベースをタップしましょう。"],
+  stealCover: [".pos-short", "誰がタッチにいった？", "二塁で送球を受けたのはショートです。帽子の「6」をタップしましょう。"],
+  stealSafe: ['[data-play-key="base-second"] .play-decision-actions button:first-child', "タッチより先に二塁へ", "ランナーの足が先にベースに届きました。「セーフ」をタップしましょう。"],
+  saveSteal: [confirm, "盗塁成功", "「確定」で投球と盗塁を記録しましょう。送球がなかったときは「盗塁」を選んだら、そのまま「確定」で大丈夫です。"],
   advanceTip: [".runner-button.runner-second", "進塁の理由に迷ったら", "まずはどの塁まで進んだか、アウトかセーフかを記録しましょう。理由はあとで修正できます。"],
   wildPitch: [".pitch-buttons .ball", "2球目は暴投", "投球が大きくそれ、キャッチャーの後ろに転がりました。まず「ボール」をタップしましょう。"],
   toThird: [".runner-button.runner-second", "暴投の間に三塁へ", "キャッチャーがボールを追う間に二塁ランナーが進みました。「確定」の前にランナーを三塁まで動かしましょう。", "third"],
@@ -40,15 +43,17 @@ const steps = {
   memo: [".plate-memo-button", "送球がなかったことも残そう", "暴投は「WP」で記録できます。三塁への送球がなかったことも残すため、確定前に「メモ」をタップしましょう。"],
   saveWildPitch: [confirm, "暴投のメモを残して確定", "三塁ランナーのマスには「WP」、2番の打席にはメモが残ります。「確定」をタップしましょう。"],
   short: [".pos-short", "ショートゴロ", "2番が3球目を打ちました。三塁ランナーは動きません。ゴロを取ったショートの「6」をタップしましょう。"],
-  throw: [".pos-first", "一塁手へ送球", "ゴロを拾ったら、打球の吹き出しはそのまま。送球なら相手の帽子、自分で踏むならベースをタップします。今回は一塁手の帽子「3」です。"],
-  cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
+  throw: [".base-first", "ショートから一塁へ送球", "塁を狙ったらベースを、中継なら中継に入った選手の帽子を直接タップします。今回は白い一塁ベースをタップしましょう。"],
+  cover: [".pos-first", "誰がベースに入った？", "送球を受けて一塁を踏んだファーストの帽子「3」をタップしましょう。"],
   groundOut: [retire, "一塁でアウト", "バッターより先に、ボールを持った一塁手がベースを踏みました。一塁の吹き出しで「アウト」をタップしましょう。"],
   saveGround: [confirm, "1アウト、ランナー三塁", "バッターは一塁でアウト。ランナーは三塁に残りました。「確定」をタップしましょう。"],
   first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
-  unassisted: [".base-first", "一塁手が自分で踏む", "ゴロを拾った一塁手が、バッターより先に一塁を踏みました。白い一塁ベースをタップしましょう。"],
+  unassisted: [".base-first", "一塁手が自分で踏む", "自分で踏んだときも、まず白い一塁ベースをタップしましょう。"],
+  selfCover: [".pos-first", "誰がベースに入った？", "ゴロを拾った一塁手がそのまま踏みました。ボールを持っている選手の帽子「3」をもう一度タップしましょう。"],
   firstOut: [retire, "バッターはアウト", "一塁の吹き出しで「アウト」をタップしましょう。"],
   home: [".runner-button.runner-third", "三塁ランナーがスタート", "一塁手がベースを踏んで2アウト。その間に三塁ランナーがホームを狙います。ランナーをホームまで動かしましょう。", "home"],
-  throwHome: [".pos-catcher", "一塁からホームへ送球", "まだ確定しません。一塁手がホームへ投げました。ボールを受けたキャッチャーの帽子「2」をタップしましょう。"],
+  throwHome: [".base-home", "一塁からホームへ送球", "一塁手がホームへ投げました。ホームベースをタップしましょう。"],
+  homeCover: [".pos-catcher", "誰がタッチにいった？", "ホームでランナーにタッチしたキャッチャーの帽子「2」をタップしましょう。"],
   tagHome: ['[data-play-key="base-home"] .danger-text', "ホームでタッグアウト", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
   saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
   pitcher: [".pitcher-select", "1回裏、ピッチャー交代", "ピッチャーとセンターを入れ替えます。画面上の「ピッチャー」をタップしましょう。"],
@@ -78,14 +83,15 @@ const steps = {
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の「アウト」をタップしましょう。ライナーを捕ったときも同じです。"],
   saveFly: [confirm, "レフトフライで2アウト", "代打の選手はアウト。ランナーは二塁に残りました。「確定」をタップしましょう。"],
   pickoff: [".base-second", "ピッチャーが二塁へ牽制", "次の投球の前に、ピッチャーが二塁に投げました。ランナーを動かさず、白い二塁ベースをタップしましょう。"],
-  pickoffOut: ['[data-play-key="base-second"] .danger-text', "二塁に戻る前にタッチ！", "「二塁牽制」で「アウト」をタップ。今回はセカンドがタッチしたので「4 二」を選びましょう。"],
+  pickoffCover: [".pos-second", "誰がタッチにいった？", "今回はセカンドが二塁に入ってタッチしました。帽子の「4」をタップしましょう。"],
+  pickoffOut: ['[data-play-key="base-second"] .danger-text', "二塁に戻る前にタッチ！", "「二塁牽制」の吹き出しで「アウト」をタップしましょう。"],
   savePickoff: [confirm, "牽制アウトで3アウト", "「確定」で牽制アウトを記録しましょう。ランナーが無事に戻り、何も起きなかった牽制は入力しなくて大丈夫です。"],
   gap: [".hit-zone.gap-left", "2回表、三遊間にヒット", "4番のゴロがサードとショートの間を抜けました。「5」と「6」の間の矢印をタップしましょう。"],
   saveGap: [confirm, "4番が一塁に出ました", "送球はありません。打球が抜けた場所を選んだら、そのまま「確定」をタップしましょう。"],
   bunt: [".hit-zone.bt-left", "三塁側に送りバント", "5番が一塁ランナーを二塁に送るためにバントしました。三塁側の「BT」をタップしましょう。"],
   buntPickup: [".pos-third", "誰が拾った？", "転がったボールをサードが拾いました。帽子の「5」をタップしましょう。"],
-  buntThrow: [".pos-first", "サードからファーストへ", "サードが一塁へ送球しました。送球を受けたファーストの帽子「3」をタップしましょう。"],
-  buntCover: [".base-first", "ファーストが一塁を踏む", "ボールを受けたファーストが一塁を踏みました。白い一塁ベースをタップしましょう。"],
+  buntThrow: [".base-first", "サードから一塁へ送球", "サードが一塁へ投げました。白い一塁ベースをタップしましょう。"],
+  buntCover: [".pos-first", "誰がベースに入った？", "一塁を踏んだファーストの帽子「3」をタップしましょう。"],
   buntOut: [retire, "バッターは一塁でアウト", "一塁ランナーは二塁に進みました。打者走者の吹き出しで「アウト」をタップしましょう。"],
   saveBunt: [confirm, "送りバント成功！", "ランナーは二塁へ、バッターは一塁でアウト。四角で囲んだ「5-3」が犠打の印です。「確定」をタップしましょう。"],
   scrollToEnd: [".game-set-more", "試合が終わったら", "右下の二重矢印をタップして「ゲームセット」を表示しましょう。"],
@@ -126,7 +132,10 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
     case 1:
       if (!count) {
         if (!pending) return "ball";
-        if (runners.second) return "saveSteal";
+        if (selection === "cover-second") return "stealCover";
+        if (selection === "safe-second") return "saveSteal";
+        if (selection === "base-second" && (runners.second || out)) return "stealSafe";
+        if (selection === "advance-second" || runners.second) return "stealThrow";
         return selection === "base-second" ? "reason" : "steal";
       }
       if (count === 1) {
@@ -137,12 +146,16 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (!pending) return "short";
       if (baseOuts) return "saveGround";
       if (selection === "base-first") return "groundOut";
-      return selection === "position-3" ? "cover" : "throw";
+      return selection === "cover-first" ? "cover" : "throw";
     case 2:
       if (!pending) return "first";
       if (baseOuts === 2) return "saveTag";
       if (baseOuts && runners.third) return "home";
-      if (baseOuts) return selection === "position-2" ? "tagHome" : "throwHome";
+      if (baseOuts) {
+        if (selection === "cover-home") return "homeCover";
+        return selection === "base-home" ? "tagHome" : "throwHome";
+      }
+      if (selection === "cover-first") return "selfCover";
       return selection === "base-first" ? "firstOut" : "unassisted";
     case 3:
       if (state.game.currentPitcherJerseyNumber !== "5") return dialog === "pitcher" ? "pickPitcher" : "pitcher";
@@ -163,6 +176,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (state.opponentOrder[2].rowId !== "opponent-10") return dialog === "batter" ? "pickPinch" : "pinch";
       return out ? "saveFly" : pending ? "flyOut" : "left";
     case 6:
+      if (selection === "cover-second") return "pickoffCover";
       if (!pending) return "pickoff";
       return out ? "savePickoff" : "pickoffOut";
     case 7:
@@ -172,7 +186,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (selection === "bt-left") return "buntPickup";
       if (baseOuts) return "saveBunt";
       if (selection === "base-first") return "buntOut";
-      return selection === "position-3" ? "buntCover" : "buntThrow";
+      return selection === "cover-first" ? "buntCover" : "buntThrow";
     default:
       if (state.game.gameEnded) return "output";
       return confirming ? "confirmGameSet" : gameSetVisible ? "gameSet" : "scrollToEnd";

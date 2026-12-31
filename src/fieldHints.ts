@@ -10,6 +10,7 @@ type Step = {
 };
 
 type HintContext = {
+  cover?: "force" | "tag";
   needsPlateConfirm: boolean;
   hasRunners: boolean;
   thirdOut: boolean;
@@ -35,7 +36,7 @@ function isOutfielder(fielder: Step) {
 }
 
 function fielderActionHint(fielder: Step) {
-  return isOutfielder(fielder) ? "誰に投げた？" : "誰に投げた？　自分でベースを踏んだ？";
+  return isOutfielder(fielder) ? "どの塁に投げた？　中継なら誰？" : "どの塁でプレーした？　中継なら誰？";
 }
 
 // Read the live play and the calls actually shown on the field. No separate
@@ -43,6 +44,7 @@ function fielderActionHint(fielder: Step) {
 export function fieldHint(c: HintContext): string {
   const { first, last } = c;
   if (c.homeRunAnimating || c.homeRun || c.pitchAdvancing) return "";
+  if (c.cover) return c.cover === "force" ? "誰がベースに入った？" : "誰がタッチにいった？";
   if (c.pendingBunt) return "バントの打球は誰が拾った？";
   if (c.runnerDrag) return c.runnerDrag === "box" ? "バッターは一塁へ走った？" : "どの塁まで進んだ？";
   if (c.choosingAdvance) return "何がきっかけで進んだ？";
@@ -71,12 +73,13 @@ export function fieldHint(c: HintContext): string {
     return base ? base + "はセーフ？　アウト？" : "セーフ？　アウト？";
   }
   if (last?.decision === "error" && last.kind === "base") return "エラーでどこまで進んだ？";
+  if (last?.kind === "base" && !last.decision && last.advanceReason) return "送球はあった？　どの塁へ？";
   if (c.baseCalls.length) return "ほかに送球や進塁はあった？";
 
   if (first?.decision === "fly-out") return c.hasRunners ? "タッチアップした？" : "";
   if (first?.decision === "error") return "こぼれたボールは誰が拾った？";
   if (first?.kind === "position") {
-    if (first.suppressDecisionBubble) return "誰に投げた？";
+    if (first.suppressDecisionBubble) return "どの塁に投げた？　中継なら誰？";
     if (c.outfieldCircle || isOutfielder(first)) return "ノーバウンドで捕った？";
     return fielderActionHint(first);
   }

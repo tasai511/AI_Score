@@ -1262,6 +1262,11 @@ i.red {
 /* Keep the 44px base target behind nearby players, but let taps on the
    printed bag win over the transparent edges of caps and gap arrows.
    Centering the parent with margins keeps it out of a stacking context. */
+.base-marker[data-cover]::after {
+  box-shadow: 0 0 0 3px #2e579b, 0 0 0 5px #fff;
+  background: #ffda644d;
+}
+
 .base-marker::after {
   content: "";
   position: absolute;
@@ -1343,6 +1348,7 @@ i.red {
 }
 .field-anchor-layer .position::before { inset:4px; }
 .field-anchor-layer .field-play-position-node { pointer-events:none; z-index:11; }
+.field-anchor-layer .field-play-position-node[data-cover-cap] { pointer-events:auto; cursor:pointer; }
 .position.position-origin-muted {
   opacity: 0.31;
 }
@@ -4508,7 +4514,6 @@ html:has(.game-file-dialog[open]) { overflow:hidden; }
   white-space: nowrap;
 }
 .choice-back::before { content: "‹"; position: absolute; left: 7px; font-size: 16px; line-height: 12px; }
-.score-shell .call-choice [data-pickoff-receiver],
 .score-shell .call-choice [data-error-side],
 .score-shell button[data-pitch-cause] { min-height: 29px; font-size: 11px; white-space: nowrap; }
 .score-shell .call-choice [data-error-side]:not(.selected) { color: #854409; }

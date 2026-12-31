@@ -138,7 +138,7 @@ export function ContactFlight({ pitcher, home, target, scale, onFinish }: {
 // without restarting the clock or animating the entire field on every frame.
 export function ThrowFlight({ index, from, to, fromLeft, toLeft, line, scale, onFinish }: {
   index: number; from: Point; to: Point; fromLeft: boolean; toLeft: boolean;
-  line: { from: Point; to: Point }; scale: number; onFinish: (index: number) => void;
+  line: { from: Point; to: Point; short?: boolean }; scale: number; onFinish: (index: number) => void;
 }) {
   const [progress, setProgress] = useState(0);
   const dx = to.x - from.x;
@@ -179,7 +179,7 @@ export function ThrowFlight({ index, from, to, fromLeft, toLeft, line, scale, on
   const trailY = line.to.y - line.from.y;
   const trailLength = Math.hypot(trailX, trailY);
   const inset = Math.hypot(line.from.x - from.x, line.from.y - from.y);
-  const trail = Math.min(1, ((distance * progress - 12) * scale - inset) / (trailLength || 1));
+  const trail = line.short ? progress : Math.min(1, ((distance * progress - 12) * scale - inset) / (trailLength || 1));
   return <>
     {trailLength > 0 && trail > 0 && <svg className="field-play-lines" aria-hidden="true">
       <path className="field-play-line throw throw-flight-line" markerEnd="url(#field-throw-arrow)"

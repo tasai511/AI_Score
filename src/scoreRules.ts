@@ -32,8 +32,17 @@ export const fieldOutResultLabels: Record<number, string> = {
   9: "9"
 };
 
-// A tap on a fielder is a touch of the ball. Base taps identify the play,
-// so a relay such as 6 → 4 → second → 3 → first stays 6-4-3.
+// The base identifies the play, not the receiver. Selecting the ball
+// holder is a run to the bag and must not add an extra touch.
+export function coverSequence(
+  fielders: string[], receiver: string, origin?: "1" | "2"
+) {
+  const touches = [...fielders];
+  if (origin && touches[0] !== origin) touches.unshift(origin);
+  if (touches[touches.length - 1] !== receiver) touches.push(receiver);
+  return touches;
+}
+
 export function formatBasePlay(
   positions: string[], destination: RunnerDestination, outcome: "force" | "tag" | "advance-out" | "error" | "throw-error"
 ) {
