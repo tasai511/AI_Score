@@ -138,7 +138,7 @@ export function ContactFlight({ pitcher, home, target, scale, onFinish }: {
 // without restarting the clock or animating the entire field on every frame.
 export function ThrowFlight({ index, from, to, fromLeft, toLeft, line, scale, onFinish }: {
   index: number; from: Point; to: Point; fromLeft: boolean; toLeft: boolean;
-  line: { from: Point; to: Point; short?: boolean }; scale: number; onFinish: (index: number) => void;
+  line: import("./fieldGeometry").ThrowLine; scale: number; onFinish: (index: number) => void;
 }) {
   const [progress, setProgress] = useState(0);
   const dx = to.x - from.x;
@@ -171,14 +171,16 @@ export function ThrowFlight({ index, from, to, fromLeft, toLeft, line, scale, on
   const hand = Math.min(.5, 32 / Math.max(1, distance));
   const release = Math.max(0, 1 - progress / hand);
   const catchBall = Math.max(0, 1 - (1 - progress) / hand);
+  const offset = line.offset ?? { x: 0, y: 0 };
+  const inFlight = 1 - release - catchBall;
   const ball = {
-    x: from.x + dx * progress + 13 * scale * ((fromLeft ? -release : release) + (toLeft ? -catchBall : catchBall)),
-    y: from.y + dy * progress + 10 * scale * (release + catchBall)
+    x: from.x + dx * progress + offset.x * inFlight + 13 * scale * ((fromLeft ? -release : release) + (toLeft ? -catchBall : catchBall)),
+    y: from.y + dy * progress + offset.y * inFlight + 10 * scale * (release + catchBall)
   };
   const trailX = line.to.x - line.from.x;
   const trailY = line.to.y - line.from.y;
   const trailLength = Math.hypot(trailX, trailY);
-  const inset = Math.hypot(line.from.x - from.x, line.from.y - from.y);
+  const inset = Math.hypot(line.from.x - from.x - offset.x, line.from.y - from.y - offset.y);
   const trail = line.short ? progress : Math.min(1, ((distance * progress - 12) * scale - inset) / (trailLength || 1));
   return <>
     {trailLength > 0 && trail > 0 && <svg className="field-play-lines" aria-hidden="true">

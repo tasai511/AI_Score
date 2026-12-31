@@ -1519,28 +1519,31 @@ export function getCurrentAdvancePlayGroup(state: AppState): ScorePlayGroup {
  * can still steal on this pitch, including the second half of a double steal. */
 export function runnerAdvanceReasons(
   state: AppState, from: BaseKey, to: RunnerDestination,
-  context: { livePitch: boolean; pickoff: boolean; errorAtBase: boolean }
+  context: { livePitch: boolean; pickoff: boolean; errorAtBase: boolean; throwAtBase?: boolean; otherError?: boolean }
 ): AdvanceReason[] {
   const runner = state.game.runners[from];
   if (!runner || !canMoveRunnerForward(state, from, to)) return [];
   if (context.pickoff && context.errorAtBase) return ["error"];
+  const allowPitchMisplay = context.livePitch && !context.pickoff && !context.throwAtBase;
   const group = getCurrentAdvancePlayGroup(state);
   const previous = runner.scoreAdvances.find(a => a.destination === from && a.playGroup === group);
   const oneBase = nextBaseMap[from] === to;
   if (previous) {
     if (context.errorAtBase || previous.reason === "error") return ["error"];
     if (previous.reason === "steal") return ["error", "runner-interference"];
-    if (isPitchMisplay(previous.reason)) return ["passed-ball", "error", "runner-interference"];
+    if (isPitchMisplay(previous.reason)) return allowPitchMisplay
+      ? ["passed-ball", "error", "runner-interference"] : ["error", "runner-interference"];
     if (previous.reason === "balk") return [];
     if (previous.reason === "runner-interference") return ["runner-interference"];
   }
   const runners = [...Object.values(state.game.runners), ...(state.plate.scoringRunners ?? [])];
   const moves = runners.flatMap(r => r?.scoreAdvances.filter(a => a.playGroup === group) ?? []);
-  if (moves.some(a => a.reason === "balk")) return oneBase ? ["balk"] : [];
+  if (moves.some(a => a.reason === "balk")) return [];
   const reasons: AdvanceReason[] = [];
   if (oneBase) reasons.push("steal");
-  if (!context.pickoff) reasons.push("passed-ball");
-  if (oneBase && !context.livePitch && !context.pickoff && !moves.length) reasons.push("balk");
+  if (allowPitchMisplay) reasons.push("passed-ball");
+  if (context.otherError) reasons.push("error");
+  if (oneBase && !context.livePitch && !context.pickoff && !context.otherError && !moves.length) reasons.push("balk");
   reasons.push("runner-interference");
   return reasons;
 }
@@ -1745,6 +1748,8 @@ function advanceBatterToFirstInPlace(state: AppState, reason: AdvanceReason, hit
 
 export function advanceRunner(state: AppState, source: RunnerSource, reason: AdvanceReason, hitLocation?: string): AppState {
   if (reason === "intentional-walk" && (source !== "batter" || isCurrentBatterPlateAppearanceComplete(state))) return state;
+  if (reason === "balk" && (source === "batter" || !state.game.runners[source] ||
+      state.game.runners[source].scoreAdvances.some(a => a.reason === "balk" && a.playGroup === getCurrentAdvancePlayGroup(state)))) return state;
   const next: AppState = structuredClone(state);
   next.game.firstPitchEntered = true;
   next.game.gameStarted = true;
@@ -1782,7 +1787,11 @@ export function advanceRunner(state: AppState, source: RunnerSource, reason: Adv
     next.game.strikes = 0;
   }
 
-  if (source === "batter") {
+  if (reason === "balk") {
+    // Award one base to every runner, including those separated by an empty bag.
+    // Start with the lead runner so nobody is pushed forward twice.
+    for (const base of ["third", "second", "first"] as const) advanceExistingRunnerInPlace(next, base, reason);
+  } else if (source === "batter") {
     advanceBatterToFirstInPlace(next, reason, hitLocation);
   } else {
     advanceExistingRunnerInPlace(next, source, reason);
@@ -2120,6 +2129,7 @@ export function moveRunnerToDestination(
   resultLabel?: string
 ): AppState {
   if (!canMoveRunnerForward(state, source, destination)) return state;
+  if (reason === "balk") return source !== "batter" && destination === nextBaseMap[source] ? advanceRunner(state, source, reason) : state;
   if (reason === "intentional-walk") return destination === "first" ? advanceRunner(state, source, reason) : state;
   if (source === "batter" && (reason === "dropped-third-strike" || reason === "catcher-interference")) {
     const reached = advanceRunner(state, "batter", reason);
@@ -2136,7 +2146,7 @@ export function moveRunnerToDestination(
   const placed = withAdvanceNote(next, runner, reason, destination);
   if (batter && next.plate.outfieldError && reason === "hit") {
     resolveOutfieldError(next, placed, destination);
-  } else if (batter && reason === "error") {
+  } else if (batter && reason === "error" && !isDroppedThirdStrikeResult(next.plate.result)) {
     const hitBases = runner.scoreAdvances.filter(a => a.reason === "hit").length;
     setBatterError(next, placed, destination, resultLabel || "E", hitBases);
   } else if (batter && isErrorResult(next.plate.result)) {

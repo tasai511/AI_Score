@@ -34,7 +34,7 @@ const steps = {
   stealCover: [".pos-short", "誰がタッチにいった？", "キャッチャーが二塁へ投げました。送球を受けてタッチにいったショートの帽子「6」をタップしましょう。"],
   stealSafe: ['[data-play-key="base-second"] .play-decision-actions button:first-child', "タッチより先に二塁へ", "ランナーの足が先にベースに届きました。「セーフ」をタップしましょう。"],
   saveSteal: [confirm, "盗塁成功", "「確定」で投球と盗塁を記録しましょう。送球がなかったときは「盗塁」を選んですぐに「確定」できます。"],
-  advanceTip: [".runner-button.runner-second", "進塁の理由に迷ったら", "まずはどの塁まで進んだか、アウトかセーフかを記録しましょう。理由はあとで修正できます。"],
+  advanceTip: [".runner-button.runner-second", "投球の前と後で選択肢が変わります", "投球前は「ボーク」を選べます。「捕逸・暴投」は投球を入力してから「確定」するまでの間に選べます。"],
   wildPitch: [".pitch-buttons .ball", "2球目は暴投", "投球が大きくそれ、キャッチャーの後ろに転がりました。まず「ボール」をタップしましょう。"],
   toThird: [".runner-button.runner-second", "暴投の間に三塁へ", "キャッチャーがボールを追う間に二塁ランナーが進みました。「確定」の前にランナーを三塁まで動かしましょう。", "third"],
   passedBall: ['[data-advance="passed-ball"]', "三塁に進んだ理由は？", "今回はピッチャーの暴投です。進塁の理由は「捕逸・暴投」をタップしましょう。"],

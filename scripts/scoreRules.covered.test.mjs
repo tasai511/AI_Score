@@ -23,6 +23,30 @@ async function importTypeScript(path) {
 const data = await importTypeScript("src/data.ts");
 const rules = await importTypeScript("src/scoreRules.ts");
 const geometry = await importTypeScript("src/scorebookGeometry.ts");
+const { separateThrow } = await importTypeScript("src/fieldGeometry.ts");
+
+// The red hit stays fixed and the return throw (including relays) stays straight.
+for (const scale of [1, .65]) {
+  const hit = { from: { x: 0, y: 300 }, to: { x: 0, y: 0 } };
+  for (const x of [-1, 0, 1]) {
+    const back = { from: { x, y: 18 }, to: { x, y: 282 } };
+    const line = separateThrow(back, hit, scale);
+    assert.equal(line.from.x, line.to.x);
+    assert.equal(Math.abs(line.from.x), 12 * scale);
+    assert.equal(line.from.x, back.from.x + line.offset.x);
+    assert.equal(line.to.y, back.to.y);
+  }
+  for (const [start, end] of [[18, 120], [156, 282]]) {
+    const relay = { from: { x: 0, y: start }, to: { x: 0, y: end } };
+    assert.equal(separateThrow(relay, hit, scale).from.x, 12 * scale);
+  }
+  for (const pass of [
+    { from: { x: -80, y: 120 }, to: { x: 80, y: 180 } },
+    { from: { x: 1, y: 315 }, to: { x: 1, y: 400 } },
+    { from: { x: 35, y: 50 }, to: { x: 35, y: 215 } },
+    { from: { x: 0, y: 10 }, to: { x: 0, y: 35 }, short: true }
+  ]) assert.equal(separateThrow(pass, hit, scale), pass);
+}
 
 function clone(value) {
   return structuredClone(value);
@@ -604,28 +628,50 @@ function makeWalkGame(count, startOrder = 1) {
   const choices = (state, from, to, flags = {}) => rules.runnerAdvanceReasons(state, from, to,
     { livePitch: false, pickoff: false, errorAtBase: false, ...flags });
   const initial = makeWalkGame(1).state;
-  const ordinary = ["steal", "passed-ball", "balk", "runner-interference"];
-  assert.deepEqual(choices(initial, "first", "second"), ordinary);
-  assert.deepEqual(choices(initial, "first", "third"), ["passed-ball", "runner-interference"]);
+  const beforePitch = ["steal", "balk", "runner-interference"];
+  const afterPitch = ["steal", "passed-ball", "runner-interference"];
+  const live = { livePitch: true };
+  assert.deepEqual(choices(initial, "first", "second"), beforePitch);
+  assert.deepEqual(choices(initial, "first", "third"), ["runner-interference"]);
   assert.deepEqual(choices(initial, "first", "second", { pickoff:true }), ["steal","runner-interference"]);
+  assert.deepEqual(choices(initial, "first", "second", { ...live, pickoff:true }), ["steal","runner-interference"]);
+  for (const type of ["looking", "swinging", "ball"]) {
+    const liveState = rules.applyPitch(initial, type);
+    assert.deepEqual(choices(liveState, "first", "second", live), afterPitch);
+    assert.deepEqual(choices(liveState, "first", "third", live), ["passed-ball","runner-interference"]);
+    assert.deepEqual(choices(rules.confirmPlateAppearance(liveState), "first", "second"), beforePitch);
+  }
   const pitched = rules.applyPitch(initial, "looking");
-  assert.deepEqual(choices(pitched, "first", "second", { livePitch:true }), ["steal","passed-ball","runner-interference"]);
   const steal = rules.advanceRunner(pitched, "first", "steal");
-  assert.deepEqual(choices(steal, "second", "third"), ["error","runner-interference"]);
+  assert.deepEqual(choices(steal, "second", "third", live), ["error","runner-interference"]);
   assert.deepEqual(choices(steal, "second", "third", { errorAtBase:true }), ["error"]);
-  assert.deepEqual(choices(rules.confirmPlateAppearance(steal), "second", "third"), ordinary);
+  assert.deepEqual(choices(rules.confirmPlateAppearance(steal), "second", "third"), beforePitch);
   const pb = rules.advanceRunner(pitched, "first", "passed-ball");
-  assert.deepEqual(choices(pb, "second", "third"), ["passed-ball","error","runner-interference"]);
+  assert.deepEqual(choices(pb, "second", "third", live), ["passed-ball","error","runner-interference"]);
+  assert.deepEqual(choices(pb, "second", "third", { ...live, throwAtBase:true }), ["error","runner-interference"]);
+  assert.deepEqual(choices(pb, "second", "third"), ["error","runner-interference"]);
   const wp = rules.advanceRunner(pitched, "first", "wild-pitch");
-  assert.deepEqual(choices(wp, "second", "third"), choices(pb, "second", "third"));
+  assert.deepEqual(choices(wp, "second", "third", live), choices(pb, "second", "third", live));
+  assert.deepEqual(choices(rules.confirmPlateAppearance(wp), "second", "third"), beforePitch);
   const pbError = rules.applyThrowError(pb,"2-6E","second",pb.game.runners.second.id);
-  assert.deepEqual(choices(pbError, "second", "third"), ["error"]);
+  assert.deepEqual(choices(pbError, "second", "third", live), ["error"]);
   const lead = rules.advanceRunner(makeWalkGame(2).state, "second", "steal");
-  assert.deepEqual(choices(lead, "first", "second"), ["steal","passed-ball","runner-interference"]);
+  assert.deepEqual(choices(lead, "first", "second"), ["steal","runner-interference"]);
+  assert.deepEqual(choices(lead, "first", "second", live), afterPitch);
+  assert.deepEqual(choices(lead, "first", "second", { otherError:true }), ["steal","error","runner-interference"]);
+  assert.deepEqual(choices(lead, "first", "second", { ...live, otherError:true }), ["steal","passed-ball","error","runner-interference"]);
   assert.deepEqual(choices(lead, "third", "home", { errorAtBase:true }), ["error"]);
   const balk = rules.advanceRunner(makeWalkGame(2).state, "second", "balk");
   assert.deepEqual(choices(balk, "third", "home"), []);
-  assert.deepEqual(choices(balk, "first", "second"), ["balk"]);
+  assert.deepEqual(choices(balk, "second", "third"), []);
+  assert.equal(balk.game.runners.first, null);
+  assert.equal(balk.game.runners.second.battingOrder, 2);
+  assert.equal(balk.game.runners.third.battingOrder, 1);
+  assert.equal(rules.advanceRunner(balk, "second", "balk"), balk);
+  const again = rules.advanceRunner(rules.confirmPlateAppearance(balk), "second", "balk");
+  assert.equal(again.game.ownScore, 1);
+  assert.equal(again.game.runners.third.battingOrder, 2);
+  assert.equal(again.plate.pitches.length, 0);
 }
 
 // A throw error amends the incoming runner's arrival, with no extra base or run.
@@ -3025,11 +3071,19 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     }
     verify("interference",commit(rules.moveRunnerToDestination(s,"batter","first","catcher-interference")),pushed,full,1);
     verify("error",commit(rules.applyInitialFieldError(contact(s),"5")),pushed,full,1,{rbi:0});
+    for (let i=0;i<3;i++) if (start[i]) {
+      const move = rules.moveRunnerToDestination(s, bases[i], bases[i+1] ?? "home", "balk");
+      const next = commit(move);
+      verify("balk"+i,next,[null,start[0],start[1]],Number(!!start[2]),0,{pa:0,rbi:0});
+      const notes = next.scoreLog.flatMap(e => e.marks.filter(m => m.kind==="note" && m.text==="BK"));
+      assert.equal(notes.length, runners);
+      assert.ok(notes.every(m => m.timing === 1));
+    }
     for (let i=0;i<3;i++) if (start[i] && !start[i+1]) {
       const advanced = [...start];
       advanced[i] = null;
       if(i<2) advanced[i+1] = start[i];
-      for (const reason of ["steal","passed-ball","balk","runner-interference"]) {
+      for (const reason of ["steal","passed-ball","runner-interference"]) {
         const pitched = reason==="steal" || reason==="passed-ball";
         const move = rules.advanceRunner(pitched ? pitch(s,"ball") : s,bases[i],reason);
         verify(reason+i,commit(move),advanced,Number(i===2),Number(pitched),{pa:0,rbi:0,steals:Number(reason==="steal")});
@@ -3560,7 +3614,8 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.match(hint({ droppedStrikeCall: true }), /振り逃げ.*一塁/);
   assert.equal(hint({ pitchAdvancing: true, deadBall: true, hasRunners: true }), "");
   assert.equal(hint({ deadBall: true }), "");
-  assert.equal(hint({ deadBall: true, hasRunners: true }), "ランナーはどこまで進んだ？");
+  assert.equal(hint({ deadBall: true, hasRunners: true }), "");
+  assert.equal(hint({ last: { ...second, advanceReason: "runner-interference" } }), "");
   assert.equal(hint({ needsPlateConfirm: true }), "");
   assert.match(hint({ needsPlateConfirm: true, hasRunners: true }), /ランナーは走った/);
 }

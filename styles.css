@@ -1348,7 +1348,7 @@ i.red {
 }
 .field-anchor-layer .position::before { inset:4px; }
 .field-anchor-layer .field-play-position-node { pointer-events:none; z-index:11; }
-.field-anchor-layer .field-play-position-node[data-cover-cap] { pointer-events:auto; cursor:pointer; }
+.field-anchor-layer .field-play-position-node[data-cover-cap] { pointer-events:auto; cursor:pointer; z-index:11; }
 .position.position-origin-muted {
   opacity: 0.31;
 }

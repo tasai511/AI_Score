@@ -49,7 +49,7 @@ export function fieldHint(c: HintContext): string {
   if (c.runnerDrag) return c.runnerDrag === "box" ? "バッターは一塁へ走った？" : "どの塁まで進んだ？";
   if (c.choosingAdvance) return "何がきっかけで進んだ？";
   if (c.droppedStrikeCall) return "振り逃げ、一塁はセーフ？　アウト？";
-  if (c.deadBall) return c.hasRunners ? "ランナーはどこまで進んだ？" : "";
+  if (c.deadBall) return "";
 
   if (c.awaitingPickup) {
     if (c.outfieldCircle) return c.homeRunOffered ? "ホームラン？　場内なら誰が捕った？" : "誰が捕った？";
@@ -74,6 +74,7 @@ export function fieldHint(c: HintContext): string {
   }
   if (last?.decision === "error" && last.kind === "base") return "エラーでどこまで進んだ？";
   if (last?.kind === "base" && !last.decision && last.advanceReason === "steal") return "誰がタッチにいった？";
+  if (last?.advanceReason === "runner-interference") return "";
   if (last?.kind === "base" && !last.decision && last.advanceReason) return "送球はあった？　どの塁へ？";
   if (c.baseCalls.length) return "ほかに送球や進塁はあった？";
 
