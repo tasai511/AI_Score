@@ -2,7 +2,7 @@ import { assignPosition, batterRecord, exchangePlayers, getBattingTeamKey, getSc
 import type { GameRecord, StateSnapshot } from "./persistence";
 import type { AppState, BatterRecord, Player, RunnerState, ScoreLogEntry, TeamKey } from "./types";
 
-function orderKey(team: TeamKey) {
+function orderKey(team: TeamKey): "ownOrder" | "opponentOrder" {
   return team === "own" ? "ownOrder" : "opponentOrder";
 }
 
@@ -25,25 +25,53 @@ export function getStarters(record: GameRecord, team: TeamKey): Player[] {
   }));
 }
 
-type Correction = { record: GameRecord; history: AppState[] } | { conflict: string };
+type RevisedGame = { record: GameRecord; history: AppState[] };
+type Correction = RevisedGame | { conflict: string };
+export type PlayerInfoField = "name" | "jerseyNumber" | "batterBox";
 
-export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[], history: AppState[] = []): Correction {
+function rosterHistory(record: GameRecord, team: TeamKey) {
   const key = orderKey(team);
   const original = getStarters(record, team);
+  const frames = [...record.preAtBatSnapshots, record.currentAtBatStartSnapshot, record.state];
+  const starters = original.slice(0, 9);
+  // Older games only stored a number or a name. Do not infer identity from
+  // an ambiguous value (including the first digit of a number being edited).
+  const byNumber = new Map<string, string>();
+  const byName = new Map<string, string>();
+  function remember(index: Map<string, string>, value: string, id: string) {
+    if (value) index.set(value, index.has(value) && index.get(value) !== id ? "" : id);
+  }
+  for (const rows of [record.openingOrders?.[key] ?? [], ...frames.map(frame => frame[key])]) {
+    for (const p of rows) {
+      remember(byNumber, p.jerseyNumber.trim(), p.rowId);
+      remember(byName, p.name.trim(), p.rowId);
+    }
+  }
+  function identify(player: BatterRecord) {
+    return player.playerRowId || player.unregisteredId || byNumber.get(player.jerseyNumber) || byName.get(player.playerName);
+  }
+  return { key, original, frames, starters, byNumber, identify };
+}
+
+// Edit the same person in every lineup without replaying or reordering it.
+export function editPlayerInfo(record: GameRecord, team: TeamKey, rowId: string, field: PlayerInfoField,
+  value: string, history: AppState[] = []): RevisedGame {
+  const roster = rosterHistory(record, team);
+  const player = roster.original.find(p => p.rowId === rowId);
+  if (!player || player[field] === value || (field === "batterBox" && value !== "left" && value !== "right")) {
+    return { record, history };
+  }
+  const next = { ...player, [field]: value };
+  const rows = roster.original.map(p => p.rowId === rowId ? next : p);
+  return rewriteRecord(record, team, history, roster, rows, new Map([[rowId, next]]), { rowId, field });
+}
+
+export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[], history: AppState[] = []): Correction {
+  const roster = rosterHistory(record, team);
+  const { key, original, frames, starters, identify } = roster;
   if (rows.length < 9 || new Set(rows.map(p => p.rowId)).size !== rows.length ||
       original.some(p => !rows.some(r => r.rowId === p.rowId))) {
     return { conflict: "訂正前の選手が見つかりません。オーダーを開き直してください。" };
-  }
-  const frames = [...record.preAtBatSnapshots, record.currentAtBatStartSnapshot, record.state];
-  const starters = original.slice(0, 9);
-  const byNumber = new Map<string, string>();
-  for (const p of record.openingOrders?.[key] ?? []) if (p.jerseyNumber) byNumber.set(p.jerseyNumber, p.rowId);
-  for (const frame of frames) {
-    for (const p of frame[key]) if (p.jerseyNumber) byNumber.set(p.jerseyNumber, p.rowId);
-  }
-  function identify(player: BatterRecord) {
-    return player.unregisteredId || byNumber.get(player.jerseyNumber) ||
-      (player.playerName && original.find(p => p.name === player.playerName)?.rowId);
   }
 
   // Assign the replacement by batting slot, never by the new batting order of
@@ -62,8 +90,18 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
     const match = rows.find(row => row.rowId === p.rowId);
     if (match) replacements.set(p.rowId, match.battingOrder ? outgoing.shift()! : match);
   }
+  return rewriteRecord(record, team, history, roster, rows, replacements);
+}
+
+function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], roster: ReturnType<typeof rosterHistory>,
+  rows: Player[], replacements: Map<string, Player>, edit?: { rowId: string; field: PlayerInfoField }): RevisedGame {
+  const { key, starters, byNumber, identify } = roster;
   function correctedOrder(frame: StateSnapshot) {
     const before = frame[key];
+    if (edit) {
+      const player = replacements.get(edit.rowId)!;
+      return before.map(p => p.rowId === edit.rowId ? { ...p, [edit.field]: player[edit.field] } : p);
+    }
     let order = before.map((p, i) => {
       const next = replacements.get(p.rowId) ?? p;
       return { ...next, battingOrder: i < 9 ? String(i+1) : "",
@@ -80,10 +118,16 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
     return order;
   }
 
-  function revisePlayer(player: BatterRecord, slot: number, preservePosition = false): BatterRecord {
-    const id = identify(player) || starters[slot - 1]?.rowId;
+  function revisePlayer(player: BatterRecord, slot: number, preservePosition = false, fallbackId?: string): BatterRecord {
+    const id = identify(player) || fallbackId || (!edit && starters[slot - 1]?.rowId);
+    if (!id) return player;
     const next = replacements.get(id);
     if (!next) return player;
+    if (edit) {
+      const updated = { name: player.playerName, jerseyNumber: player.jerseyNumber, batterBox: player.batterBox,
+        [edit.field]: next[edit.field] };
+      return batterRecord({ ...next, ...updated, positionNumber: player.positionNumber });
+    }
     const starter = starters.find(p => p.rowId === id);
     const positionNumber = !preservePosition && starter && player.positionNumber === starter.positionNumber
       ? next.positionNumber : player.positionNumber;
@@ -94,13 +138,16 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
   const newPitcher = rows.find(p => p.positionNumber === "1")?.jerseyNumber ?? "";
   const pitcherChanges = (record.state.lineupChanges ?? []).filter(c => c.team === team && c.after.positionNumber === "1");
   function owner(number: string, at: number, pitch: number) {
+    if (edit && edit.field !== "jerseyNumber") return number;
     // A relief appearance may start partway through a plate appearance.
     for (let i = pitcherChanges.length - 1; i >= 0; --i) {
       const c = pitcherChanges[i];
       if (c.at < at || (c.at === at && (c.defense?.pitch ?? 0) <= pitch)) {
+        if (edit) return identify(c.after) === edit.rowId ? replacements.get(edit.rowId)!.jerseyNumber : number;
         return number === c.after.jerseyNumber ? revisePlayer(c.after, c.slot, true).jerseyNumber : number;
       }
     }
+    if (edit) return oldPitcher?.rowId === edit.rowId ? newPitcher : number;
     return !number || (oldPitcher && byNumber.get(number) === oldPitcher.rowId) ? newPitcher : number;
   }
   function deliveries(plate: Pick<ScoreLogEntry, "pitchOwners" | "intentionalWalkPitcher">, at: number) {
@@ -110,40 +157,63 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
         { intentionalWalkPitcher: owner(plate.intentionalWalkPitcher, at, plate.pitchOwners?.length ?? 0) })
     };
   }
-  // A pickoff or steal is written back to the original batter's cell, but
-  // belongs to the pitcher on the mound at the time of the out.
+  // A runner's out is written back to the original batter's cell. On a
+  // completed play (e.g. a double play), use the last plate appearance
+  // that started with this runner on base. An explicit step takes priority.
   const runnerOuts = new Map<string, { at: number; pitch: number }>();
   [...record.state.scoreLog, record.state.plate].forEach((plate, at) => {
+    const start = record.preAtBatSnapshots[at] ?? record.currentAtBatStartSnapshot;
+    for (const runner of Object.values(start.game.runners)) {
+      if (runner?.scoreLogKey) {
+        runnerOuts.set(runner.scoreLogKey, { at, pitch: Math.max(0, (plate.pitchOwners?.length ?? 0) - 1) });
+      }
+    }
     for (const step of plate.steps ?? []) {
       for (const id of step.outs ?? []) runnerOuts.set(id, { at, pitch: step.between ? step.pitch : Math.max(0, step.pitch - 1) });
     }
   });
   function entry(e: ScoreLogEntry, at: number): ScoreLogEntry {
     if (e.teamKey !== team) {
+      if (edit && edit.field !== "jerseyNumber") return e;
       const out = runnerOuts.get(getScoreLogKey(e));
       // Both TR runners belong to the pitcher at the first actual play,
       // including a change entered just after automatic placement.
       const firstPlay = at + (e.tieBreakBase === "second" ? 2 : 1);
       return { ...e, ...deliveries(e, at),
         ...(e.tieBreakPitcher !== undefined && { tieBreakPitcher: owner(e.tieBreakPitcher, firstPlay, 0) }),
-        marks: e.marks.map(m => m.outPitcher === undefined ? m :
-        { ...m, outPitcher: owner(m.outPitcher, out?.at ?? at, out?.pitch ?? Math.max(0, (e.pitchOwners?.length ?? 0) - 1)) }) };
+        marks: e.marks.map(m => {
+          if (m.outPitcher === undefined) return m;
+          // Older saves may not have the runner's scoreLogKey.
+          const known = edit && byNumber.get(m.outPitcher);
+          const outPitcher = edit && known
+            ? (known === edit.rowId ? replacements.get(edit.rowId)!.jerseyNumber : m.outPitcher)
+            : owner(m.outPitcher, out?.at ?? at, out?.pitch ?? Math.max(0, (e.pitchOwners?.length ?? 0) - 1));
+          return { ...m, outPitcher };
+        }) };
     }
+    const start = record.preAtBatSnapshots[at];
+    const current = start?.[key][e.battingOrder - 1]?.rowId;
+    const batter = revisePlayer(e, e.battingOrder, !!e.pinchHitFor, e.pinchHitFor ? start?.plate.pinchHit?.incomingId : current);
+    const previous = e.pinchHitFor && revisePlayer(e.pinchHitFor, e.battingOrder, false,
+      start?.plate.pinchHit?.original.rowId ?? current);
+    if (batter === e && previous === e.pinchHitFor) return e;
     const { unregisteredId, ...rest } = e;
-    return { ...rest, ...revisePlayer(e, e.battingOrder, !!e.pinchHitFor),
-      ...(e.pinchHitFor && { pinchHitFor: revisePlayer(e.pinchHitFor, e.battingOrder) }) };
+    return { ...rest, ...batter, ...(previous && { pinchHitFor: previous }) };
   }
   function snapshot(frame: StateSnapshot, at: number): StateSnapshot {
     const order = correctedOrder(frame);
     const game = { ...frame.game, runners: { ...frame.game.runners } };
     const batting = getBattingTeamKey(frame) === team;
     const slot = batting ? game.battingOrder : team === "own" ? game.ownBattingOrder : game.opponentBattingOrder;
-    game[team === "own" ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber"] = order[slot - 1]?.jerseyNumber ?? "";
-    game[team === "own" ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"] =
-      order.find(p => p.positionNumber === "1")?.jerseyNumber ?? "";
+    const batter = order[slot - 1], pitcher = order.find(p => p.positionNumber === "1");
+    if (!edit || batter?.rowId === edit.rowId)
+      game[team === "own" ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber"] = batter?.jerseyNumber ?? "";
+    if (!edit || pitcher?.rowId === edit.rowId)
+      game[team === "own" ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"] = pitcher?.jerseyNumber ?? "";
     function runner(r: RunnerState): RunnerState {
       const player = order[r.battingOrder - 1];
-      return r.teamKey !== team || !player ? r : { ...r, name: player.name, jerseyNumber: player.jerseyNumber };
+      return r.teamKey !== team || !player || (edit && player.rowId !== edit.rowId) ? r :
+        { ...r, name: player.name, jerseyNumber: player.jerseyNumber };
     }
     for (const base of ["first", "second", "third"] as const) {
       const r = game.runners[base];
@@ -155,10 +225,11 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
       if (plate.pinchHit) {
         const { original } = plate.pinchHit;
         const next = replacements.get(original.rowId);
-        if (next) plate.pinchHit = { ...plate.pinchHit, original: { ...original, ...next,
+        if (next) plate.pinchHit = { ...plate.pinchHit, original: edit ? { ...original, [edit.field]: next[edit.field] } : { ...original, ...next,
           battingOrder: original.battingOrder, positionNumber: order[slot-1].positionNumber } };
       }
       if (plate.scoringRunners) plate.scoringRunners = plate.scoringRunners.map(runner);
+      if (plate.displacedRunners) plate.displacedRunners = plate.displacedRunners.map(runner);
       if (plate.retiredBatter) plate.retiredBatter = { ...plate.retiredBatter, runner: runner(plate.retiredBatter.runner) };
     }
     const lineupChanges = frame.lineupChanges?.map(c => c.team !== team ? c : {

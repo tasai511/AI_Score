@@ -48,7 +48,7 @@ const player = shape<Player>({
 const lineup: Check = v => Array.isArray(v) && v.length >= 9 && v.every(player) &&
   new Set(v.map(p => p.rowId)).size === v.length;
 const batter: Fields<BatterRecord> = {
-  jerseyNumber: text, playerName: text, positionNumber: text, unregisteredId: optional(text), batterBox
+  jerseyNumber: text, playerName: text, positionNumber: text, playerRowId: optional(text), unregisteredId: optional(text), batterBox
 };
 const change = shape<LineupChange>({
   team: teamKey, slot: battingOrder, at: count, before: shape(batter), after: shape(batter),

@@ -3318,7 +3318,7 @@ html:has(.starter-dialog[open]) { overflow: hidden; }
 .order-view .order-team button.order-position.is-invalid {
   background: #b53636; border-color: #872020; box-shadow: 0 2px #872020;
 }
-.order-view .order-team .bench-swap:disabled {
+.order-view .order-team :is(.order-position, .bench-swap):disabled {
   background: #e8efeb; color: #74847d; border-color: #cddbd3;
   box-shadow: none; cursor: default;
 }

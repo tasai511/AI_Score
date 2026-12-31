@@ -802,6 +802,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
 
 export function batterRecord(player?: Player): BatterRecord {
   return {
+    ...(player?.rowId && { playerRowId: player.rowId }),
     ...(!player?.jerseyNumber && !player?.name && player?.rowId ? { unregisteredId: player.rowId } : {}),
     jerseyNumber: normalizeNumber(player?.jerseyNumber),
     playerName: normalizeNumber(player?.name),
@@ -892,7 +893,7 @@ export function updateLineup(state: AppState, team: TeamKey, rows: Player[], rec
             [base]: { ...runner, scoreLogKey, name: p.name, jerseyNumber: p.jerseyNumber } };
           const previous = state.lineupChanges?.filter(c => c.pinchRun?.scoreLogKey === scoreLogKey).pop()?.after ?? entry;
           // Use the recorded identity even if a jersey was registered since that hit.
-          const beforeRunner = { positionNumber: change.before.positionNumber, batterBox: change.before.batterBox,
+          const beforeRunner = { playerRowId: old.rowId, positionNumber: change.before.positionNumber, batterBox: change.before.batterBox,
             jerseyNumber: previous.jerseyNumber, playerName: previous.playerName,
             ...(previous.unregisteredId ? { unregisteredId: previous.unregisteredId } : {}) };
           return [{ ...change, before: beforeRunner, pinchRun: { scoreLogKey, base } }];

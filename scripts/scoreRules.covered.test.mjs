@@ -3889,7 +3889,7 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
 
 // Correct the opening lineup without creating a substitution or rewriting the plays.
 {
-  const { getStarters, correctStarters } = await importTypeScript("src/starterCorrection.ts");
+  const { getStarters, correctStarters, editPlayerInfo } = await importTypeScript("src/starterCorrection.ts");
   const { parseGameFile } = await importTypeScript("src/gameTransfer.ts");
   const game = (state, ...starts) => ({
     state, preAtBatSnapshots: starts.map(snapshotState), currentAtBatStartSnapshot: snapshotState(state)
@@ -3991,6 +3991,94 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.equal(defended.opponentOrder[4].positionNumber,"6");
   assert.deepEqual(defended.lineupChanges.map(c=>[c.before.positionNumber,c.after.positionNumber]), [["5","6"],["6","5"]]);
   assert.equal(defended.lineupChanges[0].after.jerseyNumber,"54");
+
+  // Direct edits belong to the same player, even after a substitution moves that row to the bench.
+  const [leadoff, second] = start.ownOrder;
+  const edited = editPlayerInfo(live, "own", leadoff.rowId, "jerseyNumber", "33", [start, hit]);
+  assert.deepEqual(live, original);
+  assert.equal(edited.record.state.scoreLog[0].jerseyNumber, "33");
+  assert.equal(edited.record.state.game.runners.first.jerseyNumber, "33");
+  assert.equal(edited.record.state.game.runners.first.id, hit.game.runners.first.id);
+  assert.equal(edited.record.preAtBatSnapshots[0].game.currentBatterJerseyNumber, "33");
+  assert.equal(edited.record.currentAtBatStartSnapshot.game.runners.first.jerseyNumber, "33");
+  assert.equal(edited.history[1].scoreLog[0].jerseyNumber, "33");
+  assert.equal(edited.history[1].game.runners.first.jerseyNumber, "33");
+  assert.equal(edited.record.state.lineupChanges?.length ?? 0, 0);
+  assert.equal(edited.record.state.game.strikes, 1);
+
+  const ended = clone(saved);
+  ended.state.game.gameEnded = true;
+  ended.openingOrders = {ownOrder: clone(start.ownOrder), opponentOrder: clone(start.opponentOrder)};
+  const [runner, hitter] = start.ownOrder.slice(9);
+  const amend = (record, player, field, value) => editPlayerInfo(record, "own", player.rowId, field, value).record;
+  let correctedEnd = amend(ended, leadoff, "name", "山田");
+  correctedEnd = amend(correctedEnd, leadoff, "batterBox", "left");
+  correctedEnd = amend(correctedEnd, runner, "jerseyNumber", "41");
+  correctedEnd = amend(correctedEnd, second, "name", "佐藤");
+  correctedEnd = amend(correctedEnd, hitter, "name", "鈴木");
+  const roundTrip = parseGameFile(JSON.stringify({format:"dream-score",version:1,record:correctedEnd}));
+  const final = roundTrip.state;
+  assert.equal(final.game.gameEnded, true);
+  assert.deepEqual(final.ownOrder.map(p=>[p.rowId,p.battingOrder,p.positionNumber]),
+    saved.state.ownOrder.map(p=>[p.rowId,p.battingOrder,p.positionNumber]));
+  assert.deepEqual(final.opponentOrder, saved.state.opponentOrder);
+  assert.deepEqual(final.scoreLog.map(e=>e.marks), saved.state.scoreLog.map(e=>e.marks));
+  assert.equal(roundTrip.openingOrders.ownOrder[0].name, "山田");
+  assert.equal(roundTrip.preAtBatSnapshots[1].plate.pinchHit.original.name, "佐藤");
+  assert.equal(final.scoreLog[0].playerName, "山田");
+  assert.equal(final.scoreLog[0].batterBox, "left");
+  assert.equal(final.scoreLog[1].pinchHitFor.playerName, "佐藤");
+  assert.equal(final.scoreLog[1].playerName, "鈴木");
+  assert.equal(final.game.runners.first.jerseyNumber, "41");
+  assert.equal(final.lineupChanges.length, 1);
+  assert.deepEqual(final.lineupChanges[0].pinchRun, saved.state.lineupChanges[0].pinchRun);
+  assert.equal(final.lineupChanges[0].before.playerName, "山田");
+  assert.equal(final.lineupChanges[0].after.jerseyNumber, "41");
+  const slots = rules.getBatterHistory(final.scoreLog,"own",1,final.lineupChanges,final).players;
+  assert.deepEqual(slots.map(p=>rules.playerBattingTotals(final.scoreLog,p,final.lineupChanges).hits), [1,0]);
+
+  // An unknown starter and a reliever shared a plate appearance. Editing either preserves the pitch boundary.
+  const starterId = opening.opponentOrder[0].rowId, reliefId = opening.opponentOrder[9].rowId;
+  const numbered = editPlayerInfo(inProgress, "opponent", starterId, "jerseyNumber", "21").record;
+  const renumbered = editPlayerInfo(numbered, "opponent", reliefId, "jerseyNumber", "42").record;
+  assert.deepEqual(renumbered.state.scoreLog[0].pitchOwners, ["21","21","21"]);
+  assert.deepEqual(renumbered.state.plate.pitchOwners, ["21","42"]);
+  assert.equal(renumbered.state.game.currentOpponentPitcherJerseyNumber, "42");
+  assert.equal(renumbered.currentAtBatStartSnapshot.game.currentOpponentPitcherJerseyNumber, "21");
+  assert.deepEqual(renumbered.state.lineupChanges.map(c=>[c.before.jerseyNumber,c.after.jerseyNumber,c.defense.pitch]),
+    [["21","42",1]]);
+  assert.deepEqual([...rules.pitchingTotals(renumbered.state,"own").rows].map(([id,p])=>[id,p.total,p.outs]),
+    [["21",4,1],["42",1,0]]);
+
+  // Both outs on a double play belong to the reliever, even after clearing a number while typing.
+  const dpStart = clone(data.initialState);
+  dpStart.game.gameStarted = true;
+  dpStart.game.currentOpponentPitcherJerseyNumber = dpStart.opponentOrder[0].jerseyNumber = "11";
+  dpStart.opponentOrder[9].jerseyNumber = "12";
+  const single = confirmLoggedPlate(rules.advanceRunner({...dpStart,plate:rules.addDelivery(dpStart)}, "batter","hit","8"));
+  const dpRelief = rules.updateLineup(single, "opponent", rules.changePitcher(single.opponentOrder,9));
+  const force = rules.applyFieldOut({...dpRelief,plate:rules.addDelivery(dpRelief)}, "first","6-4","second",false);
+  const dp = game(confirmLoggedPlate(rules.applyFieldOut(force,"batter","4-3","first",false)), dpStart, dpRelief);
+  const editPitcher = (r,id,n) => editPlayerInfo(r,"opponent",id,"jerseyNumber",n).record;
+  const updatedDP = editPitcher(editPitcher(editPitcher(dp,starterId,"77"),reliefId,""),reliefId,"66");
+  assert.deepEqual(updatedDP.state.scoreLog.map(e=>e.pitchOwners), [["77"],["66"]]);
+  assert.deepEqual(updatedDP.state.scoreLog.map(e=>e.marks.find(m=>m.kind==="out").outPitcher), ["66","66"]);
+
+  // Late numbers for unnamed batters must not merge other unknowns or reuse a transient duplicate.
+  const blank = clone(data.initialState);
+  blank.ownTeam.battingSide = "bottom";
+  blank.game.gameStarted = true;
+  const walk = s => confirmLoggedPlate(applyPitches(s, ["ball","ball","ball","ball"]));
+  const firstWalk = walk(blank);
+  const twoWalks = game(walk(firstWalk), blank, firstWalk);
+  const number = (record, slot, value) =>
+    editPlayerInfo(record, "opponent", blank.opponentOrder[slot].rowId, "jerseyNumber", value).record;
+  const oneNumber = number(twoWalks, 0, "1");
+  assert.equal(oneNumber.state.scoreLog[1].unregisteredId, blank.opponentOrder[1].rowId);
+  const both = number(number(oneNumber, 1, "1"), 1, "18");
+  assert.deepEqual(both.state.scoreLog.map(e=>e.jerseyNumber), ["1","18"]);
+  assert.equal(both.state.game.runners.second.jerseyNumber, "1");
+  assert.equal(both.state.game.runners.first.jerseyNumber, "18");
 }
 
 // A substitute inherits the current count. Confirmed plays without a pitch

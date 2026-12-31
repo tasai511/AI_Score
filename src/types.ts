@@ -164,7 +164,7 @@ export interface GameState {
   runners: BaseRunners;
 }
 
-export type BatterRecord = Pick<ScoreLogEntry, "jerseyNumber" | "playerName" | "positionNumber" | "batterBox" | "unregisteredId">;
+export type BatterRecord = Pick<ScoreLogEntry, "jerseyNumber" | "playerName" | "positionNumber" | "batterBox" | "playerRowId" | "unregisteredId">;
 
 /** One confirmed play before the plate result. A pickoff may add no pitch.
  * Store just the changes, not a copy of the lineup and score sheet per pitch. */
@@ -217,6 +217,8 @@ export interface ScoreLogEntry {
   /** Placed runners have their own scorebook cells but no plate appearance or pitches. */
   tieBreakBase?: TieBreakBase;
   tieBreakPitcher?: string;
+  /** Stable within a team even if numbers change or the player returns to the bench. */
+  playerRowId?: string;
   /** A blank batter and a blank bench player can still be different people. */
   unregisteredId?: string;
   memo?: string;

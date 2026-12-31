@@ -36,7 +36,7 @@ import { initialState, maxOrderRows } from "./data";
 import {
   addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder
 } from "./startingOrder";
-import { correctStarters, getStarters } from "./starterCorrection";
+import { correctStarters, editPlayerInfo, getStarters, type PlayerInfoField } from "./starterCorrection";
 import { buildBatterAdvancePathD, buildLaterAdvancePathD, correctionGuide, SCORE_MATRIX_HIT_PATHS, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
 import type { ScoreMarkArea, ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameRecord, GameSummary, StateSnapshot } from "./persistence";
@@ -385,6 +385,14 @@ export function App() {
     setGameIndex(loadGameIndex());
   }, [state, preAtBatSnapshots, currentGameId, notes, correctionActive, needsPlateConfirm, pitchAdvanceRequest]);
 
+  function applyRosterEdit({ record, history }: { record: GameRecord; history: AppState[] }) {
+    openingOrders.current = record.openingOrders;
+    historyStackRef.current = history;
+    preAtBatSnapshotRef.current = record.currentAtBatStartSnapshot;
+    setPreAtBatSnapshots(record.preAtBatSnapshots);
+    setState(record.state);
+  }
+
   const starterCorrection: StarterCorrection | undefined =
     !currentGameId || practicing || correctionActive || !state.game.gameStarted || needsPlateConfirm || pitchAdvanceRequest
       ? undefined : {
@@ -394,11 +402,7 @@ export function App() {
           if ("conflict" in result) return result.conflict;
           if (!saveGame(currentGameId, result.record)) return "訂正を保存できません。端末の空き容量と設定を確認してください。";
           justLoaded.current = true;
-          openingOrders.current = result.record.openingOrders;
-          historyStackRef.current = result.history;
-          preAtBatSnapshotRef.current = result.record.currentAtBatStartSnapshot;
-          setPreAtBatSnapshots(result.record.preAtBatSnapshots);
-          setState(result.record.state);
+          applyRosterEdit(result);
           setSaveFailed(false);
           setGameIndex(loadGameIndex());
           return undefined;
@@ -763,12 +767,17 @@ export function App() {
       updater(teamKey === "own" ? current.ownOrder : current.opponentOrder), record));
   }
 
-  function updateOrderValue(teamKey: TeamKey, rowId: string, field: keyof Player, value: string) {
+  function updateOrderValue(teamKey: TeamKey, rowId: string, field: PlayerInfoField, value: string) {
     const input = field === "name" ? value : value.trim();
+    if (state.game.gameStarted && !correctionActive && !practicing) {
+      applyRosterEdit(editPlayerInfo(currentRecord(), teamKey, rowId, field, input, historyStackRef.current));
+      return;
+    }
     updateTeamOrder(teamKey, rows => rows.map(row => row.rowId === rowId ? { ...row, [field]: input } : row));
   }
 
   function selectOrderRow(team: TeamKey, index: number, position?: string) {
+    if (state.game.gameEnded) return;
     const rows = team === "own" ? state.ownOrder : state.opponentOrder;
     const first = selected?.team === team ? selected.index : -1;
     if (position !== undefined) {
@@ -1104,10 +1113,8 @@ export function App() {
   function registerBatter(jerseyNumber: string) {
     const normalized = normalizeNumber(jerseyNumber);
     const target = currentBatter?.rowId;
-    if (normalized && target) {
-      updateTeamOrder(battingTeamKey, rows => rows.map(player =>
-        player.rowId === target && !normalizeNumber(player.jerseyNumber)
-          ? { ...player, jerseyNumber: normalized } : player));
+    if (normalized && target && !normalizeNumber(currentBatter.jerseyNumber)) {
+      updateOrderValue(battingTeamKey, target, "jerseyNumber", normalized);
     }
     closeDialog();
   }
@@ -1135,12 +1142,17 @@ export function App() {
   function setOpponentPitcher(jerseyNumber: string) {
     const number = normalizeNumber(jerseyNumber);
     if (!number) return;
+    const pitcher = state.opponentOrder.find(p => p.positionNumber === "1");
+    if (pitcher && !pitcher.jerseyNumber && !state.opponentOrder.some(p => normalizeNumber(p.jerseyNumber) === number)) {
+      updateOrderValue("opponent", pitcher.rowId, "jerseyNumber", number);
+      closeDialog();
+      return;
+    }
     updateTeamOrder("opponent", rows => {
       const existing = rows.findIndex(p => normalizeNumber(p.jerseyNumber) === number);
       if (existing >= 0) return changePitcher(rows, existing);
       const current = rows.findIndex((p,i) => i < 9 && p.positionNumber === "1");
-      const vacant = current >= 0 && !rows[current].jerseyNumber ? current :
-        rows.findIndex((p,i) => (current < 0 || i >= 9) && !p.jerseyNumber && !p.name && !p.positionNumber);
+      const vacant = rows.findIndex((p,i) => (current < 0 || i >= 9) && !p.jerseyNumber && !p.name && !p.positionNumber);
       const index = vacant < 0 ? rows.length : vacant;
       const updated = [...rows];
       updated[index] = { ...(rows[index] ?? initialState.opponentOrder[0]), jerseyNumber: number,
@@ -1535,7 +1547,7 @@ function OrderView({
   ownPositionDuplicates: Set<string>;
   opponentPositionDuplicates: Set<string>;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
-  updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
+  updateOrderValue: (teamKey: TeamKey, rowId: string, field: PlayerInfoField, value: string) => void;
   setState: Dispatch<SetStateAction<AppState>>;
 }) {
   const [colorSide, setColorSide] = useState<TeamKey | null>(null);
@@ -1551,9 +1563,8 @@ function OrderView({
           <Pencil/>スタメンを訂正
         </button>
         <p className="starter-note" id={`starter-note-${team}`}>
-          {state.game.gameEnded
-            ? "試合終了後は、名前・背番号も「スタメンを訂正」から変更できます。"
-            : "名前・背番号は直接変更できます。試合開始時の打順・守備位置や記録済みの選手情報は「スタメンを訂正」で直せます。"}
+          名前・背番号・打席はいつでも変更できます。<br/>
+          打順・守備位置の誤りは「スタメンを訂正」にしてから変更してください。
         </p>
       </>
     );
@@ -1602,7 +1613,7 @@ function OrderView({
         {editStarters("own")}
         <OrderError duplicates={ownPositionDuplicates} />
         <OrderList
-          readOnly={state.game.gameEnded}
+          lineupLocked={state.game.gameEnded}
           teamKey="own"
           selected={selected}
           selectOrderRow={selectOrderRow}
@@ -1638,7 +1649,7 @@ function OrderView({
         {editStarters("opponent")}
         <OrderError duplicates={opponentPositionDuplicates} />
         <OrderList
-          readOnly={state.game.gameEnded}
+          lineupLocked={state.game.gameEnded}
           teamKey="opponent"
           selected={selected}
           selectOrderRow={selectOrderRow}
@@ -1736,7 +1747,7 @@ function OrderError({ duplicates }: { duplicates: Set<string> }) {
 }
 
 function OrderList({
-  selected, selectOrderRow, correcting, readOnly,
+  selected, selectOrderRow, correcting, lineupLocked,
   teamKey,
   rows,
   duplicates,
@@ -1746,13 +1757,13 @@ function OrderList({
   updateOrderValue
 }: OrderActions & {
   correcting?: boolean;
-  readOnly?: boolean;
+  lineupLocked?: boolean;
   teamKey: TeamKey;
   rows: Player[];
   duplicates: Set<string>;
   dragging: { teamKey: TeamKey; rowId: string } | null;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
-  updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
+  updateOrderValue: (teamKey: TeamKey, rowId: string, field: PlayerInfoField, value: string) => void;
 }) {
   const duplicateNumbers = getDuplicateValues(rows, "jerseyNumber");
   const swapLabel = correcting ? "入替" : "交代";
@@ -1826,8 +1837,8 @@ function OrderList({
       {duplicateNumbers.size > 0 && <p className="order-error" role="alert">
         背番号 {[...duplicateNumbers].join("・")} が重複しています
       </p>}
-      <div className="order-instructions">出場選手<span>{readOnly ? "試合終了" : reorder ? "打順は上下にスライド　守備はタップ" : "守備の変更は守備欄をタップ"}</span></div>
-    <div className="order-list" inert={readOnly} data-fixed={!reorder || undefined}
+      <div className="order-instructions">出場選手<span>{lineupLocked ? "試合終了" : reorder ? "打順は上下にスライド　守備はタップ" : "守備の変更は守備欄をタップ"}</span></div>
+    <div className="order-list" data-fixed={!reorder || undefined}
       onPointerMove={event => {
         const position = dragPosition(event);
         if (position) setPreview(position);
@@ -1855,7 +1866,7 @@ function OrderList({
         const isDragging = dragging?.teamKey === teamKey && dragging.rowId === player.rowId;
         return (
           <Fragment key={player.rowId}>
-          {index === 9 && <div className="order-instructions bench-title">控え選手{!readOnly && <span>守備欄と「{swapLabel}」をタップ</span>}</div>}
+          {index === 9 && <div className="order-instructions bench-title">控え選手{!lineupLocked && <span>守備欄と「{swapLabel}」をタップ</span>}</div>}
           <div
             data-order-row={player.rowId}
             data-order-team={teamKey}
@@ -1864,7 +1875,7 @@ function OrderList({
           >
             {bench ? (
               <button type="button" className="bench-swap" aria-pressed={active}
-                disabled={!player.name && !player.jerseyNumber}
+                disabled={lineupLocked || (!player.name && !player.jerseyNumber)}
                 onClick={e => { e.stopPropagation(); selectOrderRow(teamKey,index); }}>
                 {active ? "選択中" : swapLabel}
               </button>
@@ -1879,7 +1890,7 @@ function OrderList({
             <span className="order-readonly order-batting"
               onPointerDown={reorder ? event => startDrag(event,index) : undefined}>{slot + 1}</span>
             <button type="button" className={`order-input order-position${duplicates.has(positionNumber) ? " is-invalid" : ""}`}
-              aria-label={`${slot+1}番 ${position || "守備未設定"}`} aria-pressed={active}
+              disabled={lineupLocked} aria-label={`${slot+1}番 ${position || "守備未設定"}`} aria-pressed={active}
               onClick={() => selectOrderRow(teamKey,index)}>
               {position ? positionNumber + " " + position[0] : "＋"}
             </button>
@@ -1907,7 +1918,7 @@ function OrderList({
               onChange={(event) => updateOrderValue(teamKey, player.rowId, "jerseyNumber", event.target.value)}
             />
           </div>
-          {active && !bench && (!position || rows.slice(0,9).some(p => !p.positionNumber) || duplicates.size > 0) &&
+          {!lineupLocked && active && !bench && (!position || rows.slice(0,9).some(p => !p.positionNumber) || duplicates.size > 0) &&
             <div className="position-options">
               {positionNames.map((name,n) => <button type="button" key={n}
                 onClick={() => selectOrderRow(teamKey,index,n ? String(n) : "")}>
@@ -2428,7 +2439,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v209</small>
+      <small className="app-version">v210</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}

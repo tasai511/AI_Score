@@ -69,7 +69,8 @@ function roster(s: StateSnapshot, team: TeamKey) {
 function applySavedPinchHitter(state: AppState, entry: ScoreLogEntry, after: StateSnapshot): AppState {
   const key = entry.teamKey === "own" ? "ownOrder" : "opponentOrder";
   const rows = state[key];
-  const matches = (p: typeof rows[number]) => entry.unregisteredId ? p.rowId === entry.unregisteredId :
+  const rowId = entry.playerRowId || entry.unregisteredId;
+  const matches = (p: typeof rows[number]) => rowId ? p.rowId === rowId :
     entry.jerseyNumber ? p.jerseyNumber === entry.jerseyNumber : p.name === entry.playerName;
   const incoming = after[key].find(matches) ?? rows.slice(9).find(matches);
   if (!incoming) return state;
