@@ -1,3 +1,4 @@
+import { pendingFielders } from "./defense";
 import { assignPosition, batterRecord, exchangePlayers, getBattingTeamKey, getScoreLogKey } from "./scoreRules";
 import type { GameRecord, StateSnapshot } from "./persistence";
 import type { AppState, BatterRecord, Player, RunnerState, ScoreLogEntry, TeamKey } from "./types";
@@ -66,6 +67,113 @@ export function editPlayerInfo(record: GameRecord, team: TeamKey, rowId: string,
   return rewriteRecord(record, team, history, roster, rows, new Map([[rowId, next]]), { rowId, field });
 }
 
+// An opponent may have changed positions before anyone knew their batting order.
+export function opponentRegistration(state: AppState, player: Player, jersey: string, position: string) {
+  const others = state.opponentOrder.filter(p => p.rowId !== player.rowId);
+  const pitcher = state.opponentOrder.some(p => p.positionNumber === "1") ? "" : state.game.currentOpponentPitcherJerseyNumber;
+  const number = player.jerseyNumber || jersey;
+  const field = player.positionNumber || position;
+  const pending = [...pendingFielders(state, "opponent")].find(([,p]) =>
+    field ? field === p.positionNumber : number && number === p.jerseyNumber);
+  const active = pending?.[1];
+  const selectedPosition = field || active?.positionNumber || (pitcher && number === pitcher ? "1" : "");
+  const selectedNumber = (active?.playerRowId && player.jerseyNumber ? active.jerseyNumber : number) ||
+    active?.jerseyNumber || (selectedPosition === "1" ? pitcher : "");
+  let warning = "";
+  if (selectedNumber && others.some(p => p.rowId !== active?.playerRowId && p.jerseyNumber === selectedNumber))
+    warning = "この背番号はすでに登録されています。";
+  else if (selectedPosition && (!/^[1-9]$/.test(selectedPosition) || others.some(p => p.positionNumber === selectedPosition)))
+    warning = "この守備位置はすでに登録されています。";
+  else if (pitcher && selectedNumber && selectedPosition && (selectedPosition === "1") !== (selectedNumber === pitcher))
+    warning = "現在のピッチャーは背番号" + pitcher + "です。";
+  else if (active?.jerseyNumber && selectedNumber !== active.jerseyNumber)
+    warning = "この守備位置の選手は背番号" + active.jerseyNumber + "です。";
+  return { selectedNumber, selectedPosition, warning, pendingId:pending?.[0] };
+}
+
+// Replay only the assignments for this slot. Each snapshot owns its prefix of
+// the history, so rewinding across the change still restores the original fielder.
+function linkDefense(record: GameRecord, history: AppState[], team: TeamKey, current: Player, pendingId: string, number: string): RevisedGame {
+  const key = orderKey(team);
+  const own = team === "own";
+  const slot = record.state[key].indexOf(current);
+  const first = record.state.lineupChanges!.find(c => c.pendingId === pendingId)!;
+  const initial = first.before.positionNumber;
+  const original = getStarters(record, team);
+  const starters = original.map(p => p.rowId === current.rowId ? { ...p, positionNumber:initial } : p);
+  function frame(s: StateSnapshot): StateSnapshot {
+    let rows = s[key].map((p,i) => i === slot && p.rowId === current.rowId
+      ? { ...p, positionNumber:initial } : p);
+    const changes = s.lineupChanges?.map(c => {
+      if (c.pendingId !== pendingId) return c;
+      const { pendingId: _id, ...change } = c;
+      const before = batterRecord(rows[slot]);
+      if (c.after.playerRowId && rows[slot].rowId !== c.after.playerRowId) {
+        const index = rows.findIndex(p => p.rowId === c.after.playerRowId);
+        if (index >= 9) rows = exchangePlayers(rows, slot, index);
+      }
+      rows[slot] = { ...rows[slot], positionNumber:c.after.positionNumber };
+      return { ...change, slot:slot+1, before, after:batterRecord(rows[slot]) };
+    });
+    const game = { ...s.game };
+    if (rows[slot].positionNumber === "1" && rows[slot].jerseyNumber)
+      game[own ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"] = rows[slot].jerseyNumber;
+    const batting = getBattingTeamKey(s) === team;
+    if ((batting ? game.battingOrder : own ? game.ownBattingOrder : game.opponentBattingOrder) === slot+1)
+      game[own ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber"] = rows[slot].jerseyNumber;
+    return { ...s, game, [key]:rows, ...(changes && {lineupChanges:changes}) };
+  }
+  const starts = record.preAtBatSnapshots.map(frame);
+  function live(s: AppState): AppState {
+    return { ...frame(s), scoreLog:s.scoreLog.map((e,i) => {
+      if (e.teamKey !== team || e.battingOrder !== slot+1 || e.pinchHitFor) return e;
+      const player = starts[i]?.[key][slot];
+      if (!player) return e;
+      const { unregisteredId, ...rest } = e;
+      return { ...rest, ...batterRecord(player) };
+    }) };
+  }
+  const openingOrders = record.openingOrders ?? {
+    ownOrder:getStarters(record,"own"), opponentOrder:getStarters(record,"opponent")
+  };
+  const linked: GameRecord = { ...record, openingOrders:{ ...openingOrders, [key]:starters },
+    state:live(record.state), preAtBatSnapshots:starts, currentAtBatStartSnapshot:frame(record.currentAtBatStartSnapshot) };
+  const previous = history.map(live);
+  // For a substitution the new number belongs to the reserve, never the starter.
+  const incoming = linked.state[key][slot];
+  const starterNumber = incoming.rowId === current.rowId ? number : first.before.jerseyNumber;
+  if (starterNumber && !current.jerseyNumber)
+    return editPlayerInfo(linked, team, current.rowId, "jerseyNumber", starterNumber, previous);
+  if (current.jerseyNumber && (initial === "1" || linked.state.lineupChanges?.some(
+    c => c.team === team && c.slot === slot+1 && c.after.positionNumber === "1"))) {
+    // A number could have been registered while the position was still blank.
+    return rewriteRecord(linked, team, previous, rosterHistory(linked,team), starters,
+      new Map([[current.rowId,current]]), { rowId:current.rowId, field:"jerseyNumber" });
+  }
+  return { record:linked, history:previous };
+}
+
+// Learning a missing position doesn't replace the player or swap any fielders.
+export function registerOpponentPlayer(record: GameRecord, rowId: string, jersey: string, position: string,
+  history: AppState[] = []): RevisedGame {
+  const current = record.state.opponentOrder.slice(0, 9).find(p => p.rowId === rowId);
+  const unchanged = { record, history };
+  if (!current) return unchanged;
+  const { selectedNumber: number, selectedPosition: field, warning, pendingId } = opponentRegistration(record.state, current, jersey, position);
+  if (warning) return unchanged;
+  if (pendingId && !current.positionNumber) return linkDefense(record, history, "opponent", current, pendingId, number);
+
+  const result = number && !current.jerseyNumber
+    ? editPlayerInfo(record, "opponent", rowId, "jerseyNumber", number, history) : unchanged;
+  if (!field || current.positionNumber) return result;
+  const roster = rosterHistory(result.record, "opponent");
+  const next = { ...current, jerseyNumber: number, positionNumber: field };
+  const rows = roster.original.map((p,i) => i < 9 && p.rowId === rowId && !p.positionNumber &&
+    !roster.starters.some(s => s.positionNumber === field) ? { ...p, positionNumber: field } : p);
+  return rewriteRecord(result.record, "opponent", result.history, roster, rows,
+    new Map([[rowId, next]]), { rowId, field: "positionNumber" });
+}
+
 export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[], history: AppState[] = []): Correction {
   const roster = rosterHistory(record, team);
   const { key, original, frames, starters, identify } = roster;
@@ -90,16 +198,31 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
     const match = rows.find(row => row.rowId === p.rowId);
     if (match) replacements.set(p.rowId, match.battingOrder ? outgoing.shift()! : match);
   }
-  return rewriteRecord(record, team, history, roster, rows, replacements);
+  let result = rewriteRecord(record, team, history, roster, rows, replacements);
+  // A correction supplies the opening position, whereas the batter dialog
+  // supplies the current one. Follow each unresolved assignment from its start.
+  for (const id of pendingFielders(record.state,team).keys()) {
+    const first = record.state.lineupChanges!.find(c => c.pendingId === id)!;
+    const index = rows.findIndex((p,i) => i < 9 && p.positionNumber === first.before.positionNumber);
+    if (index < 0) continue;
+    const player = result.record.state[key][index];
+    result = linkDefense(result.record, result.history, team, player, id, player.jerseyNumber);
+  }
+  return result;
 }
 
 function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], roster: ReturnType<typeof rosterHistory>,
-  rows: Player[], replacements: Map<string, Player>, edit?: { rowId: string; field: PlayerInfoField }): RevisedGame {
+  rows: Player[], replacements: Map<string, Player>, edit?: { rowId: string; field: PlayerInfoField | "positionNumber" }): RevisedGame {
   const { key, starters, byNumber, identify } = roster;
   function correctedOrder(frame: StateSnapshot) {
     const before = frame[key];
     if (edit) {
       const player = replacements.get(edit.rowId)!;
+      if (edit.field === "positionNumber") {
+        if (before.some(p => p.positionNumber === player.positionNumber)) return before;
+        return before.map((p,i) => i < 9 && p.rowId === edit.rowId && !p.positionNumber
+          ? { ...p, positionNumber: player.positionNumber } : p);
+      }
       return before.map(p => p.rowId === edit.rowId ? { ...p, [edit.field]: player[edit.field] } : p);
     }
     let order = before.map((p, i) => {
@@ -124,6 +247,7 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
     const next = replacements.get(id);
     if (!next) return player;
     if (edit) {
+      if (edit.field === "positionNumber") return player.positionNumber ? player : { ...player, positionNumber: next.positionNumber };
       const updated = { name: player.playerName, jerseyNumber: player.jerseyNumber, batterBox: player.batterBox,
         [edit.field]: next[edit.field] };
       return batterRecord({ ...next, ...updated, positionNumber: player.positionNumber });
@@ -136,9 +260,11 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
 
   const oldPitcher = starters.find(p => p.positionNumber === "1");
   const newPitcher = rows.find(p => p.positionNumber === "1")?.jerseyNumber ?? "";
+  const fillingPitcher = edit?.field === "positionNumber" && rows.some(p => p.rowId === edit.rowId && p.positionNumber === "1");
   const pitcherChanges = (record.state.lineupChanges ?? []).filter(c => c.team === team && c.after.positionNumber === "1");
   function owner(number: string, at: number, pitch: number) {
-    if (edit && edit.field !== "jerseyNumber") return number;
+    if (edit && edit.field !== "jerseyNumber" && !fillingPitcher) return number;
+    if (fillingPitcher && number) return number;
     // A relief appearance may start partway through a plate appearance.
     for (let i = pitcherChanges.length - 1; i >= 0; --i) {
       const c = pitcherChanges[i];
@@ -147,7 +273,8 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
         return number === c.after.jerseyNumber ? revisePlayer(c.after, c.slot, true).jerseyNumber : number;
       }
     }
-    if (edit) return oldPitcher?.rowId === edit.rowId ? newPitcher : number;
+    if (fillingPitcher) return newPitcher;
+    if (edit) return oldPitcher?.rowId === edit.rowId && (!number || number === oldPitcher.jerseyNumber) ? newPitcher : number;
     return !number || (oldPitcher && byNumber.get(number) === oldPitcher.rowId) ? newPitcher : number;
   }
   function deliveries(plate: Pick<ScoreLogEntry, "pitchOwners" | "intentionalWalkPitcher">, at: number) {
@@ -174,7 +301,7 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
   });
   function entry(e: ScoreLogEntry, at: number): ScoreLogEntry {
     if (e.teamKey !== team) {
-      if (edit && edit.field !== "jerseyNumber") return e;
+      if (edit && edit.field !== "jerseyNumber" && !fillingPitcher) return e;
       const out = runnerOuts.get(getScoreLogKey(e));
       // Both TR runners belong to the pitcher at the first actual play,
       // including a change entered just after automatic placement.
@@ -208,7 +335,7 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
     const batter = order[slot - 1], pitcher = order.find(p => p.positionNumber === "1");
     if (!edit || batter?.rowId === edit.rowId)
       game[team === "own" ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber"] = batter?.jerseyNumber ?? "";
-    if (!edit || pitcher?.rowId === edit.rowId)
+    if ((!edit && (pitcher || oldPitcher)) || (edit && pitcher?.rowId === edit.rowId))
       game[team === "own" ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"] = pitcher?.jerseyNumber ?? "";
     function runner(r: RunnerState): RunnerState {
       const player = order[r.battingOrder - 1];

@@ -2251,7 +2251,22 @@ i.red {
   font-weight: 900;
 }
 
-.opponent-batter-form input {
+.opponent-registration {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 10px;
+}
+.opponent-registration-help {
+  margin: 0;
+  font-size: .85rem;
+  color: var(--paper-ink);
+}
+.opponent-registration-help[role=alert] { color: #a32f26; }
+.opponent-batter-form input,
+.opponent-batter-form select {
+  width: 100%;
+  min-width: 0;
+  color: var(--paper-ink);
   height: 44px;
   padding: 0 12px;
   border: 1px solid #cfd7e4;
@@ -2267,6 +2282,11 @@ i.red {
   color: #fff;
   background: linear-gradient(#287ae8, #0758c8);
   font-weight: 900;
+}
+.opponent-batter-form .choose-pinch {
+  background: transparent;
+  color: var(--paper-ink);
+  text-decoration: underline;
 }
 
 .strike { background: linear-gradient(135deg, #ffd84e, #f0b83c); }
@@ -3333,11 +3353,16 @@ html:has(.starter-dialog[open]) { overflow: hidden; }
   transform: translateY(1px); box-shadow: inset 0 2px 3px #0003;
 }
 .order-view .order-team button.order-position:focus:not(:focus-visible) { outline: none; }
+.order-list .order-bench-space { grid-column: 1 / 4; }
+.order-list .order-readonly.order-position { grid-column: 3; padding: 0; color: var(--paper-green); }
 .position-options { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; padding:8px 2px; }
 .position-options button {
   cursor:pointer; padding:0; border-radius:7px; font-size:13px; font-weight:700;
-  background:white; color:var(--paper-green); border:1px solid #91b8a6; min-height:36px;
+  background:white; color:var(--paper-green); border:1px solid #91b8a6; min-height:42px; line-height:1.2;
 }
+.position-options button small { display:block; margin-top:2px; font-size:10px; font-weight:500; }
+.position-options button[aria-pressed=true] { background:var(--paper-green); color:#fff; }
+.position-options button:disabled { opacity:.45; cursor:default; }
 .order-team .team-name-input::placeholder { color: #667973; }
 .order-team .batting-side-select:disabled {
   opacity: 1;

@@ -38,7 +38,8 @@ export function saveStartingOrder(state: AppState): boolean {
 
 export function blankOwnOrder(): Player[] {
   return initialState.opponentOrder.slice(0, initialState.ownOrder.length)
-    .map((player, index) => ({ ...player, rowId: "own-slot-" + (index + 1) }));
+    .map((player, index) => ({ ...player, rowId: "own-slot-" + (index + 1),
+      positionNumber: index < 9 ? String(index + 1) : "" }));
 }
 
 export function addOwnReserve(rows: Player[]): Player[] {

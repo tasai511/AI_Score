@@ -975,6 +975,7 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
     if (fieldedAt && !row.fieldedAt?.includes(fieldedAt)) (row.fieldedAt ??= []).push(fieldedAt);
   }
   let previous = "";
+  let replacementId: string | undefined;
   let cursor = 0;
   function addChanges(until: number) {
     while (cursor < events.length && events[cursor].at <= until) {
@@ -985,12 +986,15 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
       if (!pinchPlayer || defendedSincePinch(change.at) || time?.pitch || time?.outs)
         add(change.before, undefined, undefined, Boolean(change.pinchRun));
       if (change.pinchRun) {
+        replacementId = undefined;
         add({ ...change.after, positionNumber: "" }, "R", undefined, true);
         pinchPlayer = { player: change.after, at: change.at };
         previous = batterKey(change.after);
         continue;
       }
       pinchPlayer = undefined;
+      if (change.before.playerRowId && change.after.playerRowId !== change.before.playerRowId)
+        replacementId = change.after.playerRowId;
       add(change.after, undefined, time ? `${time.inning}回${time.outs ? " " + time.outs + "/3" : ""}` : undefined);
       if (!previous) previous = batterKey(change.before);
     }
@@ -1000,9 +1004,11 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
     const current = batterKey(entry);
     const pinch = Boolean(entry.pinchHitFor);
     if (entry.pinchHitFor) add(entry.pinchHitFor);
-    if (pinch || (current && previous && current.split(":")[0] === previous.split(":")[0] && previous !== current)) {
+    if (pinch || (replacementId && replacementId === entry.playerRowId) ||
+        (current && previous && current.split(":")[0] === previous.split(":")[0] && previous !== current)) {
       changes.add(getScoreLogKey(entry));
     }
+    replacementId = undefined;
     if (pinch) pinchPlayer = { player: entry, at: index + 1 };
     add(pinchPlayer && !defendedSincePinch(index) ? { ...entry, positionNumber: "" } : entry, pinch ? "H" : undefined);
     previous = current;

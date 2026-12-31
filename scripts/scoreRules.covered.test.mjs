@@ -22,6 +22,7 @@ async function importTypeScript(path) {
 
 const data = await importTypeScript("src/data.ts");
 const rules = await importTypeScript("src/scoreRules.ts");
+const fieldEditor = await importTypeScript("src/defense.ts");
 const geometry = await importTypeScript("src/scorebookGeometry.ts");
 const { separateThrow } = await importTypeScript("src/fieldGeometry.ts");
 
@@ -1702,14 +1703,14 @@ function countPathCommand(path, command) {
   assert.deepEqual(history.players.map(p => [p.jerseyNumber, ...p.positions]), [["5","8","1"],["11","1"]]);
   assert.deepEqual(rules.exchangePlayers(original, 9, 0), rules.exchangePlayers(original, 0, 9));
   assert.equal(original[2].positionNumber, "1");
-  const opponent = state.opponentOrder;
-  assert.equal(opponent.slice(0,9).map(p => p.positionNumber).join(""), "123456789");
+  assert.ok(state.opponentOrder.every(p => !p.positionNumber));
+  const opponent = state.opponentOrder.map((p,i) => ({...p,positionNumber: i<9 ? String(i+1) : ""}));
   assert.ok(opponent.slice(9).every(p => !p.positionNumber));
   const swapped = rules.exchangePlayers(opponent, 0, 5);
   assert.equal(swapped.slice(0,9).map(p => p.positionNumber).join(""), "623451789");
   assert.deepEqual(swapped.map(p => p.rowId), opponent.map(p => p.rowId));
-  // Saved games can still have empty fielding slots.
-  const first = rules.assignPosition(opponent.map(p => ({...p, positionNumber: ""})), 0, "6");
+  // Newly created games start with empty fielding slots.
+  const first = rules.assignPosition(state.opponentOrder, 0, "6");
   const second = rules.assignPosition(first, 1, "6");
   assert.deepEqual(second.slice(0,2).map(p => p.positionNumber), ["","6"]);
   const pinch = rules.selectBenchBatter(state, original[9].rowId);
@@ -2690,6 +2691,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   try {
     const first = newGameWithStarters();
     assert.deepEqual(first, data.initialState);
+    assert.ok(first.opponentOrder.every(p => !p.positionNumber));
     first.opponentTeam.name = "相手の名前";
     first.opponentOrder[0].jerseyNumber = "22";
     first.ownTeam.battingSide = "bottom";
@@ -3634,7 +3636,7 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.equal(guest.opponentOrder[0].jerseyNumber, "21");
   assert.deepEqual(guest.ownOrder, opponent.ownOrder);
   assert.deepEqual(rules.getBatterHistory(guest.scoreLog, "opponent", 1, guest.lineupChanges, guest)
-    .players.map(p => p.positions), [["1"], ["R"]]);
+    .players.map(p => p.positions), [[], ["R"]]);
   const anonymous = advance(rules.selectBenchRunner(opponent, "first", opponent.opponentOrder[9].rowId), "first", "second");
   const unknownPlayers = rules.getBatterHistory(anonymous.scoreLog, "opponent", 1, anonymous.lineupChanges).players;
   assert.deepEqual(unknownPlayers.map(p => {
@@ -3889,7 +3891,7 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
 
 // Correct the opening lineup without creating a substitution or rewriting the plays.
 {
-  const { getStarters, correctStarters, editPlayerInfo } = await importTypeScript("src/starterCorrection.ts");
+  const { getStarters, correctStarters, editPlayerInfo, registerOpponentPlayer } = await importTypeScript("src/starterCorrection.ts");
   const { parseGameFile } = await importTypeScript("src/gameTransfer.ts");
   const game = (state, ...starts) => ({
     state, preAtBatSnapshots: starts.map(snapshotState), currentAtBatStartSnapshot: snapshotState(state)
@@ -3962,6 +3964,9 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
 
   // Identify the opposing starter after the game began, preserving an actual mid-plate pitching change.
   const opening = clone(data.initialState);
+  opening.opponentOrder[0].positionNumber = "1";
+  opening.opponentOrder[4].positionNumber = "5";
+  opening.opponentOrder[5].positionNumber = "6";
   opening.opponentOrder[9].jerseyNumber = "32";
   const strikeout = confirmLoggedPlate(applyPitches(opening, ["looking","looking","looking"]));
   const count = rules.confirmPlateAppearance(rules.applyPitch(strikeout,"ball"));
@@ -4053,6 +4058,7 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   // Both outs on a double play belong to the reliever, even after clearing a number while typing.
   const dpStart = clone(data.initialState);
   dpStart.game.gameStarted = true;
+  dpStart.opponentOrder[0].positionNumber = "1";
   dpStart.game.currentOpponentPitcherJerseyNumber = dpStart.opponentOrder[0].jerseyNumber = "11";
   dpStart.opponentOrder[9].jerseyNumber = "12";
   const single = confirmLoggedPlate(rules.advanceRunner({...dpStart,plate:rules.addDelivery(dpStart)}, "batter","hit","8"));
@@ -4079,6 +4085,131 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.deepEqual(both.state.scoreLog.map(e=>e.jerseyNumber), ["1","18"]);
   assert.equal(both.state.game.runners.second.jerseyNumber, "1");
   assert.equal(both.state.game.runners.first.jerseyNumber, "18");
+
+  // The same batter can be identified in stages, without a substitution.
+  const register = (r,slot,n,pos) => registerOpponentPlayer(r,r.state.opponentOrder[slot].rowId,n,pos).record;
+  const shortstop = register(twoWalks,0,"","6");
+  const complete = register(shortstop,0,"17","");
+  for (const frame of [complete.state, complete.openingOrders, ...complete.preAtBatSnapshots, complete.currentAtBatStartSnapshot]) {
+    assert.deepEqual(frame.opponentOrder.slice(0,2).map(p=>[p.jerseyNumber,p.positionNumber]), [["17","6"],["",""]]);
+  }
+  assert.equal(complete.state.game.runners.second.jerseyNumber,"17");
+  assert.equal(complete.state.scoreLog[0].positionNumber,"6");
+  assert.equal(complete.state.lineupChanges?.length ?? 0,0);
+  assert.equal(register(complete,1,"17",""),complete);
+  assert.equal(register(complete,1,"","6"),complete);
+  assert.equal(register(complete,1,"",""),complete);
+  assert.equal(register(twoWalks,0,"17","6").state.scoreLog[0].positionNumber,"6");
+  assert.equal(twoWalks.state.opponentOrder[0].positionNumber,"");
+
+  // Two unnamed players can occupy one batting slot. Registering the new player
+  // later must keep the original batter anonymous, including during file transfer.
+  const anonymousPH = rules.selectBenchBatter(blank,blank.opponentOrder[9].rowId);
+  const pinchGame = game(walk(anonymousPH),anonymousPH);
+  const identified = register(pinchGame,0,"28","7");
+  const transferred = parseGameFile(JSON.stringify({format:"dream-score",version:1,record:identified}));
+  const log = transferred.state.scoreLog[0];
+  assert.equal(log.pinchHitFor.playerRowId,blank.opponentOrder[0].rowId);
+  assert.equal(log.pinchHitFor.jerseyNumber,"");
+  assert.equal(log.pinchHitFor.positionNumber,"");
+  assert.equal(log.playerRowId,blank.opponentOrder[9].rowId);
+  assert.equal(log.jerseyNumber,"28");
+  assert.equal(transferred.openingOrders.opponentOrder[9].positionNumber,"");
+  assert.equal(transferred.state.game.runners.first.jerseyNumber,"28");
+  assert.deepEqual(rules.getBatterHistory([log],"opponent",1).players.map(p=>p.jerseyNumber),["","28"]);
+  const swappedUnknown = rules.updateLineup(blank,"opponent",rules.exchangePlayers(blank.opponentOrder,0,9));
+  const knownIncoming = register(game(swappedUnknown,blank),0,"22","2").state;
+  const withEntry = walk(knownIncoming);
+  const slotOne = rules.getBatterHistory(withEntry.scoreLog,"opponent",1,withEntry.lineupChanges);
+  assert.equal(slotOne.players.length,2);
+  assert.ok(slotOne.changes.has(rules.getScoreLogKey(withEntry.scoreLog[0])));
+
+  // Pitcher identified on defense, batting slot not known until the bottom half.
+  for (const firstNumber of ["", "45"]) {
+    const firstDefense = clone(data.initialState);
+    firstDefense.game.gameStarted = true;
+    firstDefense.game.currentOpponentPitcherJerseyNumber = firstNumber;
+    const retired = confirmLoggedPlate(applyPitches(firstDefense,["looking","looking","looking"]));
+    const unknownPitcher = game(retired,firstDefense);
+    const different = register(unknownPitcher,0,"7","6");
+    assert.equal(different.state.game.currentOpponentPitcherJerseyNumber,firstNumber);
+    const linked = register(different,4,"45",firstNumber ? "" : "1");
+    assert.equal(linked.state.opponentOrder[4].positionNumber,"1");
+    assert.equal(linked.state.game.currentOpponentPitcherJerseyNumber,"45");
+    assert.deepEqual(linked.state.scoreLog[0].pitchOwners,["45","45","45"]);
+    assert.equal(linked.state.scoreLog[0].marks.find(m=>m.kind==="out").outPitcher,"45");
+    assert.equal(linked.state.lineupChanges?.length ?? 0,0);
+  }
+  // Stage all changes together. No change may affect the offensive team, the
+  // batting slots, or the count. The player replacing a moved fielder inherits
+  // that fielder's batting slot, even with a pitching change in the same batch.
+  {
+    const setup = clone(active);
+    setup.ownTeam.battingSide = "bottom";
+    setup.game.currentPitcherJerseyNumber = "10";
+    const first = rules.confirmPlateAppearance(rules.applyPitch(setup,"looking"));
+    const prior = clone(first);
+    const swap = (a,b) => ({position:String(a),swap:String(b)});
+    for (let a=1; a<9; ++a) for (let b=a+1; b<=9; ++b) {
+      const move = swap(a,b);
+      const {next,fielders,error} = fieldEditor.previewDefense(first,[move]);
+      assert.equal(error,"");
+      assert.deepEqual(next.ownOrder.map(p=>p.rowId),first.ownOrder.map(p=>p.rowId));
+      assert.equal(fielders[a].rowId,first.ownOrder.find(p=>p.positionNumber===String(b)).rowId);
+      assert.equal(fielders[b].rowId,first.ownOrder.find(p=>p.positionNumber===String(a)).rowId);
+      assert.equal(next.lineupChanges.length,2);
+      assert.deepEqual(next.plate,first.plate);
+      assert.equal(fieldEditor.previewDefense(first,[move,move]).next,first);
+    }
+    const next = fieldEditor.previewDefense(first,[swap(1,8),{position:"8",rowId:"own-11"},swap(7,9)]).next;
+    assert.deepEqual(first,prior);
+    assert.deepEqual(next.opponentOrder,first.opponentOrder);
+    assert.deepEqual(next.lineupChanges.map(c=>[c.slot,c.before.positionNumber,c.after.positionNumber,c.after.jerseyNumber]),
+      [[2,"8","1","5"],[3,"1","8","11"],[7,"7","9","9"],[9,"9","7","14"]]);
+    assert.ok(next.lineupChanges.every(c=>c.at===0 && c.defense.pitch===1 && c.defense.outs===0));
+    assert.deepEqual(rules.addDelivery(next).pitchOwners,["10","5"]);
+    assert.equal(next.ownOrder[9].jerseyNumber,"10");
+    const bench = fieldEditor.previewDefense(first,[]).reserves.find(p=>!p.jerseyNumber);
+    const add = (n) => fieldEditor.previewDefense(first,[{position:"5",rowId:bench.rowId,jerseyNumber:n}]).next;
+    assert.equal(add("10"),first);
+    assert.equal(add("81").ownOrder[4].jerseyNumber,"81");
+    const ended = {...first,game:{...first.game,gameEnded:true}};
+    assert.equal(fieldEditor.previewDefense(ended,[swap(3,5)]).next,ended);
+  }
+  {
+    const {isGameRecord} = await importTypeScript("src/validateGameRecord.ts");
+    const early = clone(active);
+    const firstOut = confirmLoggedPlate(applyPitches(early,["looking","looking","looking"]));
+    const switched = fieldEditor.previewDefense(firstOut,[{position:"3",swap:"5"}]).next;
+    assert.ok(switched.opponentOrder.every(p=>!p.positionNumber && !p.jerseyNumber));
+    assert.equal(fieldEditor.pendingFielders(switched,"opponent").size,2);
+    const before = game(switched,early);
+    before.openingOrders = { ownOrder:early.ownOrder,opponentOrder:early.opponentOrder };
+    assert.ok(isGameRecord(JSON.parse(JSON.stringify(before))));
+    const invalid = clone(before);
+    delete invalid.state.lineupChanges[0].pendingId;
+    assert.equal(isGameRecord(invalid),false);
+    const linked = registerOpponentPlayer(before,"opponent-1","31","5",[firstOut,switched]);
+    assert.deepEqual(linked.history.map(s=>s.opponentOrder[0].positionNumber),["3","5"]);
+    const complete = register(linked.record,1,"32","3");
+    assert.deepEqual(complete.openingOrders.opponentOrder.slice(0,2).map(p=>p.positionNumber),["3","5"]);
+    assert.deepEqual(complete.state.opponentOrder.slice(0,2).map(p=>p.positionNumber),["5","3"]);
+    assert.equal(fieldEditor.pendingFielders(complete.state,"opponent").size,0);
+    assert.deepEqual(complete.state.lineupChanges.map(c=>[c.slot,c.at,c.defense.outs]).sort(),[[1,1,1],[2,1,1]]);
+    assert.deepEqual(rules.getBatterHistory(complete.state.scoreLog,"opponent",1,complete.state.lineupChanges).players[0].positions,["3","5"]);
+    const sub = fieldEditor.previewDefense(switched,[{position:"5",rowId:"opponent-10",jerseyNumber:"88"}]).next;
+    assert.ok(!fieldEditor.availableBench(sub,"opponent").some(p=>p.jerseyNumber==="88"));
+    const next = register({...before,...game(sub,early)},0,"88","");
+    assert.equal(next.state.opponentOrder[0].rowId,"opponent-10");
+    assert.equal(next.openingOrders.opponentOrder[0].jerseyNumber,"");
+    assert.equal(next.state.opponentOrder[9].rowId,"opponent-1");
+    assert.equal(next.state.lineupChanges.at(-1).before.playerRowId,"opponent-1");
+    assert.ok(isGameRecord(JSON.parse(JSON.stringify(next))));
+    const corrected = correctStarters(before,"opponent",complete.openingOrders.opponentOrder);
+    assert.deepEqual(corrected.record.state.opponentOrder.slice(0,2).map(p=>p.positionNumber),["5","3"]);
+    assert.equal(fieldEditor.pendingFielders(corrected.record.state,"opponent").size,0);
+  }
+
 }
 
 // A substitute inherits the current count. Confirmed plays without a pitch

@@ -249,6 +249,8 @@ export interface ScoreLogEntry {
 }
 
 export interface LineupChange {
+  /** Unresolved defensive assignment. Slot zero is reserved for these changes. */
+  pendingId?: string;
   team: TeamKey;
   slot: number;
   at: number;

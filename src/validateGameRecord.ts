@@ -50,11 +50,13 @@ const lineup: Check = v => Array.isArray(v) && v.length >= 9 && v.every(player) 
 const batter: Fields<BatterRecord> = {
   jerseyNumber: text, playerName: text, positionNumber: text, playerRowId: optional(text), unregisteredId: optional(text), batterBox
 };
-const change = shape<LineupChange>({
-  team: teamKey, slot: battingOrder, at: count, before: shape(batter), after: shape(batter),
+const changeFields = shape<LineupChange>({
+  team: teamKey, pendingId: optional(text), slot: integer(0, 9), at: count, before: shape(batter), after: shape(batter),
   pinchRun: optional(shape({ scoreLogKey: text, base: oneOf("first", "second", "third") })),
   defense: optional(shape({ inning, outs: count, pitch: count }))
 });
+const change: Check = v => object(v) && changeFields(v) && (v.slot === 0
+  ? !!v.pendingId && !!v.defense && !v.pinchRun : v.pendingId === undefined);
 const advance = shape<RunnerState["scoreAdvances"][number]>({
   destination, reason: oneOf("walk", "intentional-walk", "dead-ball", "dropped-third-strike",
     "catcher-interference", "error", "steal", "passed-ball", "wild-pitch", "balk", "runner-interference", "fielder-choice", "hit"),

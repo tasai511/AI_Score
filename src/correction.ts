@@ -61,6 +61,7 @@ function roster(s: StateSnapshot, team: TeamKey) {
   const rows = own ? s.ownOrder : s.opponentOrder;
   const pitcher = own ? s.game.currentPitcherJerseyNumber : s.game.currentOpponentPitcherJerseyNumber;
   return JSON.stringify([pitcher || rows.find(p => p.positionNumber === "1")?.jerseyNumber,
+    (s.lineupChanges ?? []).filter(c => c.team === team && c.pendingId),
     rows.map(p => [p.rowId, p.jerseyNumber, p.name, p.positionNumber, p.batterBox])]);
 }
 

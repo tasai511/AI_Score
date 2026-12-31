@@ -18,7 +18,7 @@ const steps = {
   roster: [".own-order .order-header", "自チームのオーダーを決めよう", "チーム名や選手は自由に変更できます。背番号に加えて、名前・守備位置・打席（右・左）も登録しておくと便利です。試合前に「保存」をタップすると、次の試合でもこのオーダーを使えます。"],
   swap: [`.own-order [data-order-row="${initialState.ownOrder[1].rowId}"] .order-drag-handle`, "2番の選手を1番にしよう", "6つの点か打順の数字を押さえて、上下に動かしてみましょう。最後に1番の行で指を離すと、次に進みます。"],
   reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
-  opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
+  opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "守備は「＋」から選べます。わからなければ空欄で構いません。今回は3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
   order: ['[data-tab="score"]', "背番号だけで登録できました", "名前・背番号・打席は、試合中も試合後もオーダー画面で直接変更できます。今回は自チームが先攻です。「スコア入力」をタップしましょう。"],
   playBall: [".play-ball-button", "試合を始めよう", "「プレイボール」でスタメンが確定します。試合開始時の打順や守備位置の誤りは、「スタメンを訂正」で交代の記録を残さずに直せます。"],
   strike: [".pitch-buttons .looking", "最初の1球", "1番バッターはバットを振らずにストライク。下の「見逃し」をタップしましょう。"],
@@ -51,19 +51,16 @@ const steps = {
   homeCover: [".pos-catcher", "誰がタッチにいった？", "ホームでランナーにタッチしたキャッチャーの帽子「2」をタップしましょう。"],
   tagHome: ['[data-play-key="base-home"] .danger-text', "ホームでタッグアウト", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
   saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
-  pitcher: [".pitcher-select", "1回裏、ピッチャー交代", "ピッチャーとセンターを入れ替えます。画面上の「ピッチャー」をタップしましょう。"],
-  pickPitcher: ['.bench-player-button[data-player="own-5"]', "新しいピッチャーを選ぼう", "背番号「5」をタップしましょう。センターがピッチャーになり、今までのピッチャーはセンターに移ります。"],
-  openLineup: ['[data-tab="order"]', "守備と選手を入れ替えよう", "ピッチャーが交代しました。ほかの守備も変えるので「オーダー」をタップしましょう。"],
-  selectLeft: ['.own-order [data-order-row="own-9"] .order-position', "レフトとライトを入れ替えよう", "まず、7番の守備欄「7 左」をタップ。もう一度同じところを押すと選択を取り消せます。"],
-  selectRight: [`.own-order [data-order-row="${initialState.ownOrder[8].rowId}"] .order-position`, "次にライトを選ぼう", "9番の「9 右」をタップすると、打順はそのままで守備だけが入れ替わります。"],
-  selectStarter: [`.own-order [data-order-row="${initialState.ownOrder[8].rowId}"] .order-position`, "控え選手と交代しよう", "9番の選手がレフトに移りました。今度はこの「7 左」をタップしましょう。"],
-  selectBench: ['.own-order [data-order-row="own-8"] .bench-swap', "控えから選ぼう", "背番号「8」の横にある「交代」をタップしましょう。控え選手を先に選んでから守備欄をタップしても交代できます。"],
-  confirmSub: [".confirm-ok", "交代を確定しよう", "選手を確認して「実行」をタップ。背番号「8」の選手が9番、レフトに入ります。"],
-  resume: ['[data-tab="score"]', "交代できました", "「スコア入力」をタップして、1回裏の記録に戻りましょう。"],
+  defense: [".defense-toggle", "1回裏、守備交代", "ピッチャーとセンター、レフトとライトが入れ替わります。「守備交代」をタップしましょう。"],
+  selectPitcher: ['[data-defense-position="1"]', "ピッチャーとセンターを入れ替えよう", "まず「1」の帽子をタップしましょう。"],
+  selectCenter: ['[data-defense-position="8"]', "次はセンター", "センターの帽子「8」をタップしましょう。打順はそのままで、2人の守備位置が入れ替わります。"],
+  selectLeft: ['[data-defense-position="7"]', "続けてレフトとライトを入れ替えよう", "まだ「確定」は押さず、レフトの帽子「7」をタップしましょう。"],
+  selectRight: ['[data-defense-position="9"]', "次はライト", "控えと替えるなら「控え選手と交代」。今回は「9」の帽子をタップしましょう。"],
+  confirmDefense: [".defense-confirm", "守備交代をまとめて記録", "2組を確認して「確定」をタップしましょう。"],
   foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁線の外側にあるサークルをタップしましょう。"],
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
-  registerSecond: [".opponent-batter-form", "未登録の選手が打席に立ちました", "背番号がわかれば登録しましょう。わからなければスキップできます。ここでは背番号「2」を入力して「登録」をタップしましょう。"],
+  registerSecond: [".opponent-batter-form", "相手の2番が打席に立ちました", "背番号と守備位置は、わかる方だけでも登録できます。どちらもわからなければスキップできます。今回は背番号「2」を入力して「登録」をタップしましょう。"],
   leftBox: [".batter-runner-button", "相手の2番は左打ち", "バッターを指で押さえて、ホームベースの右側にある左打席まで動かして離しましょう。", "left"],
   over: [".hit-zone.position-8-over", "打球がセンターの頭を越えた！", "野手の正面に飛ばなかったときは、まずサークルで打球が落ちた場所を選びます。今回は「8」の奥のサークルをタップしましょう。"],
   double: [".runner-button.runner-first", "一塁を回って二塁へ", "今回は送球もエラーもないので、拾った選手の帽子はタップしません。一塁のランナーを二塁まで動かしましょう。", "second"],
@@ -110,16 +107,10 @@ export type OutputLesson = "runnerWP" | "note" | "explain" | "pdf" | "finish";
 
 // Advance only after the real play state changes, not on an attempted tap.
 export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: OutputLesson, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
-  dialog: string | null, selected: number | undefined, confirming: boolean, gameSetVisible: boolean): keyof typeof steps {
+  dialog: string | null, defense: { count: number; selected: string } | undefined, confirming: boolean, gameSetVisible: boolean): keyof typeof steps {
   // A catch tried on a ground ball is not the out at first.
   const baseOuts = pendingOuts.filter(out => !out.flyOut).length;
   const out = pendingOuts.length > 0;
-  if (state.scoreLog.length === 3 && tab === "order") {
-    if (confirming) return "confirmSub";
-    if (state.ownOrder[8].rowId === "own-8") return "resume";
-    if (state.ownOrder[6].positionNumber === "7") return selected === 6 ? "selectRight" : "selectLeft";
-    return selected === 8 ? "selectBench" : "selectStarter";
-  }
   if (tab === "order") return orderStep;
   if (tab === "output") return outputStep;
   if (!state.game.gameStarted) return "playBall";
@@ -156,8 +147,12 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (selection === "cover-first") return "selfCover";
       return selection === "base-first" ? "firstOut" : "unassisted";
     case 3:
-      if (state.game.currentPitcherJerseyNumber !== "5") return dialog === "pitcher" ? "pickPitcher" : "pitcher";
-      if (state.ownOrder[8].rowId !== "own-8") return "openLineup";
+      if (defense) {
+        if (defense.count === 0) return defense.selected === "1" ? "selectCenter" : "selectPitcher";
+        if (defense.count === 1) return defense.selected === "7" ? "selectRight" : "selectLeft";
+        return "confirmDefense";
+      }
+      if (state.game.currentPitcherJerseyNumber !== "5" || state.ownOrder[6].positionNumber !== "9") return "defense";
       if (!pending) return "foulFly";
       return out || selection === "position-3" ? "saveFoulFly" : "catchFoul";
     case 4:
@@ -282,7 +277,12 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       const decision = call?.getBoundingClientRect();
       const rect = el?.getBoundingClientRect();
       const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
-      const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top) : rect;
+      // The name badge extends outside the cap button. Include it in the spotlight.
+      const badge = el?.querySelector(".defense-label")?.getBoundingClientRect();
+      const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top)
+        : badge?.height && rect ? new DOMRect(Math.min(rect.left, badge.left), rect.top,
+          Math.max(rect.width, badge.width), Math.max(rect.bottom, badge.bottom) - rect.top)
+        : rect;
       const boxTarget = destination === "left" || destination === "right";
       const base = destination ? document.querySelector((boxTarget ? ".batter-box-" : ".base-") + destination)?.getBoundingClientRect() : null;
       // Measure the target and overlay origin in the same coordinate space.
@@ -306,7 +306,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           const other = splitEntry
             ? new DOMRect(rightColumn ? r.right : 0, visibleTop, space, height)
             : landscape.matches && el?.closest(".score-view")
-            ? document.querySelector(el.closest(".field-stage") ? ".score-view .player-row" : ".score-view .field-stage")?.getBoundingClientRect()
+            ? document.querySelector(el.closest(".field-stage, .defense-ground")
+                ? ".score-view .player-row" : ".score-view .field-stage, .score-view .defense-ground")?.getBoundingClientRect()
             : null;
           const coach = box.current;
           coach.style.width = splitEntry ? `min(320px, ${space}px - var(--side-inset) - 20px)`
@@ -334,7 +335,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
             return;
           }
           const action = call?.contains(el);
-          const top = Math.min(r.top,base?.top ?? r.top, action && decision ? decision.top : r.top);
+          const review = step === "confirmDefense" ? el?.closest(".defense-controls")?.querySelector(".defense-review")?.getBoundingClientRect() : null;
+          const top = Math.min(r.top, base?.top ?? r.top, review?.top ?? r.top, action && decision ? decision.top : r.top);
           const center = step === "over" ? el?.closest(".field-stage")?.querySelector(".pos-center")?.getBoundingClientRect() : null;
           const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom, action && decision ? decision.bottom : r.bottom, center?.bottom ?? r.bottom);
           let above = top-visibleTop > visibleBottom-bottom;
@@ -476,7 +478,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     // Recheck after the mobile browser has applied the tab layout.
     const settle = requestAnimationFrame(() => {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
-      if (el && (step === "selectLeft" || sheetTarget)) el.scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
+      if (el && sheetTarget) el.scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
       place();
     });
     const observer = new MutationObserver(update);
