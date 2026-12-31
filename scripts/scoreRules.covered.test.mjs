@@ -854,7 +854,12 @@ for (const [reason, marker, word] of [["passed-ball", "P", /捕逸/], ["wild-pit
 // rendering, including when a later play rebuilds the runner's scorecard.
 {
   const strike = applyPitches(clone(data.initialState), ["looking","swinging","swinging"]);
-  const safe = rules.moveRunnerToDestination(strike, "batter", "first", "dropped-third-strike");
+  const pending = rules.moveRunnerToDestination(strike, "batter", "first", "dropped-third-strike");
+  assert.equal(pending.game.runners.first.scoreCard.droppedStrikeCause, undefined);
+  const undecided = rules.buildCurrentScoreCellMarks(pending).find(m => m.text === "振逃");
+  assert.equal(undecided.droppedStrikeCause, undefined);
+  assert.equal(geometry.getScoreMarkVisual(undecided).lines.length, 1);
+  const safe = rules.setDroppedStrikeCause(pending, "PB");
   const error = rules.setDroppedStrikeError(safe,true);
   const reset = rules.setDroppedStrikeError(error,false);
   const out = rules.applyFieldOut(error,"batter","2-3","first");
@@ -3697,12 +3702,12 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.match(hint({ runnerDrag: "runner", first: hit }), /どの塁まで/);
   assert.match(hint({ choosingAdvance: true }), /何がきっかけ/);
   assert.equal(hint({ first: second, last: hit, baseCalls: [second] }), fielderAction);
-  assert.equal(hint({ last: second, baseCalls: [first, second] }), "二塁はセーフ？　アウト？");
-  assert.equal(hint({ last: first, baseCalls: [out, first] }), "一塁はセーフ？　アウト？");
-  assert.equal(hint({ baseCalls: [{ kind: "base", label: "本塁" }] }), "ホームはセーフ？　アウト？");
+  assert.equal(hint({ last: second, baseCalls: [first, second] }), "二塁はアウト？　エラー？");
+  assert.equal(hint({ last: first, baseCalls: [out, first] }), "一塁はアウト？　エラー？");
+  assert.equal(hint({ baseCalls: [{ kind: "base", label: "本塁" }] }), "ホームはアウト？　エラー？");
   assert.match(hint({ last: out, baseCalls: [out] }), /ほかに送球/);
   assert.match(hint({ last: error, baseCalls: [error] }), /エラーでどこまで/);
-  assert.match(hint({ baseCalls: [{ ...second, advanceReason: "steal" }] }), /盗塁/);
+  assert.equal(hint({ baseCalls: [{ ...second, advanceReason: "steal" }] }), "盗塁はアウト？　エラー？");
   assert.equal(hint({ baseCalls: [{ ...first, pickoff: true }] }), "けん制はアウト？　エラー？");
   assert.equal(hint({ thirdOut: true, last: out, baseCalls: [out] }), "");
   assert.equal(hint({ thirdOut: true, first: fly, hasRunners: true }), "");
@@ -4325,6 +4330,22 @@ console.log("Tie-break placement, scoring, replay and game transfer checks passe
   const lead = hit(makeWalkGame(1).state);
   const id = lead.game.runners.second.id;
   const missed = rules.applyThrowError(lead, "7-4E", "second", id);
+  // The two calls can be toggled off in either order, without rewinding another runner.
+  const both = rules.applyThrowError(missed, "7-4E-3", "first");
+  const onlyFirst = rules.undoThrowError(both, lead, "second", id);
+  assert.deepEqual(onlyFirst, rules.applyThrowError(lead, "7-4E-3", "first"));
+  assert.deepEqual(rules.undoThrowError(onlyFirst, missed, "first"), lead);
+  assert.deepEqual(rules.undoThrowError(both, missed, "first"), missed);
+  const laterAdvance = drag(onlyFirst, "second", "third");
+  const restored = rules.undoThrowError(laterAdvance, lead, "first", undefined, true);
+  assert.equal(restored.game.runners.third.id, id);
+  assert.equal(restored.game.runners.second, null);
+  assert.deepEqual(restored.game.runners.first, lead.game.runners.first);
+  assert.deepEqual(restored.scoreLog, drag(lead, "second", "third").scoreLog);
+  const homeAfterError = drag(onlyFirst, "second", "home");
+  const homeAfterUndo = rules.undoThrowError(homeAfterError, lead, "first", undefined, true);
+  assert.equal(homeAfterUndo.game.ownScore, 1);
+  assert.deepEqual(confirmLoggedPlate(homeAfterUndo).scoreLog, confirmLoggedPlate(drag(lead, "second", "home")).scoreLog);
   const crossed = drag(missed, "second", "home");
   const saved = confirmLoggedPlate(rules.classifyCurrentPlay(crossed, [], [{}]));
   assert.equal(saved.game.ownScore, 1);

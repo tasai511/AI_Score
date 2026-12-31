@@ -48,7 +48,7 @@ export function fieldHint(c: HintContext): string {
   if (c.pendingBunt) return "バントの打球は誰が拾った？";
   if (c.runnerDrag) return c.runnerDrag === "box" ? "バッターは一塁へ走った？" : "どの塁まで進んだ？";
   if (c.choosingAdvance) return "何がきっかけで進んだ？";
-  if (c.droppedStrikeCall) return "振り逃げ、一塁はセーフ？　アウト？";
+  if (c.droppedStrikeCall) return "振り逃げ、一塁ではどうなった？";
   if (c.deadBall) return "";
 
   if (c.awaitingPickup) {
@@ -68,9 +68,9 @@ export function fieldHint(c: HintContext): string {
     : c.baseCalls.find(node => !node.decision);
   if (call) {
     if (call.pickoff) return "けん制はアウト？　エラー？";
-    if (call.advanceReason === "steal") return "盗塁は成功した？";
+    if (call.advanceReason === "steal") return "盗塁はアウト？　エラー？";
     const base = call.label === "本塁" ? "ホーム" : call.label;
-    return base ? base + "はセーフ？　アウト？" : "セーフ？　アウト？";
+    return base ? base + "はアウト？　エラー？" : "アウト？　エラー？";
   }
   if (last?.decision === "error" && last.kind === "base") return "エラーでどこまで進んだ？";
   if (last?.kind === "base" && !last.decision && last.advanceReason === "steal") return "誰がタッチにいった？";

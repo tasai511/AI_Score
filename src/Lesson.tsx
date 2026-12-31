@@ -30,9 +30,8 @@ const steps = {
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球、ピッチャーが投げると同時に一塁ランナーが走りました。投球はボール。まず「ボール」をタップしましょう。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁のランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
-  stealCover: [".pos-short", "誰がタッチにいった？", "キャッチャーが二塁へ投げました。送球を受けてタッチにいったショートの帽子「6」をタップしましょう。"],
-  stealSafe: ['[data-play-key="base-second"] [data-decision="safe"]', "タッチより先に二塁へ", "ランナーの足が先にベースに届きました。「セーフ」をタップしましょう。"],
-  saveSteal: [confirm, "盗塁成功", "「確定」で投球と盗塁を記録しましょう。送球がなかったときは「盗塁」を選んですぐに「確定」できます。"],
+  stealCover: [".pos-short", "誰がタッチにいった？", "キャッチャーが二塁へ送球。ショートの帽子「6」をタップしましょう。送球がなければ「盗塁」のあとすぐ「確定」できます。"],
+  saveSteal: [confirm, "盗塁成功", "タッチより先に二塁に着きました。セーフなら判定を選ばず「確定」をタップしましょう。"],
   wildPitch: [".pitch-buttons .ball", "2球目はミットに当たって後ろへ", "外れた球がキャッチャーのミットに当たり、後ろに転がりました。まず「ボール」をタップしましょう。"],
   toThird: [".runner-button.runner-second", "その間に三塁へ", "キャッチャーがボールを追う間に二塁ランナーが進みました。「確定」の前にランナーを三塁まで動かしましょう。", "third"],
   passedBall: ['[data-advance="passed-ball"]', "三塁に進んだ理由は？", "キャッチャーが投球をそらしたので、「捕逸・暴投」をタップしましょう。"],
@@ -42,7 +41,7 @@ const steps = {
   short: [".pos-short", "ショートゴロ", "2番が3球目を打ちました。三塁ランナーは動きません。ゴロを取ったショートの「6」をタップしましょう。"],
   throw: [".base-first", "ショートから一塁へ送球", "塁を狙ったらベースを、中継なら中継に入った選手の帽子を直接タップします。今回は白い一塁ベースをタップしましょう。"],
   cover: [".pos-first", "誰がベースに入った？", "一塁まで送球の線が伸びました。送球を受けて一塁を踏んだファーストの帽子「3」をタップしましょう。"],
-  groundOut: [retire, "一塁でアウト", "バッターより先に、ボールを持った一塁手がベースを踏みました。一塁の吹き出しで「アウト」をタップしましょう。"],
+  groundOut: [retire, "一塁でアウト", "送球を受けた一塁手が先にベースを踏みました。「アウト」をタップしましょう。ここもセーフなら判定は選びません。"],
   saveGround: [confirm, "1アウト、ランナー三塁", "バッターは一塁でアウト。ランナーは三塁に残りました。「確定」をタップしましょう。"],
   first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
   unassisted: [".base-first", "一塁手が自分で踏む", "自分で踏んだときも、まず白い一塁ベースをタップしましょう。"],
@@ -129,8 +128,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
     case 1:
       if (!count) {
         if (!pending) return "ball";
-        if (selection === "safe-second") return "saveSteal";
-        if (selection === "base-second" && (runners.second || out)) return "stealSafe";
+        if (selection === "base-second" && runners.second) return "saveSteal";
         if (selection === "cover-second" || selection === "advance-second" || runners.second) return "stealCover";
         return selection === "base-second" ? "reason" : "steal";
       }

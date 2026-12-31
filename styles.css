@@ -1753,11 +1753,16 @@ i.red {
 }
 
 .play-decision-bubble.dropped-strike-call {
-  width: 128px;
-  --bubble-shift-x: -52px;
-  --bubble-shift-y: -7px;
+  width: 150px;
+  transform: translateY(calc(27px * var(--field-icon-scale)));
 }
+.dropped-strike-call .call-choice { width: inherit; }
+.dropped-strike-call > .play-decision-actions { grid-template-columns: 1.55fr 1fr 1fr; }
 .dropped-strike-call .play-decision-actions button { min-height: 27px; font-size: 11px; }
+@media (max-width: 359px), (orientation: landscape) and (max-width: 670px) {
+  .play-decision-bubble.dropped-strike-call { width: 130px; }
+  .dropped-strike-call > .play-decision-actions button { font-size: 10px; }
+}
 
 .runner-icon {
   width: 100%;

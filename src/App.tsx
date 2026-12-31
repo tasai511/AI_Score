@@ -52,6 +52,7 @@ import {
   applyHomeRunnerOut,
   applyInitialFieldError,
   applyThrowError,
+  undoThrowError,
   isPitchMisplay,
   setDroppedStrikeCause,
   applyPitch,
@@ -156,6 +157,16 @@ function batterAsset(ownBatting: boolean) {
 }
 
 const DROPPED_STRIKE_CALL = "dropped-third-strike-first";
+type DroppedStrikeCall = DroppedStrikeCause | "out" | "pending" | null;
+
+function getDroppedStrikeCall(state: AppState, outs: PendingFieldOut[]): DroppedStrikeCall {
+  const runner = state.game.runners.first;
+  if (state.plate.result !== advanceReasonLabels["dropped-third-strike"] || !runner || !isScorebookCurrentBatterRunner(state, runner)) return null;
+  if (outs.some(out => out.nodeId === DROPPED_STRIKE_CALL)) return "out";
+  // A drag to first starts a dropped third strike without assuming a passed ball.
+  return runner.scoreCard.droppedStrikeCause ?? "pending";
+}
+
 const RUNNER_RED_ASSET = "assets/runner-red.svg";
 const RUNNER_BLUE_ASSET = "assets/runner-blue.svg";
 const RUNNER_PROGRESS_RANK: Record<RunnerSource | RunnerDestination, number> = {
@@ -902,9 +913,13 @@ export function App() {
     setNeedsPlateConfirm(true);
   }
 
-  function clearFieldOutDecision(nodeId: string, decision?: "safe" | "error", homeRunnerId?: string, flyThrowFrom?: string) {
-    setPendingFieldOuts((current) => current.filter((fieldOut) => fieldOut.nodeId !== nodeId)
-      .map(out => out.nodeId === flyThrowFrom && out.flyOut ? { ...out, flyThrow: true } : out));
+  function recordFlyThrow(nodeId: string) {
+    setPendingFieldOuts(current => current.map(out =>
+      out.nodeId === nodeId && out.flyOut ? { ...out, flyThrow: true } : out));
+  }
+
+  function clearFieldOutDecision(nodeId: string, decision?: "safe" | "error", homeRunnerId?: string) {
+    setPendingFieldOuts((current) => current.filter((fieldOut) => fieldOut.nodeId !== nodeId));
     if (decision) {
       setPendingFieldErrors((current) => [
         ...current.filter((error) => error.nodeId !== nodeId),
@@ -981,10 +996,12 @@ export function App() {
   function endsPlate(play: AppState) {
     return isCurrentBatterPlateAppearanceComplete(play) || play.game.outs >= 3;
   }
+
+  const droppedStrikeAtFirst = needsPlateConfirm ? getDroppedStrikeCall(state, pendingFieldOuts) : null;
   // A BT needs a fielder, and provisional hits are not complete until the
   // forced advance animation has populated the runner scorecards.
   // Only lock actual contact. A cap can also receive a throw on a runner play.
-  const contactPending = Boolean(fieldSelection?.startsWith("cover-") || fieldSelection?.startsWith("pickoff-") ||
+  const contactPending = Boolean(droppedStrikeAtFirst === "pending" || fieldSelection?.startsWith("cover-") || fieldSelection?.startsWith("pickoff-") ||
     fieldSelection === "pitch-cause" || fieldSelection?.startsWith("bt-") ||
     (contactStarted && !isCurrentBatterPlateAppearanceComplete(state) &&
      !pendingFieldOuts.some(out => out.source === "batter")));
@@ -1327,7 +1344,7 @@ export function App() {
               fieldSelection={fieldSelection}
               resetToken={fieldResetToken}
               needsPlateConfirm={needsPlateConfirm}
-              droppedStrikeOut={pendingFieldOuts.some(out => out.nodeId === DROPPED_STRIKE_CALL)}
+              droppedStrikeAtFirst={droppedStrikeAtFirst}
               canRunOnThirdStrike={needsPlateConfirm && isStrikeout(state.plate.result) && canUseDroppedThirdStrike(scoreDisplayState)}
               pitchAdvanceRequest={pitchAdvanceRequest}
               pendingPitchContext={pendingPitchContext}
@@ -1343,6 +1360,7 @@ export function App() {
                 setState(current => setDroppedStrikeCause(current, cause));
                 clearFieldOutDecision(DROPPED_STRIKE_CALL, cause.includes("E") ? "error" : "safe");
               }}
+              onFlyThrow={recordFlyThrow}
               onFieldDecisionCleared={clearFieldOutDecision}
               onLeadSafeFielder={(fielder) => setState(current => ({
                 ...current, plate: { ...current.plate, leadSafeFielder: fielder }
@@ -2399,7 +2417,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v204</small>
+      <small className="app-version">v205</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -3168,7 +3186,7 @@ function FieldStage({
   resetToken,
   needsPlateConfirm,
   canRunOnThirdStrike,
-  droppedStrikeOut,
+  droppedStrikeAtFirst,
   pitchAdvanceRequest,
   pendingPitchContext,
   onLiveScorePreview,
@@ -3179,6 +3197,7 @@ function FieldStage({
   onThrowErrorDecision,
   onRestorePlay,
   onDroppedCause,
+  onFlyThrow,
   onFieldDecisionCleared,
   onLeadSafeFielder,
   onBatterBoxChange,
@@ -3202,7 +3221,7 @@ function FieldStage({
   resetToken: number;
   needsPlateConfirm: boolean;
   canRunOnThirdStrike: boolean;
-  droppedStrikeOut: boolean;
+  droppedStrikeAtFirst: DroppedStrikeCall;
   pitchAdvanceRequest: PitchAdvanceRequest | null;
   pendingPitchContext: PendingPitchContext;
   onLiveScorePreview: () => void;
@@ -3219,7 +3238,8 @@ function FieldStage({
   onThrowErrorDecision: (resultLabel: string, destination: RunnerDestination, runnerId?: string) => void;
   onRestorePlay: (snapshot: AppState) => void;
   onDroppedCause: (cause: DroppedStrikeCause) => void;
-  onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error", homeRunnerId?: string, flyThrowFrom?: string) => void;
+  onFlyThrow: (nodeId: string) => void;
+  onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error", homeRunnerId?: string) => void;
   onLeadSafeFielder: (fielder?: string) => void;
   onBatterBoxChange: (box: BatterBox) => void;
   onFieldFoulStart: () => boolean;
@@ -3325,7 +3345,7 @@ function FieldStage({
   const targetRefs = useRef<Record<string, HTMLElement | null>>({});
   const runnerAnimationTimerRef = useRef<number | null>(null);
   const preForcedAdvanceRef = useRef<AppState | null>(null);
-  const beforeThrowError = useRef<{ id: string; state: AppState } | null>(null);
+  const beforeThrowErrors = useRef(new Map<string, AppState>());
   const positionMoveAnimationFrameRefs = useRef<Record<string, number>>({});
   const advanceTargetTimerRef = useRef<number | null>(null);
   const homeRunAnimationTimerRefs = useRef<number[]>([]);
@@ -3386,11 +3406,9 @@ function FieldStage({
 
     return matchesAdvanceTarget || matchesManualAdvance;
   };
-  // A runner can break for the next base during a pickoff without an
-  // intervening safe call. Keep the real, draggable runner at the bag.
+  // An unmarked arrival is safe. Keep the actual runner draggable for the next play.
   function keepRunnerButton(node: FieldPlayNode) {
-    return (node.decision === "safe" || node.decision === "error" || (node.pickoff && !node.decision)) &&
-      isRunnerAlreadyOnNodeBase(node);
+    return node.decisionEnabled && node.decision !== "out" && isRunnerAlreadyOnNodeBase(node);
   }
   const basePlayRunnerNodes = fieldPlay.nodes.filter(
     (node) =>
@@ -3432,11 +3450,13 @@ function FieldStage({
       .filter((node) => (node.decision === "out" || node.decision === "fly-out") && !node.runnerId && node.runnerSource)
       .map((node) => node.runnerSource)
   );
+  const droppedStrikeOut = droppedStrikeAtFirst === "out";
+  const droppedStrikePending = droppedStrikeAtFirst === "pending";
   if (droppedStrikeOut) outRunnerSources.add("batter");
-  const droppedCause = Object.values(state.game.runners).find(runner =>
+  const droppedCause = droppedStrikeOut ? undefined : Object.values(state.game.runners).find(runner =>
     runner && isScorebookCurrentBatterRunner(state, runner))?.scoreCard.droppedStrikeCause;
-  const droppedStrikeError = !droppedStrikeOut && Boolean(droppedCause?.includes("E"));
-  const droppedStrikeSafe = !droppedStrikeOut && !droppedStrikeError;
+  const droppedStrikeError = Boolean(droppedCause?.includes("E"));
+  const droppedStrikeSafe = droppedCause === "PB" || droppedCause === "WP";
   const animatingRunnerSources = new Set(runnerAnimations.map((animation) => animation.source));
   const batterWaitMs = runnerAnimations.find(a => a.fromBox)?.contactDelay ?? 0;
   const previewHome = previewBases.includes("third") && !animatingRunnerSources.has("third");
@@ -3454,7 +3474,7 @@ function FieldStage({
     score: displayOpponentScore
   };
   const slots = state.ownTeam.battingSide === "top" ? [ownSlot, opponentSlot] : [opponentSlot, ownSlot];
-  const liveCountPending = pendingPitchContext === "live-count" || Boolean(needsPlateConfirm && droppedCause);
+  const liveCountPending = pendingPitchContext === "live-count" || Boolean(needsPlateConfirm && (droppedCause || droppedStrikeOut));
   const balkPending = fieldPlay.nodes.some(node => node.advanceReason === "balk");
   const firstBaseAwardPending = needsPlateConfirm &&
     (isBattingInterference(state.plate.result) || state.plate.result === "IB");
@@ -3511,7 +3531,7 @@ function FieldStage({
     Object.values(positionMoveAnimationFrameRefs.current).forEach((frameId) => window.cancelAnimationFrame(frameId));
     positionMoveAnimationFrameRefs.current = {};
     preForcedAdvanceRef.current = null;
-    beforeThrowError.current = null;
+    beforeThrowErrors.current.clear();
     setCallChoice(null);
   }, [resetToken]);
 
@@ -4294,8 +4314,7 @@ function FieldStage({
     const height = 42;
     if (isHomeRunDecisionNode(node)) return { width: 82, height };
     if (isFoulCatchNode(node)) return { width: 54, height };
-    if (isInitialHitDecisionNode(node) || node.pickoff) return { width: 86, height };
-    return { width: 105, height };
+    return { width: 86, height };
   }
 
   function getDecisionBubbleEntries() {
@@ -5559,13 +5578,13 @@ function FieldStage({
   // A base tap previews the throw. Resolve the runner again when the cap is
   // chosen, after any forced advance or rotation.
   function basePlayAt(destination: RunnerDestination) {
-    if (thirdOut) return null;
+    if (thirdOut || droppedStrikePending) return null;
     const key = getBaseKeyForDestination(destination);
     const advance = [...fieldPlay.nodes].reverse().find(n => n.key === key &&
       !n.decisionEnabled && !n.decision && !isRunnerBeyondNodeBase(n) &&
       (destination === "home" || isRunnerAlreadyOnNodeBase(n)));
     if (advance?.advanceReason === "runner-interference" || advance?.advanceReason === "dropped-third-strike") return null;
-    if (destination === "first" && droppedCause) return null;
+    if ((droppedStrikeOut && !advance) || (destination === "first" && droppedCause)) return null;
     const pickoff = !advance && !droppedCause && state.plate.result !== "B" && !hasHitPlay() && !manualAdvancePlay && !fieldPlay.nodes.length;
     if (!advance && !pickoff && !hasHitPlay() && !droppedCause) return null;
     const source = advance?.runnerSource ?? getBaseDecisionRunnerSource(destination);
@@ -5573,7 +5592,7 @@ function FieldStage({
     const runnerId = advance?.runnerId ?? (destination === "home" ? getPendingScoredRunnerId(source) : undefined)
       ?? getRunnerIdForSource(source);
     if (isRunnerOut(source, runnerId)) return null;
-    if (droppedCause && !advance && (droppedStrikeOut || !getForceOutRunnerSource({id: "", runnerId}, destination))) return null;
+    if (droppedCause && !advance && !getForceOutRunnerSource({id: "", runnerId}, destination)) return null;
     const holder = [...fieldPlay.nodes].reverse().find(n => n.kind === "position");
     // A runner breaking for the next base after a pickoff does not start a
     // fresh throw from the catcher. Preserve the actual first thrower.
@@ -5666,6 +5685,12 @@ function FieldStage({
     setAdvanceTarget(null);
     setContactFlight(false);
     setFieldPlay({ ...fieldPlay, nodes, segments, activeNodeId: null, ballNodeId: receiver.id });
+    // Record the return throw even if the runner beats it and no call is tapped.
+    const catchNode = getInitialFieldingPositionNode();
+    if (source !== "batter" && touches.length > 1 && catchNode?.decision === "fly-out") {
+      onFlyThrow(catchNode.id);
+    }
+    if (destination === "home") onLiveScorePreview();
     if (destination === "home" && !getPendingHomeRunnerSource() && !isPendingHitAdvance(source, destination)) {
       addScoredRunner(source, false, false, source === "batter");
     }
@@ -5673,7 +5698,7 @@ function FieldStage({
   }
 
   function handleFieldTarget(target: FieldTarget) {
-    if (homeRunAnimating || homeRunPlayLocked || deadBallPending || thirdOut) return;
+    if (homeRunAnimating || homeRunPlayLocked || deadBallPending || thirdOut || droppedStrikePending) return;
     const lastNode = fieldPlay.nodes[fieldPlay.nodes.length - 1];
     if (lastNode?.advanceReason === "runner-interference" && !pendingCover && target.kind !== "base") return;
     if (pendingBunt && target.kind !== "position") return;
@@ -5859,16 +5884,16 @@ function FieldStage({
     if (decidedNode?.kind === "base" && !canRunnerBeJudgedAtDestination(resolvedRunnerSource, getJudgementDestination(decidedNode), resolvedRunnerId)) {
       return;
     }
-    const beforeError = decidedNode.decision === "error" && beforeThrowError.current?.id === nodeId
-      ? beforeThrowError.current.state : null;
+    const snapshot = beforeThrowErrors.current.get(nodeId);
+    const beforeError = snapshot && undoThrowError(state, snapshot, getJudgementDestination(decidedNode),
+      resolvedRunnerId, hasHitPlay() && !fieldPlay.nodes.some(n => n.id !== nodeId && n.decision === "error"));
     if (beforeError) {
       onRestorePlay(beforeError);
-      beforeThrowError.current = null;
+      beforeThrowErrors.current.delete(nodeId);
     }
-    const coverPositionNode = getPreviousPositionNode(decidedNode);
-    if (decidedNode.pickoff && fieldSelection?.startsWith("pickoff-")) setFieldSelection(decidedNode.key);
-    if (decision === "safe" && decidedNode.advanceReason === "steal") {
-      setFieldSelection(`safe-${getJudgementDestination(decidedNode)}`);
+    if (decidedNode.pickoff) {
+      setFieldSelection(decision === "safe" && !liveCountPending
+        ? `pickoff-${getJudgementDestination(decidedNode)}` : decidedNode.key);
     }
     // The cap has already moved. Changing the call must not replay the
     // movement or pull that fielder back from a later play.
@@ -5927,15 +5952,9 @@ function FieldStage({
       return;
     }
 
-    // A safe runner has no out label. Keep the dash on the catch only for
-    // an actual throw to the covering fielder.
     const atHome = getJudgementDestination(decidedNode) === "home";
-    const receiver = coverPositionNode;
-    const sender = decision === "safe" && resolvedRunnerSource && resolvedRunnerSource !== "batter" &&
-      receiver?.kind === "position" && fieldingSequence(decidedNode).length > 1
-      ? getInitialFieldingPositionNode() : null;
     onFieldDecisionCleared(nodeId, decision === "safe" || decision === "error" ? decision : undefined,
-      atHome ? resolvedRunnerId ?? undefined : undefined, sender?.decision === "fly-out" ? sender.id : undefined);
+      atHome ? resolvedRunnerId ?? undefined : undefined);
 
     if ((decision === "safe" || decision === "error") && resolvedRunnerSource) {
       const destination = decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : getClosestBaseDestination(decidedNode.point);
@@ -5963,7 +5982,7 @@ function FieldStage({
         (droppedCause && !decidedNode.advanceReason) ? errorLabel : undefined;
       // The call is safe at this base. Only a later drag can add another leg.
       if (runnerAlreadyThere && throwErrorResultLabel) {
-        beforeThrowError.current = { id: nodeId, state: arrivalState };
+        beforeThrowErrors.current.set(nodeId, arrivalState);
         onThrowErrorDecision(throwErrorResultLabel, destination, resolvedRunnerSource === "batter" ? undefined : resolvedRunnerId);
       } else if (!runnerAlreadyThere) {
         if (destination === "home") addScoredRunner(resolvedRunnerSource, false, false, resolvedRunnerSource === "batter");
@@ -6106,7 +6125,7 @@ function FieldStage({
   }
 
   function startRunnerDrag(source: RunnerSource, event: PointerEvent<HTMLButtonElement>) {
-    if (homeRunAnimating) return;
+    if (homeRunAnimating || droppedStrikePending) return;
     if (homeRunPlayLocked || pendingBunt || pendingCover) return;
     if (deadBallPending) return;
     if (fieldPlay.nodes[0]?.kind === "foul" && !fieldPlay.nodes.some(n => n.decision === "fly-out")) return;
@@ -6204,9 +6223,7 @@ function FieldStage({
     if (node.decision === "out" || node.decision === "fly-out") return "アウト";
     if (node.kind === "foul") return "";
     if (node.decision === "error") return "エラー";
-    if (node.pickoff || isInitialHitDecisionNode(node) || isFoulCatchNode(node)) return "";
-    if (node.kind === "base" && !getResolvedRunnerSource(node)) return "";
-    return "セーフ";
+    return "";
   }
 
   function renderCallChoice(id: string) {
@@ -6234,21 +6251,19 @@ function FieldStage({
       );
     }
 
-    // A normal ground ball needs no selection. Only the batted-ball
-    // buttons toggle off. A runner still needs a separate call at the base.
+    // Tap a selected call again to return to the unmarked play.
     const foul = isFoulCatchNode(node);
     const battedBall = isInitialHitDecisionNode(node) || foul;
     const out = battedBall ? "fly-out" : "out";
-    const safe = !node.decision || node.decision === "safe";
     function select(decision: FieldDecision) {
-      if (decision === "error" && !battedBall) chooseBaseError(node);
-      else if (battedBall && node.decision === decision) clearBattedBallDecision(node);
+      if (node.decision === decision) {
+        if (battedBall) clearBattedBallDecision(node);
+        else chooseDecision(node.id, "safe");
+      } else if (decision === "error" && !battedBall) chooseBaseError(node);
       else chooseDecision(node.id, decision);
     }
     return (
       <>
-        {!battedBall && !node.pickoff && <button type="button" data-decision="safe" aria-pressed={safe} className={safe ? "selected" : ""}
-          onClick={() => select("safe")}>セーフ</button>}
         {(!thirdOut || node.decision === out) && <button type="button" aria-pressed={node.decision === out}
           className={node.decision === out ? "selected danger-text" : "danger-text"}
           onClick={() => select(out)}>アウト</button>}
@@ -6261,8 +6276,7 @@ function FieldStage({
 
   const decisionBubbles = pendingCover ? [] : getDecisionBubbleEntries();
   const hasActiveBubble = decisionBubbles.some(({ node }) => node.id === fieldPlay.activeNodeId);
-  const droppedStrikeCall = needsPlateConfirm && !fieldPlay.nodes.some(n => n.decisionEnabled) && state.plate.result === advanceReasonLabels["dropped-third-strike"] &&
-    isScorebookCurrentBatterRunner(state, state.game.runners.first);
+  const droppedStrikeCall = droppedStrikeAtFirst && (droppedStrikePending || !fieldPlay.nodes.some(n => n.decisionEnabled));
   const draggingBatter = runnerDrag?.source === "batter" && !currentBatterIsOnBase;
   // A tap or a horizontal drag changes batting sides. First base is up the field.
   const keepBat = draggingBatter && runnerDrag.y >= runnerDrag.startY - 8;
@@ -6274,7 +6288,7 @@ function FieldStage({
   );
   const hint = !practicing && !balkPending && fieldHint({
     cover: pendingPlay ? (forcePlay ? "force" : "tag") : undefined,
-    needsPlateConfirm, thirdOut, canRunOnThirdStrike, droppedStrikeCall,
+    needsPlateConfirm, thirdOut, canRunOnThirdStrike, droppedStrikeCall: droppedStrikePending,
     hasRunners: Object.values(state.game.runners).some(runner => runner && !isScorebookCurrentBatterRunner(state, runner)),
     runnerDrag: !runnerDrag ? undefined : draggingBatter ? "box" : "runner",
     choosingAdvance: Boolean(advanceTarget),
@@ -6650,7 +6664,7 @@ function FieldStage({
             style={getFieldAnchorStyle(`runner-slot-${baseKey}` as keyof typeof FIELD_IMAGE_POINTS)}
             ref={(node) => setTargetRef(`runner-${baseKey}`, node)}
             onPointerDown={(event) => {
-              if (pendingBunt || pendingCover) return;
+              if (pendingBunt || pendingCover || droppedStrikePending) return;
               if (!fieldSelection?.startsWith("pickoff-")) setFieldSelection(`runner-${baseKey}`);
               startRunnerDrag(runnerSource, event);
             }}
@@ -6661,13 +6675,14 @@ function FieldStage({
       })}
 
       {droppedStrikeCall && (
-          <div className="play-decision-bubble dropped-strike-call" style={getFieldAnchorStyle("runner-slot-first")}
-            role="group" aria-label="振り逃げ" data-verdict={droppedStrikeOut ? "アウト" : droppedStrikeError ? "エラー" : "セーフ"}>
+          <div className="play-decision-bubble dropped-strike-call"
+            style={{ top: getFieldAnchorStyle("runner-slot-first").top, right: 6 - (fieldArtBox?.left ?? 0) }}
+            role="group" aria-label="振り逃げ" data-verdict={droppedStrikeOut ? "アウト" : droppedStrikeError ? "エラー" : droppedStrikeSafe ? "セーフ" : ""}>
             {renderCallChoice(DROPPED_STRIKE_CALL)}
             <div className="play-decision-subject">振り逃げ{droppedStrikeSafe && (droppedCause === "WP" ? "（暴投）" : "（捕逸）")}</div>
             <div className="play-decision-actions">
               <button type="button" aria-haspopup="dialog" aria-pressed={droppedStrikeSafe} className={droppedStrikeSafe ? "selected" : ""}
-                onClick={() => setCallChoice({ nodeId: DROPPED_STRIKE_CALL, positions: [] })}>セーフ</button>
+                onClick={() => setCallChoice({ nodeId: DROPPED_STRIKE_CALL, positions: [] })}>{advanceReasonLabels["passed-ball"]}</button>
               {(!thirdOut || droppedStrikeOut) && <button type="button" aria-pressed={droppedStrikeOut} className={droppedStrikeOut ? "selected danger-text" : "danger-text"}
                 onClick={() => {
                   if (!droppedStrikeOut) onFieldOutDecision({ nodeId: DROPPED_STRIKE_CALL, source: "batter", resultLabel: "2-3", destination: "first" });

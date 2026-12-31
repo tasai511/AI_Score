@@ -108,7 +108,7 @@ export function topicsFor(m: Marks): Topic[] {
       ["最後のストライクに注目", "上は見逃しで三振。下は空振りで三振。左の投球欄でも最後の球を確認できます。",
         { marks: [pitch("◎"), pitch("△"), pitch("✕"), retired("K"), out("I")] },
         { marks: [pitch("✕"), pitch("△"), pitch("◎"), retired("SK"), out("II")] }],
-      ["振り逃げで一塁セーフ", `一塁の「セーフ」を押すと、捕逸（${m.passed}）か暴投（WP）を選べます。振り逃げの記号の下に原因が付きます。どちらも三振が1つ付きます。`,
+      ["振り逃げで一塁セーフ", `「捕逸・暴投」を押して、捕逸（${m.passed}）か暴投（WP）を選びます。振り逃げの記号の下に原因が付きます。どちらも三振が1つ付きます。`,
         { marks: [{...result("振逃"), droppedStrikeCause:"PB"}] },
         { marks: [{...result("振逃"), droppedStrikeCause:"WP"}] }],
       ["振り逃げとエラー", "上はキャッチャー（2）の悪送球、下はファースト（3）の捕球ミスで一塁セーフになった例です。",

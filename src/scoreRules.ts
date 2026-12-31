@@ -1474,7 +1474,6 @@ function getCurrentBatterScoreCard(state: AppState, reachReason?: AdvanceReason,
     ...(pitchTimings.length && { pitchTimings }),
     result: getBatterScoreCardResult(state, reachReason),
     ...(state.plate.bunt && { bunt: true }),
-    ...(reachReason === "dropped-third-strike" && { droppedStrikeCause: "PB" as const }),
     outNumber: state.plate.outNumber,
     hitType: reachReason === "hit" ? state.game.hitType : "",
     ...(normalizedHitLocation ? { hitLocation: normalizedHitLocation } : {})
@@ -1756,6 +1755,10 @@ function scoreRunner(state: AppState, runner: RunnerState) {
     return;
   }
 
+  updateScoringRunnerLog(state, runner);
+}
+
+function updateScoringRunnerLog(state: AppState, runner: RunnerState) {
   const lastAdvance = runner.scoreAdvances?.[runner.scoreAdvances.length - 1];
   const rbi = lastAdvance ? rbiAdvanceReasons.has(lastAdvance.reason) : false;
   const key = runnerCellKey(state, runner);
@@ -2134,11 +2137,63 @@ export function applyInitialFieldError(state: AppState, fieldingPosition?: strin
   return next;
 }
 
+function runnerAtThrow(state: AppState, destination: RunnerDestination, runnerId?: string) {
+  if (!runnerId) return currentBatterAt(state, destination);
+  return destination === "home" ? state.plate.scoringRunners?.find(r => r.id === runnerId) : state.game.runners[destination];
+}
+
+// Reverse only the amendment made by applyThrowError. An earlier call can
+// still be edited after another runner advanced or a second throw was made.
+export function undoThrowError(
+  state: AppState, before: AppState, destination: RunnerDestination, runnerId?: string, lastBattedError = false
+) {
+  const original = runnerAtThrow(before, destination, runnerId);
+  if (!original || (runnerId && original.id !== runnerId)) return state;
+  const next = structuredClone(state);
+  const runner = runnerAtThrow(next, destination, original.id);
+  if (runner?.id !== original.id) return state;
+  runner.scoreAdvances = original.scoreAdvances;
+  runner.scoreCard = original.scoreCard;
+  runner.scoreNotes = original.scoreNotes;
+  if (isCurrentBatterRunner(before, original)) {
+    next.plate.result = before.plate.result;
+    if (before.plate.outfieldError) next.plate.outfieldError = before.plate.outfieldError;
+    next.game.balls = before.game.balls;
+    next.game.strikes = before.game.strikes;
+    next.game.hitType = before.game.hitType;
+  } else {
+    const index = getRunnerScoreLogIndex(before, original);
+    if (index >= 0) next.scoreLog[index] = before.scoreLog[index];
+  }
+  // moveRunnerToDestination attributes later drags on this hit to the
+  // fielding error. Keep the movements when the last such call is cleared.
+  if (lastBattedError && !next.plate.outfieldError && !isErrorResult(next.plate.result)) {
+    const group = getCurrentAdvancePlayGroup(next);
+    for (const other of [...Object.values(next.game.runners), ...(next.plate.scoringRunners ?? [])]) {
+      if (!other || other.id === runner.id) continue;
+      const batter = isCurrentBatterRunner(next, other);
+      const inferred = other.scoreAdvances.filter(leg => leg.reason === "error" && !leg.errorLabel &&
+        (batter ? !leg.laterPlay : leg.playGroup === group));
+      if (!inferred.length) continue;
+      for (const leg of inferred) {
+        leg.reason = "hit";
+        delete leg.errorLabel;
+      }
+      if (!other.scoreAdvances.some(leg => leg.reason === "error")) {
+        other.scoreNotes = other.scoreNotes.filter(note => note !== advanceReasonLabels.error);
+      }
+      if (!other.scoreNotes.includes(advanceReasonLabels.hit)) other.scoreNotes.push(advanceReasonLabels.hit);
+      if (batter) other.scoreCard.hitType = runnerHitType(other.scoreAdvances);
+      else if (other.scoreAdvances[other.scoreAdvances.length - 1]?.destination === "home") updateScoringRunnerLog(next, other);
+    }
+    refreshOnBaseRunnersScoreLogInPlace(next);
+  }
+  return next;
+}
+
 export function applyThrowError(state: AppState, resultLabel: string, destination: RunnerDestination = "first", runnerId?: string) {
   const next = structuredClone(state);
-  const runner = runnerId
-    ? destination === "home" ? next.plate.scoringRunners?.find(r => r.id === runnerId) : next.game.runners[destination]
-    : currentBatterAt(next, destination);
+  const runner = runnerAtThrow(next, destination, runnerId);
   if (runnerId && runner?.id !== runnerId) return state;
   // The user can drag a runner to the target before judging the throw.
   // Amend that runner's provisional arrival, never a previous play.
