@@ -56,7 +56,7 @@ const steps = {
   selectCenter: ['[data-defense-position="8"]', "次はセンター", "センターの帽子「8」をタップしましょう。打順はそのままで、2人の守備位置が入れ替わります。"],
   selectLeft: ['[data-defense-position="7"]', "続けてレフトとライトを入れ替えよう", "まだ「確定」は押さず、レフトの帽子「7」をタップしましょう。"],
   selectRight: ['[data-defense-position="9"]', "次はライト", "控えと替えるなら「控え選手と交代」。今回は「9」の帽子をタップしましょう。"],
-  confirmDefense: [".defense-confirm", "守備交代をまとめて記録", "2組を確認して「確定」をタップしましょう。"],
+  confirmDefense: [".defense-confirm", "守備交代をまとめて記録", "帽子を結ぶ矢印で2組の入れ替えを確認し、「確定」をタップしましょう。"],
   foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁線の外側にあるサークルをタップしましょう。"],
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
@@ -335,7 +335,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
             return;
           }
           const action = call?.contains(el);
-          const review = step === "confirmDefense" ? el?.closest(".defense-controls")?.querySelector(".defense-review")?.getBoundingClientRect() : null;
+          const review = step === "confirmDefense" ? el?.closest(".defense-controls")?.getBoundingClientRect() : null;
           const top = Math.min(r.top, base?.top ?? r.top, review?.top ?? r.top, action && decision ? decision.top : r.top);
           const center = step === "over" ? el?.closest(".field-stage")?.querySelector(".pos-center")?.getBoundingClientRect() : null;
           const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom, action && decision ? decision.bottom : r.bottom, center?.bottom ?? r.bottom);

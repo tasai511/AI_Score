@@ -1149,6 +1149,12 @@ export function App() {
     const pitcher = state.opponentOrder.find(p => p.positionNumber === "1");
     if (!pitcher) {
       const player = state.opponentOrder.find(p => normalizeNumber(p.jerseyNumber) === number);
+      const pending = [...pendingFielders(state, "opponent").values()].find(p => p.positionNumber === "1");
+      if (!player && pending?.playerRowId && !pending.jerseyNumber) {
+        updateOrderValue("opponent", pending.playerRowId, "jerseyNumber", number);
+        closeDialog();
+        return;
+      }
       if (!player || state.opponentOrder.indexOf(player) >= 9) {
         // The batting slot cannot be inferred from a pitcher's number.
         setState(s => ({ ...s, game: { ...s.game, currentOpponentPitcherJerseyNumber: number } }));
@@ -1344,7 +1350,7 @@ export function App() {
         )}
 
         {activeTab === "score" && (
-          <section className="view score-view" data-view="score" data-game-phase={gamePhase} data-guide={lessonGuide}>
+          <section className="view score-view" data-view="score" data-defense={ownBatting ? "opponent" : "own"} data-game-phase={gamePhase} data-guide={lessonGuide}>
             <section className="player-row" inert={!canScore || !!confirmDialog || !!defense} aria-label="current players">
               <div className="player-summary-card">
                 <div className="player-summary-main">
@@ -2510,7 +2516,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v211</small>
+      <small className="app-version">v212</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -6992,9 +6998,9 @@ function PlayerDialog({
   const opponentBatter = mode === "batter" && !ownBatting && !pendingBench && !pinchBase;
   const knownNumber = opponentBatter ? batter?.jerseyNumber || "" : "";
   const knownPosition = opponentBatter ? batter?.positionNumber || "" : "";
-  const { selectedNumber, selectedPosition, warning } = opponentBatter && batter
+  const { selectedNumber, selectedPosition, warning, unnumberedSub } = opponentBatter && batter
     ? opponentRegistration(state, batter, jerseyNumber, position)
-    : { selectedNumber: jerseyNumber, selectedPosition: "", warning: "" };
+    : { selectedNumber: jerseyNumber, selectedPosition: "", warning: "", unnumberedSub: false };
   const ready = !warning && (practiceJersey ? selectedNumber === practiceJersey :
     (!!selectedNumber && !knownNumber) || (!!selectedPosition && !knownPosition));
   // Match setOpponentPitcher, which selects the first row for a jersey.
@@ -7051,7 +7057,7 @@ function PlayerDialog({
               <label>
                 背番号
                 <input type="number" inputMode="numeric" min="0" value={selectedNumber}
-                  readOnly={!!knownNumber} autoFocus={!knownNumber} onChange={(event) => setJerseyNumber(event.target.value)} />
+                  readOnly={!!knownNumber && !unnumberedSub} autoFocus={!knownNumber} onChange={(event) => setJerseyNumber(event.target.value)} />
               </label>
               {opponentBatter && <label>
                 守備位置

@@ -3,7 +3,7 @@ import { batterRecord, getBattingTeamKey, updateLineup } from "./scoreRules";
 import type { AppState, BatterRecord, LineupChange, Player, TeamKey } from "./types";
 
 export type DefenseMove = { position: string; swap: string }
-  | { position: string; rowId: string; jerseyNumber?: string };
+  | { position: string; rowId: string; jerseyNumber?: string; name?: string };
 export type DefenseDraft = { selected: string; changes: DefenseMove[] };
 
 // Keep the two sides of an anonymous swap distinct until their batting slots are known.
@@ -40,9 +40,18 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
       { ...batterRecord(), positionNumber:position, jerseyNumber: prior?.[1].jerseyNumber || (position === "1" ? pitcher : "") };
     hats[position] = { slot, pendingId, before, player };
   }
-  const reserves = () => order.slice(9).filter(p => !Object.values(hats).some(h => h.player?.rowId === p.rowId));
+  // A blank jersey can belong to a real former player. Never allocate that
+  // identity to a new anonymous substitute, including within the same draft.
+  const used = new Set(order.slice(0,9).map(p => p.rowId));
+  for (const c of state.lineupChanges ?? []) {
+    if (c.team !== team) continue;
+    if (c.before.playerRowId) used.add(c.before.playerRowId);
+    if (c.after.playerRowId) used.add(c.after.playerRowId);
+  }
   function choices() {
-    const bench = reserves();
+    const active = new Set(Object.values(hats).map(h => h.player?.rowId));
+    const bench = order.slice(9).filter(p => !active.has(p.rowId) &&
+      (p.name || p.jerseyNumber || !used.has(p.rowId)));
     if (order.length < maxOrderRows && !bench.some(p => !p.name && !p.jerseyNumber)) {
       bench.push({ rowId: team + "-reserve-" + order.length, battingOrder:"", positionNumber:"", name:"", jerseyNumber:"", batterBox:"right" });
     }
@@ -61,12 +70,12 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
     const bench = choices().find(p => p.rowId === move.rowId);
     if (!bench) { error = "控え選手を選び直してください。"; break; }
     const number = bench.jerseyNumber || move.jerseyNumber?.trim() || "";
-    if (!number && !bench.name) { error = "背番号を入力してください。"; break; }
     if (number && (order.some(p => p.rowId !== bench.rowId && p.jerseyNumber === number) ||
       Object.values(hats).some(h => !h.player && h.before.jerseyNumber === number))) {
       error = "この背番号はすでに登録されています。"; break;
     }
-    const incoming = { ...bench, jerseyNumber:number };
+    used.add(bench.rowId);
+    const incoming = { ...bench, jerseyNumber:number, name:bench.name || move.name?.trim() || "" };
     let index = order.findIndex(p => p.rowId === bench.rowId);
     if (index < 0) index = order.length;
     if (place.slot >= 0) {

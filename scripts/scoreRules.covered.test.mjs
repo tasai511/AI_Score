@@ -4173,6 +4173,19 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
     const add = (n) => fieldEditor.previewDefense(first,[{position:"5",rowId:bench.rowId,jerseyNumber:n}]).next;
     assert.equal(add("10"),first);
     assert.equal(add("81").ownOrder[4].jerseyNumber,"81");
+    const skipped = add("");
+    assert.equal(skipped.ownOrder[4].rowId,bench.rowId);
+    assert.equal(skipped.lineupChanges.at(-1).after.unregisteredId,bench.rowId);
+    const later = editPlayerInfo(game(skipped),"own",bench.rowId,"jerseyNumber","81").record.state;
+    assert.equal(later.ownOrder[4].jerseyNumber,"81");
+    assert.deepEqual(later.lineupChanges.map(c => [c.before.jerseyNumber,c.after.jerseyNumber]),[["6","81"]]);
+    const named = fieldEditor.previewDefense(first,[{position:"5",rowId:bench.rowId,name:"山田"}]).next;
+    assert.equal(named.ownOrder[4].name,"山田");
+    assert.equal(named.ownOrder[4].jerseyNumber,"");
+    // Once an anonymous player leaves, their blank row is not a fresh substitute.
+    const again = fieldEditor.previewDefense(skipped,[{position:"5",rowId:"own-11"}]);
+    assert.ok(!again.reserves.some(p=>p.rowId===bench.rowId));
+    assert.ok(again.reserves.some(p=>!p.name && !p.jerseyNumber));
     const ended = {...first,game:{...first.game,gameEnded:true}};
     assert.equal(fieldEditor.previewDefense(ended,[swap(3,5)]).next,ended);
   }
@@ -4205,9 +4218,35 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
     assert.equal(next.state.opponentOrder[9].rowId,"opponent-1");
     assert.equal(next.state.lineupChanges.at(-1).before.playerRowId,"opponent-1");
     assert.ok(isGameRecord(JSON.parse(JSON.stringify(next))));
+    const skipped = fieldEditor.previewDefense(switched,[{position:"5",rowId:"opponent-10"}]).next;
+    const learned = register({...before,...game(skipped,early)},0,"78","5");
+    assert.equal(learned.state.opponentOrder[0].rowId,"opponent-10");
+    assert.equal(learned.state.opponentOrder[0].jerseyNumber,"78");
+    assert.equal(learned.openingOrders.opponentOrder[0].jerseyNumber,"");
+    assert.equal(learned.state.lineupChanges.at(-1).after.jerseyNumber,"78");
+    assert.ok(isGameRecord(JSON.parse(JSON.stringify(learned))));
     const corrected = correctStarters(before,"opponent",complete.openingOrders.opponentOrder);
     assert.deepEqual(corrected.record.state.opponentOrder.slice(0,2).map(p=>p.positionNumber),["5","3"]);
     assert.equal(fieldEditor.pendingFielders(corrected.record.state,"opponent").size,0);
+  }
+  // Learn a reliever's number from the pitcher button or at their first at-bat.
+  // Only the pitches thrown after the substitution belong to that player.
+  {
+    const start = clone(active);
+    start.game.currentOpponentPitcherJerseyNumber = "11";
+    const pitch = s => rules.confirmPlateAppearance(rules.applyPitch(s,"looking"));
+    const first = pitch(start);
+    const sub = fieldEditor.previewDefense(first,[{position:"1",rowId:"opponent-10"}]).next;
+    const record = game(pitch(sub));
+    record.openingOrders = {ownOrder:start.ownOrder,opponentOrder:start.opponentOrder};
+    const edit = editPlayerInfo(record,"opponent","opponent-10","jerseyNumber","12",[first,sub]);
+    assert.deepEqual(edit.history.map(s=>s.game.currentOpponentPitcherJerseyNumber),["11","12"]);
+    for (const result of [edit.record, register(record,0,"12","1"), register(edit.record,0,"12","1")]) {
+      assert.equal(result.state.game.currentOpponentPitcherJerseyNumber,"12");
+      assert.deepEqual(rules.addDelivery(result.state).pitchOwners,["11","12","12"]);
+      assert.equal(result.state.lineupChanges.at(-1).before.jerseyNumber,"11");
+      assert.equal(result.state.lineupChanges.at(-1).after.jerseyNumber,"12");
+    }
   }
 
 }

@@ -77,7 +77,9 @@ export function opponentRegistration(state: AppState, player: Player, jersey: st
     field ? field === p.positionNumber : number && number === p.jerseyNumber);
   const active = pending?.[1];
   const selectedPosition = field || active?.positionNumber || (pitcher && number === pitcher ? "1" : "");
-  const selectedNumber = (active?.playerRowId && player.jerseyNumber ? active.jerseyNumber : number) ||
+  const unnumberedSub = !!active?.playerRowId && !active.jerseyNumber;
+  const incomingNumber = unnumberedSub && jersey !== player.jerseyNumber ? jersey : active?.jerseyNumber;
+  const selectedNumber = (active?.playerRowId && player.jerseyNumber ? incomingNumber : number) ||
     active?.jerseyNumber || (selectedPosition === "1" ? pitcher : "");
   let warning = "";
   if (selectedNumber && others.some(p => p.rowId !== active?.playerRowId && p.jerseyNumber === selectedNumber))
@@ -88,7 +90,7 @@ export function opponentRegistration(state: AppState, player: Player, jersey: st
     warning = "現在のピッチャーは背番号" + pitcher + "です。";
   else if (active?.jerseyNumber && selectedNumber !== active.jerseyNumber)
     warning = "この守備位置の選手は背番号" + active.jerseyNumber + "です。";
-  return { selectedNumber, selectedPosition, warning, pendingId:pending?.[0] };
+  return { selectedNumber, selectedPosition, warning, pendingId:pending?.[0], unnumberedSub };
 }
 
 // Replay only the assignments for this slot. Each snapshot owns its prefix of
@@ -161,7 +163,14 @@ export function registerOpponentPlayer(record: GameRecord, rowId: string, jersey
   if (!current) return unchanged;
   const { selectedNumber: number, selectedPosition: field, warning, pendingId } = opponentRegistration(record.state, current, jersey, position);
   if (warning) return unchanged;
-  if (pendingId && !current.positionNumber) return linkDefense(record, history, "opponent", current, pendingId, number);
+  if (pendingId && !current.positionNumber) {
+    const linked = linkDefense(record, history, "opponent", current, pendingId, number);
+    const incoming = linked.record.state.opponentOrder[record.state.opponentOrder.indexOf(current)];
+    if (number && incoming.rowId !== current.rowId && !incoming.jerseyNumber) {
+      return editPlayerInfo(linked.record, "opponent", incoming.rowId, "jerseyNumber", number, linked.history);
+    }
+    return linked;
+  }
 
   const result = number && !current.jerseyNumber
     ? editPlayerInfo(record, "opponent", rowId, "jerseyNumber", number, history) : unchanged;
@@ -332,7 +341,12 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
     const game = { ...frame.game, runners: { ...frame.game.runners } };
     const batting = getBattingTeamKey(frame) === team;
     const slot = batting ? game.battingOrder : team === "own" ? game.ownBattingOrder : game.opponentBattingOrder;
-    const batter = order[slot - 1], pitcher = order.find(p => p.positionNumber === "1");
+    const batter = order[slot - 1];
+    let pitcher = order.find(p => p.positionNumber === "1");
+    if (!pitcher && edit) {
+      const pending = [...pendingFielders(frame, team).values()].find(p => p.positionNumber === "1");
+      if (pending?.playerRowId) pitcher = order.find(p => p.rowId === pending.playerRowId);
+    }
     if (!edit || batter?.rowId === edit.rowId)
       game[team === "own" ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber"] = batter?.jerseyNumber ?? "";
     if ((!edit && (pitcher || oldPitcher)) || (edit && pitcher?.rowId === edit.rowId))
