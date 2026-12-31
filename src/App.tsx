@@ -1545,10 +1545,17 @@ function OrderView({
 
   function editStarters(team: TeamKey) {
     return starterCorrection && state.game.gameStarted && (
-      <button type="button" className="starter-edit" aria-haspopup="dialog"
-        onClick={() => { setDragging(null); setEditingTeam(team); }}>
-        <Pencil/>スタメンを訂正
-      </button>
+      <>
+        <button type="button" className="starter-edit" aria-haspopup="dialog" aria-describedby={`starter-note-${team}`}
+          onClick={() => { setDragging(null); setEditingTeam(team); }}>
+          <Pencil/>スタメンを訂正
+        </button>
+        <p className="starter-note" id={`starter-note-${team}`}>
+          {state.game.gameEnded
+            ? "試合終了後は、名前・背番号も「スタメンを訂正」から変更できます。"
+            : "名前・背番号は直接変更できます。試合開始時の打順・守備位置や記録済みの選手情報は「スタメンを訂正」で直せます。"}
+        </p>
+      </>
     );
   }
   return (
@@ -2421,7 +2428,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v208</small>
+      <small className="app-version">v209</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}

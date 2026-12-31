@@ -3207,6 +3207,13 @@ i.red {
 }
 .starter-edit .sheet-pencil { color: inherit; width: 16px; height: 16px; }
 .starter-edit:active { color: var(--paper-card); background: var(--paper-green); }
+.starter-note {
+  margin: 0 9px 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--paper-ink);
+  text-wrap: pretty;
+}
 html:has(.starter-dialog[open]) { overflow: hidden; }
 .starter-dialog {
   width: min(500px, 100vw - 20px - 2 * var(--side-inset, 0px));
