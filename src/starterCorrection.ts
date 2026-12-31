@@ -77,13 +77,20 @@ export function opponentRegistration(state: AppState, player: Player, jersey: st
   const pending = [...pendingFielders(state, "opponent")].find(([,p]) =>
     field ? field === p.positionNumber : number && number === p.jerseyNumber);
   const active = pending?.[1];
+  // A newly observed number may belong to an unresolved defensive
+  // replacement, but without its position/identity we cannot safely attach
+  // it to the previously known batter's row.
+  const needsPosition = !active && !player.positionNumber && !position &&
+    !!player.jerseyNumber && !!jersey && jersey !== player.jerseyNumber &&
+    [...pendingFielders(state,"opponent").values()].some(p=>p.playerRowId && !p.jerseyNumber);
   const selectedPosition = field || active?.positionNumber || (pitcher && number === pitcher ? "1" : "");
   const unnumberedSub = !!active?.playerRowId && !active.jerseyNumber;
   const incomingNumber = unnumberedSub ? jersey || player.jerseyNumber : active?.jerseyNumber;
   const selectedNumber = (active?.playerRowId && player.jerseyNumber ? incomingNumber : number) ||
     active?.jerseyNumber || (selectedPosition === "1" ? pitcher : "");
   let warning = "";
-  if (selectedNumber && others.some(p => p.rowId !== active?.playerRowId && p.jerseyNumber === selectedNumber))
+  if (needsPosition) warning = "交代した選手の守備位置が分かってから登録してください。";
+  else if (selectedNumber && others.some(p => p.rowId !== active?.playerRowId && p.jerseyNumber === selectedNumber))
     warning = "この背番号はすでに登録されています。";
   else if (selectedPosition && (!/^[1-9]$/.test(selectedPosition) || others.some(p => p.positionNumber === selectedPosition)))
     warning = "この守備位置はすでに登録されています。";
@@ -91,7 +98,7 @@ export function opponentRegistration(state: AppState, player: Player, jersey: st
     warning = "現在のピッチャーは背番号" + pitcher + "です。";
   else if (active?.jerseyNumber && selectedNumber !== active.jerseyNumber)
     warning = "この守備位置の選手は背番号" + active.jerseyNumber + "です。";
-  return { selectedNumber, selectedPosition, warning, pendingId:pending?.[0], unnumberedSub };
+  return { selectedNumber, selectedPosition, warning, pendingId:pending?.[0], unnumberedSub, needsPosition };
 }
 
 // Resolve one previously anonymous defensive lineage by replaying its batting

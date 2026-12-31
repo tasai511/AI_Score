@@ -15,9 +15,24 @@ export function pendingFielders(state: Pick<AppState, "lineupChanges">, team: Te
   return current;
 }
 
+// A blank row which already appeared in the game is a former player, not
+// an empty registration slot. Keep identities distinct even across batting
+// and fielding substitutions. Named/numbered former players remain selectable.
+function usedPlayerIds(state: AppState, team: TeamKey) {
+  const used = new Set((team === "own" ? state.ownOrder : state.opponentOrder).slice(0,9).map(p=>p.rowId));
+  const add = (p?: BatterRecord) => { const id=p?.playerRowId || p?.unregisteredId; if(id)used.add(id); };
+  for (const c of state.lineupChanges ?? []) if(c.team===team) { add(c.before);add(c.after); }
+  for (const e of state.scoreLog) if(e.teamKey===team) {add(e);add(e.pinchHitFor);}
+  if (getBattingTeamKey(state)===team && state.plate.pinchHit) used.add(state.plate.pinchHit.original.rowId);
+  return used;
+}
+
 export function availableBench(state: AppState, team: TeamKey) {
   const active = new Set([...pendingFielders(state, team).values()].map(p => p.playerRowId));
-  return (team === "own" ? state.ownOrder : state.opponentOrder).slice(9).filter(p => !active.has(p.rowId));
+  const used=usedPlayerIds(state,team);
+  const original=getBattingTeamKey(state)===team ? state.plate.pinchHit?.original.rowId : undefined;
+  return (team === "own" ? state.ownOrder : state.opponentOrder).slice(9).filter(p =>
+    !active.has(p.rowId) && (p.name || p.jerseyNumber || !used.has(p.rowId) || p.rowId===original));
 }
 
 type Assignment = { slot: number; pendingId: string; before: BatterRecord; player?: Player };
@@ -42,12 +57,7 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
   }
   // A blank jersey can belong to a real former player. Never allocate that
   // identity to a new anonymous substitute, including within the same draft.
-  const used = new Set(order.slice(0,9).map(p => p.rowId));
-  for (const c of state.lineupChanges ?? []) {
-    if (c.team !== team) continue;
-    if (c.before.playerRowId) used.add(c.before.playerRowId);
-    if (c.after.playerRowId) used.add(c.after.playerRowId);
-  }
+  const used = usedPlayerIds(state,team);
   function choices() {
     const active = new Set(Object.values(hats).map(h => h.player?.rowId));
     const bench = order.slice(9).filter(p => !active.has(p.rowId) &&

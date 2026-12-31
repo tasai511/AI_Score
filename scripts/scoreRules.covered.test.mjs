@@ -4998,3 +4998,32 @@ console.log("Compound play scoring, reversals and runner identity checks passed"
   assert.equal(corrected.record.state.ownOrder[0].positionNumber,"1");
   assert.equal(corrected.record.state.plate.pinchHit.original.positionNumber,"1");
 }
+
+// Blank bench rows that already played must not become new anonymous
+// players when another PH/PR or defensive substitute is selected.
+{
+  const start=clone(data.initialState);
+  start.ownTeam.battingSide="bottom";
+  start.game.gameStarted=true;
+  const choose=s=>fieldEditor.availableBench(s,"opponent").find(p=>!p.jerseyNumber&&!p.name).rowId;
+  const ph=choose(start);
+  const substituted=rules.selectBenchBatter(start,ph);
+  const walked=confirmLoggedPlate(applyPitches(substituted,["ball","ball","ball","ball"]));
+  assert.equal(walked.scoreLog[0].playerRowId,ph);
+  const first=choose(walked);
+  const pr1=rules.selectBenchRunner(walked,"first",first);
+  assert.equal(pr1.opponentOrder[0].rowId,first);
+  assert.ok(!fieldEditor.availableBench(pr1,"opponent").some(p=>p.rowId===ph));
+  const second=choose(pr1);
+  const pr2=rules.selectBenchRunner(pr1,"first",second);
+  assert.equal(pr2.opponentOrder[0].rowId,second);
+  assert.equal(new Set([ph,first,second]).size,3);
+  assert.deepEqual(pr2.lineupChanges.filter(c=>c.pinchRun).map(c=>[c.before.playerRowId,c.after.playerRowId]),
+    [[ph,first],[first,second]]);
+  assert.ok(!fieldEditor.availableBench(pr2,"opponent").some(p=>[ph,first].includes(p.rowId)));
+  let next=pr2;
+  for(let i=0;i<3;i++)next=confirmLoggedPlate(applyPitches(next,["looking","looking","looking"]));
+  assert.equal(rules.getBattingTeamKey(next),"own");
+  assert.ok(!fieldEditor.previewDefense(next,[]).reserves.some(p=>[ph,first].includes(p.rowId)));
+}
+console.log("Sequential anonymous substitution identities passed");

@@ -16,7 +16,7 @@ async function load(name){
 }
 const {initialState}=await load('data');
 const r=await load('scoreRules');
-const {previewDefense,pendingFielders,observeUnlinkedOpponentPitcher}=await load('defense');
+const {previewDefense,pendingFielders,availableBench,observeUnlinkedOpponentPitcher}=await load('defense');
 const {defenseRevisions}=await load('defenseRevision');
 const {reviseDefense}=await load('orderCorrection');
 const {getStarters,correctStarters,registerOpponentPlayer,opponentRegistration,editPlayerInfo}=await load('starterCorrection');
@@ -113,7 +113,16 @@ function run(config,seed){
   const n=number?t.jerseyNumber:'',f=position?t.positionNumber:'';
   if((!n||p.jerseyNumber===n)&&(!f||p.positionNumber===f))return;
   const reg=opponentRegistration(late.state,p,n,f);
-  if(reg.warning){fail('REGISTRATION_REJECTED',{at:truth.state.scoreLog.length,slot:slot+1,entered:[n,f],existing:[p.jerseyNumber,p.positionNumber],reason:reg.warning});mark('registration rejected',{slot:slot+1,n,f,reason:reg.warning});return;}
+  if(reg.warning){
+   if(reg.needsPosition && n && !f && p.jerseyNumber && p.jerseyNumber!==n){
+    // The batting slot is known but the new defender's slot isn't. Do not
+    // guess or overwrite a prior player; the final order must still match.
+    const result=registerOpponentPlayer(late,p.rowId,n,f);
+    if(result.record!==late)fail('AMBIGUOUS_REGISTRATION_OVERWROTE_PLAYER',{slot:slot+1,n,f});
+    mark('registration deferred',{slot:slot+1,n,f,reason:reg.warning});return;
+   }
+   fail('REGISTRATION_REJECTED',{at:truth.state.scoreLog.length,slot:slot+1,entered:[n,f],existing:[p.jerseyNumber,p.positionNumber],reason:reg.warning});mark('registration rejected',{slot:slot+1,n,f,reason:reg.warning});return;
+  }
   const result=registerOpponentPlayer(late,p.rowId,n,f);
   late=result.record;counts.reg++;mark('register',{slot:slot+1,n,f});
   const after=late.state.opponentOrder[slot];
@@ -153,6 +162,31 @@ function run(config,seed){
   else {let t=setDefense(truth,[{position:String(field),rowId:id,jerseyNumber:num(id)}]);let l=setDefense(late,[{position:String(field),rowId:id}]);
     if(t)throw Error('truth invalid '+t);counts.defense++;counts.pitchChange+=Number(field===1);mark('defense unknown reserve',{field,id,error:l||undefined});if(l)fail('DEFENSE_ACTION_REJECTED',{at:truth.state.scoreLog.length,field,id,error:l});}
  }
+ // Two successive reserves occupy the same defending position. Masks
+ // 0=neither, 1=number only, 2=name only, 3=both; later learn each identity.
+ function reserveChain(field,mask){
+  const id=reserveId();if(!id)throw Error('missing distinct reserve');
+  const jerseyNumber=num(id),name='控え選手'+jerseyNumber;
+  const choices=previewDefense(late.state,[]).reserves;
+  if(!choices.some(p=>p.rowId===id))fail('FRESH_RESERVE_UNAVAILABLE',{id,field,mask});
+  const t=setDefense(truth,[{position:String(field),rowId:id,jerseyNumber,name}]);
+  const l=setDefense(late,[{position:String(field),rowId:id,...(mask&1?{jerseyNumber}:{}),...(mask&2?{name}:{})}]);
+  if(t)throw Error('truth chain invalid '+t);
+  counts.defense++;counts.pitchChange+=Number(field===1);
+  mark('reserve chain',{field,id,mask,name,number:jerseyNumber,error:l||undefined});
+  if(l)fail('DEFENSE_ACTION_REJECTED',{id,field,mask,error:l});
+  const rows=late.state.opponentOrder,person=rows.find(p=>p.rowId===id);
+  if(!person||person.name!==(mask&2?name:'')||person.jerseyNumber!==(mask&1?jerseyNumber:''))
+    fail('RESERVE_REGISTRATION_WRONG',{id,mask,actual:person});
+  const previous=actions.filter(a=>a.type==='reserve chain').slice(0,-1);
+  for(const a of previous){
+    if(a.id===id)fail('ANONYMOUS_RESERVE_REUSED',{id,field});
+    if(!rows.some(p=>p.rowId===a.id))fail('PREVIOUS_RESERVE_LOST',{id:a.id,field});
+    const former=rows.find(p=>p.rowId===a.id);
+    if(former&&!former.name&&!former.jerseyNumber&&(previewDefense(late.state,[]).reserves.some(p=>p.rowId===a.id)||availableBench(late.state,'opponent').some(p=>p.rowId===a.id)))
+      fail('USED_ANONYMOUS_RESERVE_AVAILABLE',{id:a.id,field});
+  }
+ }
  function pinch(kind,known=true){
   const id=reserveId();if(!id)return;const n=num(id);
   let a=truth.state,b=late.state;
@@ -172,11 +206,13 @@ function run(config,seed){
     if(config.kind!=='control'&&config.kind!=='swap'&&config.kind!=='mixed' ||config.rate>.5)seePitcher(truth.state.opponentOrder.find(p=>p.positionNumber==='1').jerseyNumber);
     if(['swap','mixed'].includes(config.kind))swap(3,5);
     if(config.kind==='reserve')sub(7,false);
+    if(config.kind==='reserveChain'){if(config.chainField===1)pitch('ball');reserveChain(config.chainField,config.reserveMasks[0]);}
     if(config.kind==='pitch'){pitch('ball');sub(1,false);seePitcher(truth.state.opponentOrder.find(p=>p.positionNumber==='1').jerseyNumber);}
     if(config.kind==='direct'){
      pitch('ball');const id=reserveId(),n=num(id);setDefense(truth,[{position:'1',rowId:id,jerseyNumber:n}]);seePitcher(n);counts.pitchChange++;
     }
    }
+   if(h===2&&config.kind==='reserveChain'){if(config.chainField===1)pitch('ball');reserveChain(config.chainField,config.reserveMasks[1]);}
    if(h===2&&['swap','mixed','pitch','reserve'].includes(config.kind)){pitch('ball');swap(1,8);}
    if(h===3&&['mixed','reserve','pitch'].includes(config.kind)){sub(5,true);}
    if(h===4&&['swap','mixed','pitch'].includes(config.kind)){swap(2,6);swap(3,9);}
@@ -207,9 +243,10 @@ function run(config,seed){
  // Resolve substitute jersey numbers that can be read from the actual players before correcting starters.
  // Do not use hidden truth to repair an unlinked defensive slot: only identify known reserve rowIds by their observed jersey.
  // For a still-anonymous PH/PR, its roster row is known from the substitution input; identify via the normal player-info edit.
- for(const a of actions.filter(a=>['PH','PR','defense unknown reserve'].includes(a.type)&&a.id)){
+ for(const a of actions.filter(a=>['PH','PR','defense unknown reserve','reserve chain'].includes(a.type)&&a.id)){
    const p=late.state.opponentOrder.find(p=>p.rowId===a.id);
    if(p&&!p.jerseyNumber)late=editPlayerInfo(late,'opponent',p.rowId,'jerseyNumber',num(a.id)).record;
+   if(p&&a.type==='reserve chain'&&!p.name)late=editPlayerInfo(late,'opponent',p.rowId,'name',a.name).record;
  }
  const finalRows=getStarters(late,'opponent').map((p,i)=>i<9?{...p,jerseyNumber:String(31+i),name:name(i),positionNumber:pos[i]}:p);
  const before=clone(late),input=late;
@@ -271,12 +308,24 @@ function run(config,seed){
  }catch(e){fail('EXECUTION_ERROR',{error:String(e),stack:e.stack?.slice(0,1500)});}
  return {config,seed,counts,issues,actions};
 }
-const count=Number(process.argv[2]??48),results=[];
+const onlyChain=process.argv.includes('--reserve-chain'),progressiveChain=process.argv.includes('--reserve-chain-progressive'),count=onlyChain||progressiveChain?0:Number(process.argv[2]??48),results=[];
 for(let i=0;i<count;i++){
  let config=i<cases.length?cases[i]:{...cases[2+(i%9)],name:'組合せ '+(i+1),side:i%2?'top':'bottom',rate:[0,.25,.5,.75,1][i%5],varied:true};
  if(i>=cases.length){let positions=['1','2','3','4','5','6','7','8','9'],rand=rng(i*813);for(let j=positions.length-1;j>0;j--){let k=Math.floor(rand()*(j+1));[positions[j],positions[k]]=[positions[k],positions[j]];}config.positions=positions;}
  const res=run(config,i+1);results.push(res);
  console.log('CASE',i+1,config.name,JSON.stringify(res.counts),res.issues.length?'FAIL '+res.issues.map(x=>x.type).join(','):'PASS');
+}
+// All 16 combinations of incomplete registration for two successive
+// reserves, both for pitcher and a non-pitcher. No opponent batting positions
+// are pre-entered. Some cases also learn information during the game.
+if(onlyChain||progressiveChain||process.argv[2]===undefined){
+ for(const rate of (progressiveChain?[.65]:onlyChain?[0]:[0,.65]))for(const field of [1,3])for(let a=0;a<4;a++)for(let b=0;b<4;b++){
+  const config={name:'連続控え交代 '+field+' '+a+'→'+b+' 登録率'+rate,kind:'reserveChain',side:(a+b+field)%2?'top':'bottom',
+   rate,positions:['6','2','8','1','5','3','7','4','9'],chainField:field,reserveMasks:[a,b]};
+  const seed=49+(rate?32:0)+((field===1?0:16)+a*4+b);
+  const res=run(config,seed);results.push(res);
+  console.log('CHAIN',config.name,JSON.stringify(res.counts),res.issues.length?'FAIL '+res.issues.map(x=>x.type).join(','):'PASS');
+ }
 }
 if(evidence)writeFileSync(join(evidence,'dream-audit-results.json'),JSON.stringify(results,null,2));
 console.log('TOTAL',results.length,'PASS',results.filter(x=>!x.issues.length).length,'FAIL',results.filter(x=>x.issues.length).length);
