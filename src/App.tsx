@@ -32,11 +32,12 @@ import { Lesson, LessonFinish, lessonStep, lessonDestination, practiceMemo, type
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState, maxOrderRows } from "./data";
 import {
-  addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, rememberStartingOrder, startingOrderKey
+  addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, rememberStartingOrder, saveStartingOrder, startingOrderKey
 } from "./startingOrder";
+import { correctStarters, getStarters } from "./starterCorrection";
 import { buildBatterAdvancePathD, buildLaterAdvancePathD, correctionGuide, SCORE_MATRIX_HIT_PATHS, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
 import type { ScoreMarkArea, ScoreMarkPlacement } from "./scorebookGeometry";
-import type { GameSummary, StateSnapshot } from "./persistence";
+import type { GameRecord, GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
   addDelivery, explainAtBat, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
@@ -162,12 +163,8 @@ const RUNNER_PROGRESS_RANK: Record<RunnerSource | RunnerDestination, number> = {
 
 function ScoreMarkIcon({ type, className = "" }: { type: Exclude<PitchType, "strike">; className?: string }) {
   const prefs = useMarks();
-  if (type !== "dead" && prefs[type] !== defaultMarks[type]) {
-    return <svg className="pitch-mark-icon" viewBox="-50 -50 100 100" aria-hidden="true">
-      {renderScorePitchSymbol(prefs[type], 0, 0, 1.15, type, "currentColor")}
-    </svg>;
-  }
-  if (type === "swinging") {
+  const symbol = prefs[type];
+  if (symbol === "◎") {
     return (
       <svg className="pitch-mark-icon" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9">
         <circle cx="10" cy="10" r="8" />
@@ -176,7 +173,7 @@ function ScoreMarkIcon({ type, className = "" }: { type: Exclude<PitchType, "str
     );
   }
 
-  if (type === "looking") {
+  if (symbol === "×") {
     return (
       <svg className={`pitch-mark-icon stroke-mark ${className}`.trim()} viewBox="0 0 24 24" aria-hidden="true">
         <path d="M6 6 L18 18" />
@@ -185,7 +182,7 @@ function ScoreMarkIcon({ type, className = "" }: { type: Exclude<PitchType, "str
     );
   }
 
-  if (type === "ball") {
+  if (symbol === "●") {
     return (
       <svg className={`pitch-mark-icon fill-mark ${className}`.trim()} viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="6.6" />
@@ -193,7 +190,7 @@ function ScoreMarkIcon({ type, className = "" }: { type: Exclude<PitchType, "str
     );
   }
 
-  if (type === "foul") {
+  if (symbol === "△") {
     return (
       <svg className={`pitch-mark-icon stroke-mark ${className}`.trim()} viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 5 L19 18 H5 Z" />
@@ -201,6 +198,11 @@ function ScoreMarkIcon({ type, className = "" }: { type: Exclude<PitchType, "str
     );
   }
 
+  if (type !== "dead") {
+    return <svg className="pitch-mark-icon" viewBox="-50 -50 100 100" aria-hidden="true">
+      {renderScorePitchSymbol(symbol, 0, 0, 1.25, type, "currentColor")}
+    </svg>;
+  }
   return (
     <svg className={`pitch-mark-icon text-mark dead-mark ${className}`.trim()} viewBox={prefs.dead.length > 2 ? "-5 0 38 20" : "0 0 28 20"} aria-hidden="true">
       <text x="14" y="10.5">
@@ -283,7 +285,8 @@ export function App() {
   const [gameIndex, setGameIndex] = useState<GameSummary[]>(() => loadGameIndex());
   const [preAtBatSnapshots, setPreAtBatSnapshots] = useState<StateSnapshot[]>([]);
   const preAtBatSnapshotRef = useRef<StateSnapshot>(stripScoreLog(initialState));
-  const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void; lineup?: { team: TeamKey; rows: Player[] } } | null>(null);
+  const openingOrders = useRef<GameRecord["openingOrders"]>(undefined);
+  const [confirmDialog, setConfirmDialog] = useState<{ message: string; confirmLabel?: string; onConfirm: () => void; lineup?: { team: TeamKey; rows: Player[] } } | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("score");
   const [outputTeamKey, setOutputTeamKey] = useState<TeamKey | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
@@ -314,6 +317,16 @@ export function App() {
   const [correctionActive, setCorrectionActive] = useState(false);
   const correctionRef = useRef<CorrectionSession | null>(null);
 
+  const gamePhase = correctionActive ? "live" : state.game.gameEnded ? "ended" : state.game.gameStarted ? "live" : "ready";
+  const canScore = gamePhase === "live";
+  const showGameSet = canScore && !practicing && !correctionActive && !needsPlateConfirm &&
+    !plateActionsLocked && !pitchAdvanceRequest && !fieldSelection && !contactStarted;
+
+  function currentRecord(): GameRecord {
+    return { state, notes, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current,
+      openingOrders: openingOrders.current };
+  }
+
   function clearPitchHistory() {
     playSnapshotTaken.current = false;
     historyStackRef.current = [];
@@ -330,7 +343,7 @@ export function App() {
     // component, so never persist half of it as a completed play.
     if (needsPlateConfirm || pitchAdvanceRequest) return;
     if (!state.game.gameStarted && !state.scoreLog.length) preAtBatSnapshotRef.current = stripScoreLog(state);
-    const ok = saveGame(currentGameId, { notes, state, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current });
+    const ok = saveGame(currentGameId, currentRecord());
     setSaveFailed(!ok);
     if (ok && currentGameId !== sampleId && !state.game.gameStarted) {
       const saved = rememberStartingOrder(state, lastOwnOrder.current);
@@ -340,7 +353,56 @@ export function App() {
     setGameIndex(loadGameIndex());
   }, [state, preAtBatSnapshots, currentGameId, notes, correctionActive, needsPlateConfirm, pitchAdvanceRequest]);
 
+  const starterCorrection: StarterCorrection | undefined =
+    !currentGameId || practicing || correctionActive || !state.game.gameStarted || needsPlateConfirm || pitchAdvanceRequest
+      ? undefined : {
+        get: team => getStarters(currentRecord(), team),
+        apply(team, rows) {
+          const result = correctStarters(currentRecord(), team, rows, historyStackRef.current);
+          if ("conflict" in result) return result.conflict;
+          if (!saveGame(currentGameId, result.record)) return "訂正を保存できません。端末の空き容量と設定を確認してください。";
+          justLoaded.current = true;
+          openingOrders.current = result.record.openingOrders;
+          historyStackRef.current = result.history;
+          preAtBatSnapshotRef.current = result.record.currentAtBatStartSnapshot;
+          setPreAtBatSnapshots(result.record.preAtBatSnapshots);
+          setState(result.record.state);
+          setSaveFailed(false);
+          setGameIndex(loadGameIndex());
+          if (team === "own" && currentGameId !== sampleId) {
+            const saved = saveStartingOrder({ ...state, ownOrder: rows }, "");
+            setOrderSaveFailed(saved === null);
+            if (saved !== null) lastOwnOrder.current = saved;
+          }
+          return undefined;
+        }
+      };
+
+  function playBall() {
+    if (gamePhase !== "ready" || confirmDialog) return;
+    const next = { ...state, game: { ...state.game, gameStarted: true } };
+    openingOrders.current = structuredClone({ ownOrder: next.ownOrder, opponentOrder: next.opponentOrder });
+    preAtBatSnapshotRef.current = stripScoreLog(next);
+    clearPitchHistory();
+    setState(next);
+  }
+
+  function requestGameSet() {
+    if (!showGameSet || dialogMode || confirmDialog) return;
+    setConfirmDialog({
+      message: "試合を終了しますか？　終了後は新しいプレーを入力できません。記録済みの打席は「スコア出力」から修正できます。",
+      confirmLabel: "試合を終了",
+      onConfirm: () => {
+        clearPitchHistory();
+        resetTransientInputState();
+        closeDialog();
+        setState(current => ({ ...current, game: { ...current.game, gameEnded: true } }));
+      }
+    });
+  }
+
   function handleStartNewGame(lesson = false) {
+    openingOrders.current = undefined;
     setHint(false);
     const id = lesson ? practiceId : createNewGameId();
     const freshState = lesson ? practiceState() : newGameWithStarters();
@@ -382,6 +444,7 @@ export function App() {
     if (!record) return;
     setHint(false);
     justLoaded.current = true;
+    openingOrders.current = record.openingOrders;
     lastOwnOrder.current = startingOrderKey(record.state);
     setOutputTeamKey(null);
     setNotes(record.notes ?? {});
@@ -417,6 +480,7 @@ export function App() {
     setDragging(null);
     setSelected(null);
     setConfirmDialog(null);
+    openingOrders.current = undefined;
     setState(initialState);
     setShowIntro(false);
     setAdvanceTipDone(false);
@@ -463,6 +527,9 @@ export function App() {
     };
     historyStackRef.current = [];
     setHistoryDepth(0);
+    // v192 and earlier may have captured the first at-bat before gameStarted was set.
+    edit.state.game.gameStarted = true;
+    delete edit.state.game.gameEnded;
     setState(edit.state);
     setPreAtBatSnapshots(edit.starts);
     preAtBatSnapshotRef.current = stripScoreLog(edit.state);
@@ -485,6 +552,7 @@ export function App() {
         setCorrectionConflict(result.conflict);
         return;
       }
+      if (session.returnState.game.gameEnded) result.record.state.game.gameEnded = true;
       setState(result.record.state);
       setPreAtBatSnapshots(result.record.preAtBatSnapshots);
       preAtBatSnapshotRef.current = result.record.currentAtBatStartSnapshot;
@@ -593,7 +661,7 @@ export function App() {
   }, [currentGameId, activeTab, practicing]);
 
   useEffect(() => {
-    if (!currentGameId || activeTab !== "score" || correctionActive) return;
+    if (!currentGameId || activeTab !== "score" || correctionActive || !canScore) return;
     if (practicing && (battingTeamKey !== "opponent" || state.scoreLog.length !== 4)) return;
     if (normalizeNumber(currentBatter?.jerseyNumber)) return;
 
@@ -606,11 +674,11 @@ export function App() {
     }));
     setForceRegistration(true);
     setDialogMode("batter");
-  }, [currentGameId, activeTab, practicing, state.scoreLog.length, battingTeamKey, currentBatter?.jerseyNumber, state.game.battingOrder, state.game.half, state.game.inning, state.promptedBatterKeys]);
+  }, [currentGameId, activeTab, practicing, canScore, correctionActive, state.scoreLog.length, battingTeamKey, currentBatter?.jerseyNumber, state.game.battingOrder, state.game.half, state.game.inning, state.promptedBatterKeys]);
 
   useEffect(() => {
-    if (state.plate.result) setNeedsPlateConfirm(true);
-  }, [state.plate.result]);
+    if (canScore && state.plate.result) setNeedsPlateConfirm(true);
+  }, [canScore, state.plate.result]);
 
   const ownPositionDuplicates = useMemo(() => getDuplicateValues(state.ownOrder.slice(0,9), "positionNumber"), [state.ownOrder]);
   const opponentPositionDuplicates = useMemo(() => getDuplicateValues(state.opponentOrder.slice(0,9), "positionNumber"), [state.opponentOrder]);
@@ -668,9 +736,9 @@ export function App() {
     const rows = teamKey === "own" ? state.ownOrder : state.opponentOrder;
     const from = rows.findIndex(p => p.rowId === fromRowId);
     if (from < 0 || from >= 9 || to < 0 || to >= 9 || from === to) return;
-    const apply = () => updateTeamOrder(teamKey, current => moveRow(current,from,to), false);
+    const apply = () => updateTeamOrder(teamKey, current => moveRow(current,from,to));
     if (state.game.gameStarted) setConfirmDialog({
-      message: `試合中です。${from+1}番の選手を${to+1}番に移動しますか？`,
+      message: `${from+1}番の選手を${to+1}番に移動し、交代として記録しますか？　試合開始時の打順を直す場合は「スタメンを訂正」を使ってください。`,
       lineup: { team: teamKey, rows: moveRow(rows,from,to) },
       onConfirm: apply
     });
@@ -678,6 +746,7 @@ export function App() {
   }
 
   function requestPitchInput(type: PitchType, origin: PitchInputOrigin = "button") {
+    if (!canScore || confirmDialog) return false;
     if (!normalizeNumber(currentBatter?.jerseyNumber)) {
       const key = getCurrentBatterPromptKey(state);
       const alreadyPrompted = state.promptedBatterKeys.includes(key);
@@ -1044,7 +1113,7 @@ export function App() {
               setConfirmDialog(null);
             }}
           >
-            実行
+            {confirmDialog.confirmLabel ?? "実行"}
           </button>
         </div>
       </div>
@@ -1129,11 +1198,12 @@ export function App() {
             dragging={dragging}
             rememberOrder={!practicing && currentGameId !== sampleId && !state.game.gameStarted}
             orderSaveFailed={orderSaveFailed}
+            starterCorrection={starterCorrection}
             onClearPlayers={() => requestConfirm("自チームの選手を空欄にして、守備と左右打席を初期値に戻しますか？ チーム名とほかの試合の記録は残ります。", () => {
               setSelected(null);
               updateTeamOrder("own", blankOwnOrder, false);
             })}
-            onAddReserve={!practicing ? () => updateTeamOrder("own", addOwnReserve, false) : undefined}
+            onAddReserve={!practicing && !state.game.gameEnded ? () => updateTeamOrder("own", addOwnReserve, false) : undefined}
             ownPositionDuplicates={ownPositionDuplicates}
             opponentPositionDuplicates={opponentPositionDuplicates}
             selected={selected}
@@ -1146,8 +1216,8 @@ export function App() {
         )}
 
         {activeTab === "score" && (
-          <section className="view score-view" data-view="score" data-guide={lessonGuide}>
-            <section className="player-row" aria-label="current players">
+          <section className="view score-view" data-view="score" data-game-phase={gamePhase} data-guide={lessonGuide}>
+            <section className="player-row" inert={!canScore || !!confirmDialog} aria-label="current players">
               <div className="player-summary-card">
                 <div className="player-summary-main">
                   <div className="player-battery-panel">
@@ -1179,6 +1249,7 @@ export function App() {
             </section>
 
             <FieldStage
+              readOnly={!canScore || !!confirmDialog}
               practicing={practicing}
               thirdOut={state.game.outs + pendingFieldOuts.length >= 3}
               practiceDestination={lesson && lessonDestination(lesson)}
@@ -1216,8 +1287,9 @@ export function App() {
               onPlateActionLockChange={setPlateActionsLocked}
               />
 
-            <section className="pitch-buttons" aria-label="投球入力">
-              {([["swinging", "空振り"], ["looking", "見逃し"], ["ball", "ボール"], ["dead", "デッドボール"]] as const).map(([type, label]) => (
+            <section className="pitch-buttons" inert={!!confirmDialog} aria-label={canScore ? "投球入力" : "試合の状態"}>
+              {gamePhase === "ready" ? <button type="button" className="play-ball-button" onClick={playBall}>プレイボール</button> :
+                gamePhase === "ended" ? <strong className="game-ended-label" role="status">試合終了</strong> : ([["swinging", "空振り"], ["looking", "見逃し"], ["ball", "ボール"], ["dead", "デッドボール"]] as const).map(([type, label]) => (
                 <button
                   key={type}
                   className={type === "swinging" || type === "looking" ? `strike ${type}` : type}
@@ -1233,18 +1305,25 @@ export function App() {
               ))}
             </section>
 
-            <section className="plate-actions" data-memo={needsPlateConfirm || undefined} aria-label="plate actions">
-              {(needsPlateConfirm || historyDepth > 0) && !plateActionsLocked && (
+            <section className="plate-actions" inert={!!confirmDialog} data-game-set={showGameSet || undefined}
+              data-memo={needsPlateConfirm || undefined} aria-label="試合の操作">
+              {gamePhase === "ended" && (
+                <button className="view-results-button" type="button" onClick={() => { setOutputTeamKey(null); setActiveTab("output"); }}>
+                  スコア出力を見る
+                </button>
+              )}
+              {canScore && (needsPlateConfirm || historyDepth > 0 || showGameSet) && !plateActionsLocked && (
                 <>
                   {needsPlateConfirm ? (
                     <button className="plate-cancel-button" type="button" onClick={handleRestoreHistoryStep}>
                       キャンセル
                     </button>
                   ) : (
-                    <button className="plate-rewind-button" type="button" onClick={handleRestoreHistoryStep}>
+                    <button className="plate-rewind-button" type="button" disabled={!historyDepth} onClick={handleRestoreHistoryStep}>
                       巻き戻し
                     </button>
                   )}
+                  {showGameSet && <button className="game-set-button" type="button" onClick={requestGameSet}>ゲームセット</button>}
                   {needsPlateConfirm && (
                     <PlateMemo state={state} practicing={practiceWildPitch} onSave={memo => setState(current => ({
                       ...current, plate: { ...current.plate, memo }
@@ -1327,8 +1406,13 @@ type OrderActions = {
   selectOrderRow: (team: TeamKey, index: number, position?: string) => void;
 };
 
+type StarterCorrection = {
+  get: (team: TeamKey) => Player[];
+  apply: (team: TeamKey, rows: Player[]) => string | undefined;
+};
+
 function OrderView({
-  selected, selectOrderRow, rememberOrder, orderSaveFailed, onClearPlayers, onAddReserve,
+  selected, selectOrderRow, rememberOrder, orderSaveFailed, onClearPlayers, onAddReserve, starterCorrection,
   state,
   dragging,
   ownPositionDuplicates,
@@ -1344,6 +1428,7 @@ function OrderView({
   orderSaveFailed: boolean;
   onClearPlayers: () => void;
   onAddReserve?: () => void;
+  starterCorrection?: StarterCorrection;
   ownPositionDuplicates: Set<string>;
   opponentPositionDuplicates: Set<string>;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
@@ -1352,9 +1437,20 @@ function OrderView({
   setState: Dispatch<SetStateAction<AppState>>;
 }) {
   const [colorSide, setColorSide] = useState<TeamKey | null>(null);
+  const [editingTeam, setEditingTeam] = useState<TeamKey | null>(null);
+  function editStarters(team: TeamKey) {
+    return starterCorrection && state.game.gameStarted && (
+      <button type="button" className="starter-edit" aria-haspopup="dialog"
+        onClick={() => { setDragging(null); setEditingTeam(team); }}>
+        <Pencil/>スタメンを訂正
+      </button>
+    );
+  }
   return (
     <section className="view order-view">
       {colorSide && <TeamColorDialog side={colorSide} onClose={() => setColorSide(null)} />}
+      {editingTeam && starterCorrection && <StarterDialog team={editingTeam} correction={starterCorrection}
+        onClose={() => setEditingTeam(null)} />}
       <section className="order-team own-order" aria-label="自チームオーダー">
         <header>
           <button type="button" className="team-color-button" aria-haspopup="dialog"
@@ -1387,8 +1483,11 @@ function OrderView({
             <span>試合前のオーダーを次回も使います</span>}
           <button type="button" onClick={onClearPlayers}>選手をクリア</button>
         </div>}
+        {editStarters("own")}
+        {!rememberOrder && orderSaveFailed && <p role="alert" className="order-error">次の試合用に保存できません</p>}
         <OrderError duplicates={ownPositionDuplicates} />
         <OrderList
+          readOnly={state.game.gameEnded}
           teamKey="own"
           selected={selected}
           selectOrderRow={selectOrderRow}
@@ -1421,8 +1520,10 @@ function OrderView({
             }
           />
         </header>
+        {editStarters("opponent")}
         <OrderError duplicates={opponentPositionDuplicates} />
         <OrderList
+          readOnly={state.game.gameEnded}
           teamKey="opponent"
           selected={selected}
           selectOrderRow={selectOrderRow}
@@ -1436,6 +1537,73 @@ function OrderView({
       </section>
     </section>
   );
+}
+
+function StarterDialog({ team, correction, onClose }: {
+  team: TeamKey;
+  correction: StarterCorrection;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [rows, setRows] = useState(() => correction.get(team));
+  const [selected, setSelected] = useState<OrderActions["selected"]>(null);
+  const [dragging, setDragging] = useState<{teamKey: TeamKey; rowId: string} | null>(null);
+  const [error, setError] = useState("");
+  const duplicates = getDuplicateValues(rows.slice(0, 9), "positionNumber");
+  const invalid = duplicates.size > 0 || getDuplicateValues(rows, "jerseyNumber").size > 0;
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+
+  // Only the draft changes here. In particular, bringing in a reserve must
+  // never call the live pinch-runner or substitution handlers.
+  function change(next: Player[]) {
+    setRows(next);
+    setError("");
+  }
+  function selectRow(side: TeamKey, index: number, position?: string) {
+    const first = selected?.index;
+    setSelected(null);
+    if (position !== undefined) change(assignPosition(rows, index, position));
+    else if (first === undefined || (first !== index && first >= 9 && index >= 9)) setSelected({team:side, index});
+    else if (first !== index) change(exchangePlayers(rows, first, index));
+  }
+  function submit() {
+    const warning = correction.apply(team, rows.map((row, index) => ({
+      ...row, battingOrder: index < 9 ? String(index + 1) : "", positionNumber: index < 9 ? row.positionNumber : ""
+    })));
+    if (warning) setError(warning);
+    else onClose();
+  }
+
+  return <dialog ref={dialog} className="starter-dialog" aria-labelledby="starter-heading" onCancel={onClose}>
+    <header>
+      <h2 id="starter-heading">{team === "own" ? "自チーム" : "相手チーム"}のスタメンを訂正</h2>
+      <p>試合開始時の打順と守備を訂正します。入力済みの打席にも反映され、試合中の交代は残ります。</p>
+    </header>
+    <div className="order-team starter-content">
+      <OrderError duplicates={duplicates}/>
+      <OrderList correcting teamKey={team} rows={rows} duplicates={duplicates}
+        selected={selected} selectOrderRow={selectRow} dragging={dragging}
+        setDragging={value => { setSelected(null); setDragging(value); }}
+        reorder={(_, id, to) => {
+          const from = rows.findIndex(row => row.rowId === id);
+          if (from >= 0 && from !== to) change(moveRow(rows, from, to));
+        }}
+        updateOrderValue={(_, id, field, value) => change(rows.map(row =>
+          row.rowId === id ? {...row, [field]: field === "name" ? value : value.trim()} : row))}
+      />
+      {team === "own" && rows.length < maxOrderRows &&
+        <button type="button" className="add-reserve" onClick={() => change(addOwnReserve(rows))}>＋ 控え選手を追加</button>}
+    </div>
+    <footer>
+      {(error || invalid) && <p role="alert">{error || "重複している守備位置や背番号を確認してください。"}</p>}
+      <button type="button" onClick={onClose}>キャンセル</button>
+      <button type="button" className="starter-apply" disabled={invalid || !!dragging} onClick={submit}>訂正完了</button>
+    </footer>
+  </dialog>;
 }
 
 const positionNames = ["", "投手", "捕手", "一塁手", "二塁手", "三塁手", "遊撃手", "左翼手", "中堅手", "右翼手"];
@@ -1453,7 +1621,7 @@ function OrderError({ duplicates }: { duplicates: Set<string> }) {
 }
 
 function OrderList({
-  selected, selectOrderRow,
+  selected, selectOrderRow, correcting, readOnly,
   teamKey,
   rows,
   duplicates,
@@ -1462,6 +1630,8 @@ function OrderList({
   reorder,
   updateOrderValue
 }: OrderActions & {
+  correcting?: boolean;
+  readOnly?: boolean;
   teamKey: TeamKey;
   rows: Player[];
   duplicates: Set<string>;
@@ -1471,6 +1641,7 @@ function OrderList({
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
 }) {
   const duplicateNumbers = getDuplicateValues(rows, "jerseyNumber");
+  const swapLabel = correcting ? "入替" : "交代";
   // Keep each player's DOM subtree intact until drop. Measure untransformed
   // slots once so the dragged row never becomes its own hit-test target.
   const gesture = useRef<{
@@ -1541,8 +1712,8 @@ function OrderList({
       {duplicateNumbers.size > 0 && <p className="order-error" role="alert">
         背番号 {[...duplicateNumbers].join("・")} が重複しています
       </p>}
-      <div className="order-instructions">出場選手<span>打順は上下にスライド　守備はタップ</span></div>
-    <div className="order-list"
+      <div className="order-instructions">出場選手<span>{readOnly ? "試合終了" : "打順は上下にスライド　守備はタップ"}</span></div>
+    <div className="order-list" inert={readOnly}
       onPointerMove={event => {
         const position = dragPosition(event);
         if (position) setPreview(position);
@@ -1570,7 +1741,7 @@ function OrderList({
         const isDragging = dragging?.teamKey === teamKey && dragging.rowId === player.rowId;
         return (
           <Fragment key={player.rowId}>
-          {index === 9 && <div className="order-instructions bench-title">控え選手<span>守備欄と「交代」をタップ</span></div>}
+          {index === 9 && <div className="order-instructions bench-title">控え選手{!readOnly && <span>守備欄と「{swapLabel}」をタップ</span>}</div>}
           <div
             data-order-row={player.rowId}
             data-order-team={teamKey}
@@ -1581,7 +1752,7 @@ function OrderList({
               <button type="button" className="bench-swap" aria-pressed={active}
                 disabled={!player.name && !player.jerseyNumber}
                 onClick={e => { e.stopPropagation(); selectOrderRow(teamKey,index); }}>
-                {active ? "選択中" : "交代"}
+                {active ? "選択中" : swapLabel}
               </button>
             ) : <>
             <button
@@ -1689,7 +1860,7 @@ function renderPlacedScoreMark(original: ScoreMarkPlacement, key: string, prefs:
       data-kind={mark.kind}
       data-mark={mark.text}
       transform={`translate(${x} ${y}) scale(${scale})`}
-      aria-label={leftOnBase ? "残塁" : mark.text === "振逃" ? ("振り逃げ" + (mark.droppedStrikeCause ? " " + mark.droppedStrikeCause : "")) :
+      aria-label={leftOnBase ? "残塁" : mark.text === "振逃" ? ("振り逃げ" + (mark.droppedStrikeCause ? " " + lines[1].text : "")) :
         mark.sacrificeFly ? "犠牲フライ " + mark.text :
         mark.sacrificeBunt ? "犠牲バント " + mark.text :
         mark.text.endsWith("FC") ? "野手選択 " + mark.text :
@@ -1752,14 +1923,16 @@ function renderScorePitchSymbol(symbol: string, x: number, y: number, scale: num
   }
   // Use the same circle primitives in the live cell and PDF, independent of font support.
   if (symbol === "●") return <circle key={key} aria-label={symbol} className="score-symbol" cx={x} cy={y} r={25 * scale} />;
-  if (symbol === "◎") return (
-    <g key={key} aria-label={symbol} className="score-symbol" stroke="#111" strokeWidth={6 * scale}>
-      <circle cx={x} cy={y} r={30 * scale} fill="none" />
-      <circle cx={x} cy={y} r={15 * scale} fill="none" />
+  if (symbol === "○" || symbol === "⊗" || symbol === "◎") return (
+    <g key={key} aria-label={symbol} className="score-symbol" stroke={color} strokeWidth={6}
+      transform={`translate(${x} ${y}) scale(${scale})`}>
+      <circle r="30" fill="none" />
+      {symbol === "⊗" && <path d="M-21 -21L21 21M-21 21L21 -21" fill="none" />}
+      {symbol === "◎" && <circle r="15" fill="none" />}
     </g>
   );
   const glyph = symbol === "✕" ? "×" : symbol;
-  const size = glyph === "×" ? 108 : glyph === "○" ? 74 : glyph === "△" ? 82 : glyph === "V" ? 90 : 140;
+  const size = glyph === "×" ? 108 : glyph === "△" ? 82 : glyph === "V" ? 90 : 140;
   return (
     <ScoreInk className="score-symbol" color={color} text={glyph} x={x} y={y} key={key} size={size * scale} />
   );
@@ -2119,6 +2292,7 @@ function TitleScreen({
                 {game.id === sampleId && <span className="sample-tag">サンプル</span>}
                 {game.id === addedId && <span className="added-tag" role="status">追加済み</span>}
                 {game.date ? game.date.replace(/-/g, "/") : "日付未設定"}
+                {game.gameEnded && <span className="game-ended-tag">試合終了</span>}
               </span>
               {game.event && <span className="title-game-event">{game.event}</span>}
               <GameResult game={game} />
@@ -2137,7 +2311,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v192</small>
+      <small className="app-version">v193</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2820,6 +2994,7 @@ function RunnerScoreStrip({
 }
 
 function FieldStage({
+  readOnly,
   practicing,
   thirdOut,
   previewRunnerChoices,
@@ -2855,6 +3030,7 @@ function FieldStage({
   setFieldSelection
 }: {
   state: AppState;
+  readOnly: boolean;
   practicing: boolean;
   thirdOut: boolean;
   practiceDestination?: RunnerDestination | BatterBox | null;
@@ -2951,10 +3127,9 @@ function FieldStage({
   };
   type RunnerDrag = {
     source: RunnerSource;
-    imageSrc: string;
+    startY: number;
     x: number;
     y: number;
-    mirrored: boolean;
   };
   type RunnerAnimation = {
     contactDelay?: number;
@@ -2962,9 +3137,7 @@ function FieldStage({
     source: RunnerSource;
     from: FieldPoint;
     to: FieldPoint;
-    imageSrc: string;
-    batter: boolean;
-    mirrored: boolean;
+    fromBox?: boolean;
   };
   type ScoredRunnerVisual = {
     id: string;
@@ -3100,6 +3273,7 @@ function FieldStage({
   const droppedStrikeError = !droppedStrikeOut && state.game.runners.first?.scoreCard.droppedStrikeCause === "2-3E";
   const droppedStrikeSafe = !droppedStrikeOut && !droppedStrikeError;
   const animatingRunnerSources = new Set(runnerAnimations.map((animation) => animation.source));
+  const batterWaitMs = runnerAnimations.find(a => a.fromBox)?.contactDelay ?? 0;
   const previewHome = previewBases.includes("third") && !animatingRunnerSources.has("third");
   const ownSlot = {
     key: "own",
@@ -3268,7 +3442,7 @@ function FieldStage({
   // keyboard/mouse input and the lesson's own tap handling alone.
   useLayoutEffect(() => {
     const stage = stageRef.current;
-    if (!stage || practicing) return;
+    if (!stage || practicing || readOnly) return;
     const taps = bindSingleTap(stage, touch => {
       const button = document.elementFromPoint(touch.clientX, touch.clientY)?.closest<HTMLButtonElement>("button:enabled");
       if (!button || !stage.contains(button)) return;
@@ -3281,7 +3455,7 @@ function FieldStage({
       window.removeEventListener("orientationchange", taps.resetTap);
       taps.unbind();
     };
-  }, [practicing]);
+  }, [practicing, readOnly]);
 
   // Nodes and throw segments are in artwork pixels, while the buttons use
   // percentages. Re-anchor the in-progress play after React sizes the layer.
@@ -4779,25 +4953,16 @@ function FieldStage({
     };
   }
 
-  function getFieldRunnerImageForSource(source: RunnerSource) {
-    const runnerImageSrc = ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET;
-    if (source !== "batter") return runnerImageSrc;
-    return currentBatterIsOnBase ? runnerImageSrc : batterAsset(ownBatting);
-  }
-
   function startFieldRunnerAnimation(source: RunnerSource, destination: RunnerDestination) {
     if (destination !== "home" && source === destination) return;
 
     const id = `field-runner-${source}-${destination}-${Date.now()}`;
-    const batterFromBox = source === "batter" && !currentBatterIsOnBase;
     const animation: RunnerAnimation = {
       id,
       source,
       from: getRunnerPointForSource(source),
       to: getRunnerDestinationPoint(destination),
-      imageSrc: getFieldRunnerImageForSource(source),
-      batter: batterFromBox,
-      mirrored: batterFromBox && currentBatterBox === "left"
+      fromBox: source === "batter" && !currentBatterIsOnBase
     };
 
     setRunnerAnimations((current) => [...current.filter((runnerAnimation) => runnerAnimation.source !== source), animation]);
@@ -4807,17 +4972,13 @@ function FieldStage({
   }
 
   function buildForcedHitAdvanceAnimations(): RunnerAnimation[] {
-    const runnerImageSrc = ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET;
-    const batterImageSrc = batterAsset(ownBatting);
     const animations: RunnerAnimation[] = [
       {
         id: `advance-batter-${Date.now()}`,
         source: "batter",
         from: getTargetPoint("runner-batter"),
         to: getTargetPoint("runner-slot-first"),
-        imageSrc: batterImageSrc,
-        batter: true,
-        mirrored: currentBatterBox === "left"
+        fromBox: true
       }
     ];
 
@@ -4826,10 +4987,7 @@ function FieldStage({
         id: `advance-${base}-${Date.now()}`,
         source: base,
         from: getTargetPoint(`runner-${base}`),
-        to: getRunnerDestinationPoint(getNextRunnerDestination(base)),
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: getRunnerDestinationPoint(getNextRunnerDestination(base))
       });
     }
 
@@ -4975,8 +5133,6 @@ function FieldStage({
       phaseScores[phaseIndex].push(source);
     };
 
-    const runnerImageSrc = ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET;
-    const batterImageSrc = batterAsset(ownBatting);
     const homePoint = getHomePendingPoint();
     const phaseDuration = 360;
     const now = Date.now();
@@ -4988,10 +5144,7 @@ function FieldStage({
         id: `hr-third-0-${now}`,
         source: "third",
         from: getTargetPoint("runner-third"),
-        to: homePoint,
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: homePoint
       });
       pushPhaseScore(0, "third");
     }
@@ -5001,19 +5154,13 @@ function FieldStage({
         id: `hr-second-0-${now}`,
         source: "second",
         from: getTargetPoint("runner-second"),
-        to: getTargetPoint("runner-slot-third"),
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: getTargetPoint("runner-slot-third")
       });
       pushPhaseAnimation(1, {
         id: `hr-second-1-${now}`,
         source: "second",
         from: getTargetPoint("runner-slot-third"),
-        to: homePoint,
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: homePoint
       });
       pushPhaseScore(1, "second");
     }
@@ -5023,28 +5170,19 @@ function FieldStage({
         id: `hr-first-0-${now}`,
         source: "first",
         from: getTargetPoint("runner-first"),
-        to: getTargetPoint("runner-slot-second"),
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: getTargetPoint("runner-slot-second")
       });
       pushPhaseAnimation(1, {
         id: `hr-first-1-${now}`,
         source: "first",
         from: getTargetPoint("runner-slot-second"),
-        to: getTargetPoint("runner-slot-third"),
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: getTargetPoint("runner-slot-third")
       });
       pushPhaseAnimation(2, {
         id: `hr-first-2-${now}`,
         source: "first",
         from: getTargetPoint("runner-slot-third"),
-        to: homePoint,
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: homePoint
       });
       pushPhaseScore(2, "first");
     }
@@ -5055,36 +5193,25 @@ function FieldStage({
         source: "batter",
         from: getTargetPoint("runner-batter"),
         to: getTargetPoint("runner-slot-first"),
-        imageSrc: batterImageSrc,
-        batter: true,
-        mirrored: currentBatterBox === "left"
+        fromBox: true
       });
       pushPhaseAnimation(1, {
         id: `hr-batter-1-${now}`,
         source: "batter",
         from: getTargetPoint("runner-slot-first"),
-        to: getTargetPoint("runner-slot-second"),
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: getTargetPoint("runner-slot-second")
       });
       pushPhaseAnimation(2, {
         id: `hr-batter-2-${now}`,
         source: "batter",
         from: getTargetPoint("runner-slot-second"),
-        to: getTargetPoint("runner-slot-third"),
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: getTargetPoint("runner-slot-third")
       });
       pushPhaseAnimation(3, {
         id: `hr-batter-3-${now}`,
         source: "batter",
         from: getTargetPoint("runner-slot-third"),
-        to: homePoint,
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: homePoint
       });
       pushPhaseScore(3, "batter");
     } else if (batterBase === "first") {
@@ -5092,28 +5219,19 @@ function FieldStage({
         id: `hr-batter-1-${now}`,
         source: "batter",
         from: getTargetPoint("runner-first"),
-        to: getTargetPoint("runner-slot-second"),
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: getTargetPoint("runner-slot-second")
       });
       pushPhaseAnimation(1, {
         id: `hr-batter-2-${now}`,
         source: "batter",
         from: getTargetPoint("runner-slot-second"),
-        to: getTargetPoint("runner-slot-third"),
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: getTargetPoint("runner-slot-third")
       });
       pushPhaseAnimation(2, {
         id: `hr-batter-3-${now}`,
         source: "batter",
         from: getTargetPoint("runner-slot-third"),
-        to: homePoint,
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: homePoint
       });
       pushPhaseScore(2, "batter");
     } else if (batterBase === "second") {
@@ -5121,19 +5239,13 @@ function FieldStage({
         id: `hr-batter-2-${now}`,
         source: "batter",
         from: getTargetPoint("runner-second"),
-        to: getTargetPoint("runner-slot-third"),
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: getTargetPoint("runner-slot-third")
       });
       pushPhaseAnimation(1, {
         id: `hr-batter-3-${now}`,
         source: "batter",
         from: getTargetPoint("runner-slot-third"),
-        to: homePoint,
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: homePoint
       });
       pushPhaseScore(1, "batter");
     } else {
@@ -5141,10 +5253,7 @@ function FieldStage({
         id: `hr-batter-3-${now}`,
         source: "batter",
         from: getTargetPoint("runner-third"),
-        to: homePoint,
-        imageSrc: runnerImageSrc,
-        batter: false,
-        mirrored: false
+        to: homePoint
       });
       pushPhaseScore(0, "batter");
     }
@@ -5999,7 +6108,7 @@ function FieldStage({
     setAdvanceTarget(null);
   }
 
-  function startRunnerDrag(source: RunnerSource, imageSrc: string, event: PointerEvent<HTMLButtonElement>, mirrored = false) {
+  function startRunnerDrag(source: RunnerSource, event: PointerEvent<HTMLButtonElement>) {
     if (homeRunAnimating) return;
     if (homeRunPlayLocked || pendingBunt) return;
     if (deadBallPending) return;
@@ -6016,10 +6125,9 @@ function FieldStage({
     setManualAdvancePlay(null);
     setRunnerDrag({
       source,
-      imageSrc,
+      startY: event.clientY,
       x: event.clientX,
-      y: event.clientY,
-      mirrored
+      y: event.clientY
     });
   }
 
@@ -6124,10 +6232,13 @@ function FieldStage({
   const droppedStrikeCall = needsPlateConfirm && state.plate.result === advanceReasonLabels["dropped-third-strike"] &&
     isScorebookCurrentBatterRunner(state, state.game.runners.first);
   const last = fieldPlay.nodes[fieldPlay.nodes.length - 1];
+  const draggingBatter = runnerDrag?.source === "batter" && !currentBatterIsOnBase;
+  // A tap or a horizontal drag changes batting sides. First base is up the field.
+  const keepBat = draggingBatter && runnerDrag.y >= runnerDrag.startY - 8;
   const hint = !practicing && fieldHint({
     needsPlateConfirm, thirdOut, canRunOnThirdStrike, droppedStrikeCall,
     hasRunners: Object.values(state.game.runners).some(runner => runner && !isScorebookCurrentBatterRunner(state, runner)),
-    runnerDrag: !runnerDrag ? undefined : runnerDrag.source === "batter" && !currentBatterIsOnBase ? "box" : "runner",
+    runnerDrag: !runnerDrag ? undefined : draggingBatter ? "box" : "runner",
     choosingAdvance: Boolean(menu),
     pitchAdvancing: Boolean(pitchAdvanceRequest), deadBall: deadBallPending,
     homeRunAnimating, homeRun: homeRunPlayLocked,
@@ -6220,6 +6331,7 @@ function FieldStage({
   return (
     <section
       ref={stageRef}
+      inert={readOnly}
       style={{ "--field-icon-scale": iconScale } as CSSProperties}
       className={`field-stage ${ownBatting ? "own-batting" : "opponent-batting"}`}
       aria-label="守備位置とランナー"
@@ -6437,8 +6549,8 @@ function FieldStage({
         ref={(node) => setTargetRef("runner-slot-third", node)}
         aria-hidden="true"
       />
-      {/* Keep the batter at home until a bunt is picked up, including the start point for the run. */}
-      {showBatterRunner && !fieldPlay.zone && (
+      {/* Keep the batter in the box through the pitch, or until a bunt is picked up. */}
+      {showBatterRunner && (!fieldPlay.zone || batterWaitMs > 0) && (
       <button
         className={`batter-runner-button batter-${currentBatterBox}${isRunnerOut("batter") ? " runner-out" : ""}${
           isRunnerDecisionTarget("batter") ? " runner-decision-target" : ""
@@ -6448,9 +6560,12 @@ function FieldStage({
         type="button"
         aria-label="batter runner"
         disabled={Boolean(pendingBunt)}
-        style={getFieldAnchorStyle(`batter-box-${currentBatterBox}` as keyof typeof FIELD_IMAGE_POINTS)}
+        style={{
+          ...getFieldAnchorStyle(`batter-box-${currentBatterBox}` as keyof typeof FIELD_IMAGE_POINTS),
+          ...(batterWaitMs > 0 && { animation: `batter-wait ${batterWaitMs}ms step-end` })
+        }}
         ref={(node) => setTargetRef("runner-batter", node)}
-        onPointerDown={(event) => startRunnerDrag("batter", batterAsset(ownBatting), event, currentBatterBox === "left")}
+        onPointerDown={(event) => startRunnerDrag("batter", event)}
       >
         <img src={batterAsset(ownBatting)} alt="" />
       </button>
@@ -6484,7 +6599,7 @@ function FieldStage({
             onPointerDown={(event) => {
               if (pendingBunt) return;
               setFieldSelection(`runner-${baseKey}`);
-              startRunnerDrag(runnerSource, ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET, event);
+              startRunnerDrag(runnerSource, event);
             }}
           >
             <img className="runner-icon" src={ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET} alt="" />
@@ -6535,19 +6650,19 @@ function FieldStage({
           ...(animation.contactDelay !== undefined && {
             animationDelay: `${animation.contactDelay}ms`,
             animationDuration: `${hitRunMs}ms`,
-            animationFillMode: "both"
+            animationFillMode: animation.fromBox ? "forwards" : "both"
           }),
           left: `${animation.from.x}px`,
           top: `${animation.from.y}px`,
           "--advance-x": `${animation.to.x - animation.from.x}px`,
           "--advance-y": `${animation.to.y - animation.from.y}px`,
-          "--runner-scale-x": animation.mirrored ? "-1" : "1"
+          "--runner-scale-x": animation.fromBox ? "-1" : "1"
         } as CSSProperties & Record<"--advance-x" | "--advance-y" | "--runner-scale-x", string>;
 
         return (
           <img
-            className={`runner-auto-advance${animation.batter ? " batter-advance" : ""}${animation.mirrored ? " mirrored" : ""}`}
-            src={animation.imageSrc}
+            className={`runner-auto-advance${animation.fromBox ? " batter-advance" : ""}`}
+            src={ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET}
             alt=""
             key={animation.id}
             style={style}
@@ -6635,8 +6750,8 @@ function FieldStage({
 
       {runnerDrag && (
         <img
-          className={`runner-drag-preview${runnerDrag.mirrored ? " mirrored" : ""}`}
-          src={runnerDrag.imageSrc}
+          className={`runner-drag-preview${draggingBatter && (!keepBat || currentBatterBox === "left") ? " mirrored" : ""}`}
+          src={keepBat ? batterAsset(ownBatting) : ownBatting ? RUNNER_RED_ASSET : RUNNER_BLUE_ASSET}
           alt=""
           style={{ left: `${runnerDrag.x}px`, top: `${runnerDrag.y}px` }}
         />

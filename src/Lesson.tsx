@@ -21,6 +21,7 @@ const steps = {
   reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
   opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
   order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は打席が来たときに入力できます。背番号がわかったときに設定すればいいです。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
+  playBall: [".play-ball-button", "試合を始めよう", "「プレイボール」をタップしましょう。試合開始後に最初の打順や守備がわかったら、オーダーの「スタメンを訂正」で直せます。"],
   strike: [".pitch-buttons .looking", "最初の1球", "1番バッターはバットを振らずにストライク。下の「見逃し」をタップしましょう。"],
   saveStrike: [confirm, "1球ずつ確定", "初球で1ストライクです。「確定」をタップしましょう。間違えたときは「キャンセル」で戻せます。"],
   foul: [".foul-zone-left", "三塁側へファウル", "2球目を打って、打球が三塁線の外に落ちました。グラウンド左側の「△」をタップしましょう。"],
@@ -110,6 +111,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
   }
   if (tab === "order") return orderStep;
   if (tab === "output") return outputStep;
+  if (!state.game.gameStarted) return "playBall";
   const count = state.plate.confirmedPlayCount ?? 0;
   const runners = state.game.runners;
   switch (state.scoreLog.length) {

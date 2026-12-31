@@ -75,7 +75,7 @@ const game = shape<GameState>({
   ownScore: count, opponentScore: count, ownBattingOrder: battingOrder, opponentBattingOrder: battingOrder, battingOrder,
   currentBatterJerseyNumber: text, currentOpponentBatterJerseyNumber: text,
   currentPitcherJerseyNumber: text, currentOpponentPitcherJerseyNumber: text,
-  hitType, firstPitchEntered: bool, gameStarted: bool, runnerFirst: bool,
+  hitType, firstPitchEntered: bool, gameStarted: bool, gameEnded: flag, runnerFirst: bool,
   runners: shape({ first: base, second: base, third: base }),
   earnedRunState: optional(shape({ outs: count, actualOuts: count,
     runners: list(shape({ key: text, base: integer(0, 4), actualBase: integer(0, 4) })) }))
@@ -111,6 +111,7 @@ const snapshot: Fields<StateSnapshot> = {
   ownOrder: lineup, opponentOrder: lineup, game, plate, promptedBatterKeys: list(text), lineupChanges: optional(list(change))
 };
 const record = shape<GameRecord>({
+  openingOrders: optional(shape({ ownOrder: lineup, opponentOrder: lineup })),
   state: shape<AppState>({ ...snapshot, scoreLog: list(entry) }),
   preAtBatSnapshots: list(shape(snapshot)), currentAtBatStartSnapshot: shape(snapshot),
   notes: optional(v => object(v) && Object.values(v).every(text))

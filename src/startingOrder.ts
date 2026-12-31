@@ -30,6 +30,10 @@ export function startingOrderKey(state: AppState) {
 
 export function rememberStartingOrder(state: AppState, previous: string): string | null {
   if (state.game.gameStarted || state.plate.pinchHit || state.scoreLog.length) return previous;
+  return saveStartingOrder(state, previous);
+}
+
+export function saveStartingOrder(state: AppState, previous: string): string | null {
   const order = startingOrderKey(state);
   if (order === previous || state.ownOrder.length > maxOrderRows) return previous;
   try {

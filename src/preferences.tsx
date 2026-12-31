@@ -1,6 +1,6 @@
 import {createContext, useContext, useLayoutEffect, useState, type ReactNode} from "react";
 import {applyAppearance, themes, teamColors} from "./appearance";
-import {defaultMarks, readMarks} from "./notation";
+import {defaultMarks, marksVersion, readStoredMarks} from "./notation";
 
 const key = "dream-score.display.v1";
 export const defaultPreferences = {theme:"classic", own:"red", opponent:"blue", marks:defaultMarks};
@@ -13,7 +13,7 @@ function load(): Preferences {
     const theme = themes.find(t => t.id === value.theme)?.id ?? "classic";
     const own = teamColors.find(c => c.id === value.own)?.id ?? "red";
     const opponent = teamColors.find(c => c.id === value.opponent && c.id !== own)?.id ?? (own === "blue" ? "red" : "blue");
-    return {theme, own, opponent, marks:readMarks(value.marks)};
+    return {theme, own, opponent, marks:readStoredMarks(value.marks, value.marksVersion)};
   } catch {
     return defaultPreferences;
   }
@@ -31,7 +31,7 @@ export function PreferencesProvider({children}: {children:ReactNode}) {
   useLayoutEffect(() => applyAppearance(theme, own, opponent), [theme,own,opponent]);
   function save(next: Preferences) {
     try {
-      localStorage.setItem(key, JSON.stringify(next));
+      localStorage.setItem(key, JSON.stringify({ ...next, marksVersion }));
       preview(next);
       return true;
     } catch {

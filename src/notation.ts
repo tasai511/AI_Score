@@ -1,23 +1,23 @@
 import type { HitType } from "./types";
 import type { ScoreMarkPlacement, ScoreMarkLine, ScoreMarkVisual } from "./scorebookGeometry";
 
-// These are display choices, never scoring codes. The first choice is the original artwork.
+// The first option is the display default. Saved plays keep their original scoring codes.
 function item<K extends string>(id: K, label: string, ...options: string[]) {
   return { id, label, options };
 }
 export const markGroups = [
   {name:"投球", items:[
-    item("looking","見逃し","×","○"),
-    item("swinging","空振り","◎","二重の×（NPB）","×","○"),
-    item("ball","ボール","●","一","○"),
-    item("foul","ファウル","△","V","一"),
+    item("looking","見逃し","○","×"),
+    item("swinging","空振り","⊗","◎","二重の×（NPB）","×","○"),
+    item("ball","ボール","一","●","○"),
+    item("foul","ファウル","V","△","一"),
     item("timing","投球との対応","′ ″ ‴","’ ’’ ’’’")
   ]},
   {name:"三振と出塁",items:[
     item("calledK","見逃し三振","K","逆向きのK","SO"),
-    item("swingK","空振り三振","丸で囲んだK","K","SO"),
+    item("swingK","空振り三振","SO","丸で囲んだK","K"),
     item("drop","振り逃げ","逆向きのK","K","振逃"),
-    item("walk","四球","B","BB"),
+    item("walk","四球","4B","B","BB"),
     item("intentional","申告敬遠","IB","IBB"),
     item("dead","デッドボール","DB","HP","HBP"),
     item("interference","打撃妨害","IF2","#2","CI"),
@@ -50,7 +50,7 @@ export const markGroups = [
     item("caught","盗塁失敗","ST","CS","Cs"),
     item("ds","重盗","DS","D・S"),
     item("ts","三重盗","TS","T・S"),
-    item("passed","捕逸・暴投","PB","P","PB・WP"),
+    item("passed","捕逸・暴投","PB","WP","P","PB・WP"),
     item("balk","ボーク","BK","bk"),
     item("obstruction","走塁妨害","OB","OBS"),
     item("order","進塁させた打順","（1）～（9）","a ～ i"),
@@ -74,6 +74,28 @@ export function readMarks(input?: Partial<Marks>): Marks {
   return marks;
 }
 export const defaultMarks = readMarks();
+
+// Earlier versions saved all the marks, even when only a cap or theme changed.
+// A later explicit choice of a legacy symbol must survive the next reload.
+export const marksVersion = 2;
+const previousDefaults = {
+  looking:"×", swinging:"◎", ball:"●", foul:"△", swingK:"丸で囲んだK", walk:"B"
+};
+export function readStoredMarks(input?: Partial<Marks>, version = 1): Marks {
+  if (!input || version >= marksVersion) return readMarks(input);
+  const previous = readMarks({ ...previousDefaults, ...input });
+  const next = { ...previous };
+  for (const key of Object.keys(previousDefaults) as (keyof typeof previousDefaults)[]) {
+    if (previous[key] === previousDefaults[key]) next[key] = defaultMarks[key];
+  }
+  // A custom ○ for a ball, for example, would now collide with a called strike.
+  const pitches = ["looking","swinging","ball","foul"] as const;
+  if (new Set(pitches.map(key => next[key])).size < pitches.length) {
+    for (const key of pitches) next[key] = previous[key];
+  }
+  if (next.calledK === next.swingK) next.swingK = previous.swingK;
+  return next;
+}
 
 export function pitchSymbol(text: string, m: Marks) {
   switch (text) {
@@ -126,6 +148,7 @@ export function reserveLabel(v:ScoreMarkVisual, m:Marks, hit:HitType):ScoreMarkV
   if (v.mark.text === "l" && m.lob === "LOB") return {...v,width:302};
   if (v.decoration === "fly" && (v.mark.text.startsWith("F") ? m.foulFly : m.fly).endsWith("弧") === false) return {...v,width:352};
   if (v.mark.text === "K" && m.calledK === "SO") return {...v,width:246};
+  if (v.mark.text === "B" && m.walk !== "B") return {...v,width:260};
   return v;
 }
 

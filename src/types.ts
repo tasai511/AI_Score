@@ -151,6 +151,7 @@ export interface GameState {
   hitType: HitType;
   firstPitchEntered: boolean;
   gameStarted: boolean;
+  gameEnded?: boolean;
   runnerFirst: boolean;
   runners: BaseRunners;
 }

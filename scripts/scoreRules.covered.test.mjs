@@ -2393,6 +2393,17 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     const sampleCopy = importGame(parseGameFile(exportGame(sampleId).text));
     assert.deepEqual(storage.loadGame(sampleCopy), JSON.parse(JSON.stringify(storage.loadGame(sampleId))));
     assert.deepEqual(new Set(storage.loadGameIndex().map(g => g.id)), new Set(["live", sampleId, sampleCopy, ...copies]));
+    const ended = clone(live);
+    ended.openingOrders = { ownOrder: ended.state.ownOrder, opponentOrder: ended.state.opponentOrder };
+    ended.state.game.gameEnded = true;
+    assert.ok(storage.saveGame("closed", ended));
+    const savedEnd = parseGameFile(exportGame("closed").text);
+    const endedId = importGame(savedEnd);
+    assert.equal(storage.loadGameIndex().find(row=>row.id === endedId).gameEnded, true);
+    assert.deepEqual(storage.loadGame(endedId), savedEnd);
+    assert.deepEqual(savedEnd.openingOrders, ended.openingOrders);
+    assert.equal(savedEnd.state.game.gameEnded, true);
+    assert.equal(storage.loadGame("live").state.game.gameEnded, undefined);
   } finally { delete globalThis.window; }
 }
 
@@ -3452,13 +3463,29 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
 // Only the display changes. Replay, scoring, import and totals keep canonical
 // codes, including fields shared between the legend, UI and PDF.
 {
-  const { readMarks, markGroups, defaultMarks, displayMark, displayCode, reserveLabel, pitchSymbol } =
+  const { readMarks, readStoredMarks, marksVersion, markGroups, defaultMarks, displayMark, displayCode, reserveLabel, pitchSymbol } =
     await importTypeScript("src/notation.ts");
   const { markExamples, topicsFor } = await importTypeScript("src/scoreLegendData.ts");
   const items = markGroups.flatMap(g => g.items);
   assert.equal(new Set(items.map(i => i.id)).size, items.length);
   assert.deepEqual(readMarks({dead:123, looking:"invalid", bogus:"<svg>"}),defaultMarks);
-  const alt = readMarks(Object.fromEntries(items.map(i => [i.id,i.options[1]])));
+  const original = readMarks({looking:"×", swinging:"◎", ball:"●", foul:"△", swingK:"丸で囲んだK", walk:"B"});
+  const oldCodes = ["✕","◎","●","△"];
+  const pitches = m => oldCodes.map(code => pitchSymbol(code,m));
+  assert.deepEqual(pitches(defaultMarks),["○","⊗","一","V"]);
+  assert.deepEqual(pitches(original),["×","◎","●","△"]);
+  assert.equal(displayCode("B",defaultMarks),"4B");
+  assert.equal(displayCode("PB",defaultMarks),"PB");
+  assert.equal(displayCode("PB",readMarks({passed:"WP"})),"WP");
+  // Older installations saved all marks even for a theme-only change.
+  assert.deepEqual(readStoredMarks(original),defaultMarks);
+  assert.deepEqual(readStoredMarks({...original,walk:"BB",passed:"P",dead:"HP"}),
+    {...defaultMarks,walk:"BB",passed:"P",dead:"HP"});
+  assert.deepEqual(pitches(readStoredMarks({...original,ball:"○"})),["×","◎","○","△"]);
+  assert.equal(readStoredMarks({...original,calledK:"SO"}).swingK,"丸で囲んだK");
+  assert.deepEqual(readStoredMarks(original,marksVersion),original);
+  const alt = readMarks({...Object.fromEntries(items.map(i => [i.id,i.options[1]])),
+    looking:"○", swingK:"K", walk:"BB", passed:"P"});
   const checks = [["S","SB"],["ST","CS"],["PB","P"],["6-3E","6-E3"],["4E","E4"],["5FC","FC5"],
     ["TO","T.O"],["1-6TO","1-6T.O"],["3-1H","3-1D"],["3A","3U"],["3-1A","3-1A"],["(2)","b"],["9","9"]];
   for (const [from,to] of checks) assert.equal(displayCode(from,alt),to);
@@ -3481,10 +3508,15 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
       const visual = draw(id,m,hit);
       assert.equal(visual.mark,mark);
       assert(visual.lines.every(l => l.fontSize > 0 && Number.isFinite(l.y) && (!l.textLength || l.textLength>0)));
-      if (choice === options[0]) assert.deepEqual(visual,{...geometry.getScoreMarkVisual(mark,hit),x:0,y:0,scale:1});
-      else assert.notDeepEqual(visual,draw(id,defaultMarks,hit),id+" "+choice);
+      if (choice === original[id]) assert.deepEqual(visual,{...geometry.getScoreMarkVisual(mark,hit),x:0,y:0,scale:1});
+      else assert.notDeepEqual(visual,draw(id,original,hit),id+" "+choice);
     }
   }
+  assert.equal(draw("calledK",defaultMarks).lines[0].text,"K");
+  assert.equal(draw("swingK",defaultMarks).lines[0].text,"SO");
+  assert.equal(draw("swingK",defaultMarks).decoration,undefined);
+  assert.equal(draw("walk",defaultMarks).lines[0].text,"4B");
+  assert.equal(draw("passed",readMarks({passed:"WP"})).lines[0].text,"WP");
   assert.equal(draw("calledK",alt).lines[0].reversedK,true);
   assert.equal(draw("swingK",alt).decoration,undefined);
   assert.equal(draw("single",alt).lines[0].text,"1B8");
@@ -3494,4 +3526,110 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.deepEqual(markExamples,before);
   const guide = topicsFor(alt).flatMap(t=>t.keys.map(([label])=>label));
   for (const key of ["BB","IBB","HP","SB","CS","PH","PR","A B C D"]) assert(guide.includes(key));
+}
+
+// Correct the opening lineup without creating a substitution or rewriting the plays.
+{
+  const { getStarters, correctStarters } = await importTypeScript("src/starterCorrection.ts");
+  const { parseGameFile } = await importTypeScript("src/gameTransfer.ts");
+  const game = (state, ...starts) => ({
+    state, preAtBatSnapshots: starts.map(snapshotState), currentAtBatStartSnapshot: snapshotState(state)
+  });
+  const start = clone(data.initialState);
+  // A real substitution after Play Ball can precede even the first pitch.
+  const active = clone(start);
+  active.game.gameStarted = true;
+  const replaced = rules.updateLineup(active, "own", rules.exchangePlayers(active.ownOrder,0,9));
+  const beforePitch = game(replaced);
+  beforePitch.openingOrders = { ownOrder: active.ownOrder, opponentOrder: active.opponentOrder };
+  const early = getStarters(beforePitch, "own");
+  assert.equal(early[0].name, "川崎");
+  early[0] = {...early[0], name:"開幕選手"};
+  const rebased = correctStarters(beforePitch, "own", early).record;
+  assert.equal(rebased.state.ownOrder[0].name, "平木");
+  assert.equal(getStarters(rebased, "own")[0].name, "開幕選手");
+  assert.deepEqual(rebased.state.lineupChanges.map(c=>[c.at,c.before.playerName,c.after.playerName]), [[0,"開幕選手","平木"]]);
+  assert.equal(rebased.state.scoreLog.length,0);
+
+  const hit = confirmLoggedPlate(rules.advanceRunner({...start, plate:rules.addDelivery(start)}, "batter","hit","8"));
+  const live = game(hit, start);
+  live.state = rules.confirmPlateAppearance(rules.applyPitch(hit, "looking"));
+  const original = clone(live);
+  const rows = getStarters(live, "own");
+  const reordered = [rows[1], rows[0], ...rows.slice(2)].map((p, i) =>
+    ({...p, battingOrder:i < 9 ? String(i+1) : ""}));
+  const changed = correctStarters(live, "own", reordered, [start, hit]);
+  assert.equal(changed.conflict, undefined);
+  assert.deepEqual(live, original);
+  const { state, currentAtBatStartSnapshot, preAtBatSnapshots } = changed.record;
+  assert.equal(state.scoreLog[0].playerName, "小山");
+  assert.deepEqual(state.scoreLog[0].marks, hit.scoreLog[0].marks);
+  assert.equal(state.game.runners.first.name, "小山");
+  assert.equal(state.game.runners.first.id, hit.game.runners.first.id);
+  assert.equal(state.game.currentBatterJerseyNumber, rows[0].jerseyNumber);
+  assert.equal(state.game.strikes, 1);
+  assert.equal(state.lineupChanges?.length ?? 0, 0);
+  assert.equal(state.scoreLog[0].pinchHitFor, undefined);
+  assert.equal(preAtBatSnapshots[0].ownOrder[0].name, "小山");
+  assert.equal(currentAtBatStartSnapshot.game.runners.first.name, "小山");
+  assert.equal(changed.history[1].scoreLog[0].playerName, "小山");
+  assert.equal(changed.history[1].game.runners.first.name, "小山");
+  assert.deepEqual(state.opponentOrder, start.opponentOrder);
+
+  // The starter gets the hit. The real pinch runner stays on first and the pinch hitter keeps the strikeout.
+  const pr = rules.selectBenchRunner(hit, "first", start.ownOrder[9].rowId);
+  const ph = rules.selectBenchBatter(pr, start.ownOrder[10].rowId);
+  const saved = game(confirmLoggedPlate(applyPitches(ph, ["looking","looking","looking"])), start, ph);
+  const starters = getStarters(saved, "own");
+  assert.deepEqual(starters.slice(0,2).map(p=>p.name), ["川崎","小山"]);
+  assert.ok(correctStarters(saved, "own", rules.exchangePlayers(starters,0,9)).conflict);
+  const fixed = rules.exchangePlayers(starters,0,11);
+  fixed[1] = {...fixed[1], name:"訂正後"};
+  const revised = correctStarters(saved, "own", fixed);
+  assert.equal(revised.conflict, undefined);
+  const loaded = parseGameFile(JSON.stringify({format:"dream-score",version:1,record:revised.record}));
+  const after = loaded.state;
+  assert.equal(getStarters(loaded, "own")[0].name, "浅井");
+  assert.equal(after.game.runners.first.name, "平木");
+  assert.equal(after.scoreLog[0].playerName, "浅井");
+  assert.equal(after.scoreLog[1].playerName, "橋本");
+  assert.equal(after.scoreLog[1].pinchHitFor.playerName, "訂正後");
+  assert.equal(loaded.preAtBatSnapshots[1].plate.pinchHit.original.name, "訂正後");
+  assert.equal(after.lineupChanges.length, 1);
+  assert.deepEqual(after.lineupChanges[0].pinchRun, saved.state.lineupChanges[0].pinchRun);
+  const players = rules.getBatterHistory(after.scoreLog, "own", 1, after.lineupChanges, after).players;
+  assert.deepEqual(players.map(p=>[p.playerName,p.positions]), [["浅井",["3"]],["平木",["R"]]]);
+  assert.deepEqual(players.map(p=>rules.playerBattingTotals(after.scoreLog,p,after.lineupChanges).hits), [1,0]);
+
+  // Identify the opposing starter after the game began, preserving an actual mid-plate pitching change.
+  const opening = clone(data.initialState);
+  opening.opponentOrder[9].jerseyNumber = "32";
+  const strikeout = confirmLoggedPlate(applyPitches(opening, ["looking","looking","looking"]));
+  const count = rules.confirmPlateAppearance(rules.applyPitch(strikeout,"ball"));
+  const relief = rules.updateLineup(count,"opponent",rules.changePitcher(count.opponentOrder,9));
+  const inProgress = game(rules.confirmPlateAppearance(rules.applyPitch(relief,"looking")), opening);
+  inProgress.currentAtBatStartSnapshot = snapshotState(strikeout);
+  const visitors = getStarters(inProgress,"opponent");
+  visitors[0] = {...visitors[0],jerseyNumber:"21"};
+  const amended = correctStarters(inProgress,"opponent",visitors);
+  assert.equal(amended.conflict, undefined);
+  const corrected = amended.record.state;
+  assert.deepEqual(corrected.scoreLog[0].pitchOwners, ["21","21","21"]);
+  assert.deepEqual(corrected.plate.pitchOwners, ["21","32"]);
+  assert.equal(corrected.game.currentOpponentPitcherJerseyNumber, "32");
+  assert.equal(amended.record.currentAtBatStartSnapshot.game.currentOpponentPitcherJerseyNumber, "21");
+  assert.deepEqual(corrected.lineupChanges.map(c=>[c.before.jerseyNumber,c.after.jerseyNumber,c.defense.pitch]),
+    [["21","32",1]]);
+  const totals = rules.pitchingTotals(corrected,"own").rows;
+  assert.deepEqual([...totals].map(([id,p])=>[id,p.total,p.outs]), [["21",4,1],["32",1,0]]);
+
+  const switched = rules.updateLineup(strikeout, "opponent", rules.exchangePlayers(strikeout.opponentOrder, 4, 5));
+  const defense = game(switched, opening);
+  const fielders = getStarters(defense, "opponent");
+  assert.equal(fielders[4].positionNumber,"5");
+  fielders[4] = {...fielders[4],jerseyNumber:"54"};
+  const defended = correctStarters(defense, "opponent", fielders).record.state;
+  assert.equal(defended.opponentOrder[4].positionNumber,"6");
+  assert.deepEqual(defended.lineupChanges.map(c=>[c.before.positionNumber,c.after.positionNumber]), [["5","6"],["6","5"]]);
+  assert.equal(defended.lineupChanges[0].after.jerseyNumber,"54");
 }

@@ -757,7 +757,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
   return marks;
 }
 
-function batterRecord(player?: Player): BatterRecord {
+export function batterRecord(player?: Player): BatterRecord {
   return {
     ...(!player?.jerseyNumber && !player?.name && player?.rowId ? { unregisteredId: player.rowId } : {}),
     jerseyNumber: normalizeNumber(player?.jerseyNumber),

@@ -5,6 +5,8 @@ import { upgradeLegacyScoreLogRecord } from "./scoreRules";
 export type StateSnapshot = Omit<AppState, "scoreLog">;
 
 export interface GameRecord {
+  // Frozen at Play Ball, even when a substitution precedes the first delivery.
+  openingOrders?: Pick<AppState, "ownOrder" | "opponentOrder">;
   notes?: Record<string, string>;
   state: AppState;
   preAtBatSnapshots: StateSnapshot[];
@@ -25,6 +27,7 @@ export interface GameSummary {
   inning: number;
   half: "表" | "裏";
   gameStarted: boolean;
+  gameEnded?: boolean;
 }
 
 const INDEX_KEY = "aiscore.gameIndex";
@@ -132,7 +135,8 @@ export function buildGameSummary(id: string, state: AppState, notes: Record<stri
     opponentScore: state.game.opponentScore,
     inning: state.game.inning,
     half: state.game.half,
-    gameStarted: state.game.gameStarted
+    gameStarted: state.game.gameStarted,
+    ...(state.game.gameEnded && { gameEnded: true })
   };
 }
 
@@ -154,7 +158,7 @@ export function loadGame(id: string): GameRecord | null {
     if (id === sampleId && typeof notes.memo === "string" && notes.memo.startsWith(legacySampleIntro)) {
       notes.memo = notes.memo.slice(legacySampleIntro.length);
     }
-    return { ...record, notes };
+    return { ...record, notes, ...(parsed.openingOrders && { openingOrders: parsed.openingOrders }) };
   } catch {
     return null;
   }
