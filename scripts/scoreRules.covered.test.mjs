@@ -2336,8 +2336,31 @@ for (const slot of [0, 2]) {
   assert.ok(runner.marks.some(m => m.area === "second" && m.text === "S"));
   assert.ok(runner.marks.some(m => m.area === "third" && m.text === "WP"));
   assert.equal(rules.formatPlateMemo(runner,"表"), "");
-  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目はミットに当たって後ろへ。暴投か捕逸か迷った。");
+  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
   assert.equal(s.plate.memo, undefined);
+}
+// The lesson uses the same gap twice: a single, then a single with a relay home.
+{
+  const { advanceRunner, addDelivery, applyFieldOut, moveRunnerToDestination, applyHomeRunnerOut } = rules;
+  const single = state => advanceRunner({ ...state, plate: addDelivery(state) }, "batter", "hit", "5・6");
+  const first = confirmLoggedPlate(single(clone(data.initialState)));
+  const lead = first.game.runners.first.id;
+  // Moving the runner up on a slow roller alone does not make it a bunt.
+  for (const [fielder, bunt] of [["2", false], ["1", false], ["5", true]]) {
+    const contact = { ...first, plate: { ...addDelivery(first), bunt } };
+    const play = advanceRunner(contact, "batter", "hit", fielder);
+    const saved = confirmLoggedPlate(applyFieldOut(play, "batter", fielder + "-3", "first"));
+    assert.equal(saved.game.runners.second.id, lead);
+    assert.equal(rules.battingTotals(saved.scoreLog).sacrificeBunts, bunt ? 1 : 0);
+    if (!bunt) continue;
+    const attempt = moveRunnerToDestination(single(saved), "second", "home", "hit");
+    const tag = rules.formatBasePlay(["7", "6", "2"], "home", "tag");
+    const end = confirmLoggedPlate(applyHomeRunnerOut(attempt, "second", tag, lead));
+    assert.deepEqual([end.game.outs, end.game.ownScore], [2, 0]);
+    assert.ok(end.scoreLog[0].marks.some(m => m.area === "home" && m.text === "7-6-2 T.O"));
+    assert.equal(end.scoreLog[2].hitType, "single");
+    assert.equal(end.game.runners.first.scoreCard.hitLocation, "5・6");
+  }
 }
 // A runner steals, advances on a throw, and scores on a separate 3A.
 {

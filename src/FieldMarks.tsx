@@ -5,7 +5,7 @@ type Point = { x: number; y: number };
 export type HitZone = Point & {
   key: string;
   name: string;
-  kind: "gap" | "landing" | "bt";
+  kind: "gap" | "landing" | "bt" | "infield";
   location: string;
   angle?: number;
   /** Visual reference only. The scorer still chooses who picks up the ball. */
@@ -24,8 +24,14 @@ export const fieldZones: HitZone[] = [
   {key:"left-line", name:"左線", kind:"landing", location:"・7", x:203, y:503},
   {key:"right-line", name:"右線", kind:"landing", location:"9・", x:1051, y:503},
   {key:"bt-left", name:"三塁側バント", kind:"bt", location:"", x:507, y:923},
+  {key:"slow-roller", name:"ピッチャー前の打球", kind:"infield", location:"", x:627, y:963},
   {key:"bt-right", name:"一塁側バント", kind:"bt", location:"", x:747, y:923}
 ];
+
+// These spots set the pickup point. The next cap supplies the scoring position.
+export function infieldPickupZone(key: string | null) {
+  return fieldZones.find(zone => zone.key === key && (zone.kind === "bt" || zone.kind === "infield"));
+}
 
 export function ZoneIcon({zone}: {zone: HitZone}) {
   if (zone.kind === "bt") return <span aria-hidden="true">BT</span>;

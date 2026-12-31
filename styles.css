@@ -1401,6 +1401,14 @@ i.red {
   -webkit-tap-highlight-color:transparent;
 }
 .hit-zone.gap { width:55px; height:50px; }
+/* The three spots share the space between the pitcher and the batter. */
+.hit-zone:is(.bt, .infield) {
+  max-width: 9.4cqh;
+  max-height: 8cqh;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.hit-zone:is(.bt, .infield) > * { pointer-events: none; }
+.hit-zone.infield svg { width: min(40px, 10cqh); height: auto; }
 .hit-zone.gap path {
   stroke:#a26a3f;
   stroke-width:1.25;
@@ -1410,10 +1418,10 @@ i.red {
 .hit-zone.bt span {
   display:grid;
   place-items:center;
-  width:29px;
-  height:20px;
+  width:min(29px, 8.2cqh);
+  height:min(20px, 5.6cqh);
   color:#87421c;
-  font:800 12.6px/1 Arial,sans-serif;
+  font:800 min(12.6px, 3.6cqh)/1 Arial,sans-serif;
   letter-spacing:.2px;
   border-radius:5px;
   background:#fff1cd80;
@@ -1456,11 +1464,10 @@ i.red {
 @container (max-height: 400px) {
   .field-hint { padding-block:3px; }
 }
-/* On short fields the catcher's and center fielder's invisible hit
-   areas would extend over the marks behind them. Keep the same cap art. */
+/* Keep invisible hit areas clear of adjacent field marks without shrinking the caps. */
 @container (max-height: 320px) {
-  .field-anchor-layer :is(.pos-center, .pos-catcher) { width: 33px; height: 33px; }
-  .field-anchor-layer :is(.pos-center, .pos-catcher)::before { inset: 1px; }
+  .field-anchor-layer :is(.pos-center, .pos-catcher, .pos-pitcher) { width: 33px; height: 33px; }
+  .field-anchor-layer :is(.pos-center, .pos-catcher, .pos-pitcher)::before { inset: 1px; }
   .field-anchor-layer :is(.runner-first, .runner-third) { margin-top: -6px; }
 }
 .play-decision-bubble {
@@ -2929,12 +2936,13 @@ i.red {
   filter: none;
 }
 .score-shell .foul-zone-marker { opacity:.58; width:38px; height:38px; }
-.score-shell .foul-zone-icon ellipse, .hit-zone.landing ellipse {
+.score-shell .foul-zone-icon ellipse, .hit-zone ellipse {
   stroke:#327664;
   fill:#fff1cd80;
   stroke-width:1.06;
   stroke-opacity:.75;
 }
+.hit-zone.infield ellipse { stroke:#a26a3f; }
 .score-shell .foul-zone-marker.selected ellipse { fill: #ffca54; }
 .score-shell .field-play-line {
   filter: drop-shadow(0 1px 1px #153f3c44);
@@ -2953,6 +2961,9 @@ i.red {
   height: 56px;
   left: -3px;
   top: -4px;
+}
+@container (max-height: 400px) {
+  .score-shell .batter-runner-button img { width: 9cqh; height: 14cqh; inset: 0; }
 }
 .score-shell .runner-icon {
   width: 40px;

@@ -60,7 +60,7 @@ function lineup(team: TeamKey, rows: typeof lions | typeof tigers): Player[] {
 }
 
 export const practiceId = "practice";
-export const practiceMemo = "2球目はミットに当たって後ろへ。暴投か捕逸か迷った。";
+export const practiceMemo = "2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。";
 
 // Keep tutorial players separate from both real games and the built-in sample.
 export function practiceState() {

@@ -25,7 +25,7 @@ import type {
 import { startCorrection, mergeCorrection, restoreCorrectionLineup, restoreCorrectionPinchHitter, restoreCorrectionTieBreak } from "./correction";
 import { fieldHint } from "./fieldHints";
 import { separateThrow } from "./fieldGeometry";
-import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, ContactFlight, ThrowFlight, HIT_START_MS, type HitZone } from "./FieldMarks";
+import { fieldZones, infieldPickupZone, ZoneIcon, BallAtPoint, PitchFlight, ContactFlight, ThrowFlight, HIT_START_MS, type HitZone } from "./FieldMarks";
 import { downloadSheets } from "./scorePdf";
 import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./GameFiles";
 import { ScoreLegend } from "./ScoreLegend";
@@ -998,11 +998,11 @@ export function App() {
   }
 
   const droppedStrikeAtFirst = needsPlateConfirm ? getDroppedStrikeCall(state, pendingFieldOuts) : null;
-  // A BT needs a fielder, and provisional hits are not complete until the
+  // An infield spot needs a fielder. Provisional hits are not complete until the
   // forced advance animation has populated the runner scorecards.
   // Only lock actual contact. A cap can also receive a throw on a runner play.
   const contactPending = Boolean(droppedStrikeAtFirst === "pending" || fieldSelection?.startsWith("cover-") || fieldSelection?.startsWith("pickoff-") ||
-    fieldSelection === "pitch-cause" || fieldSelection?.startsWith("bt-") ||
+    fieldSelection === "pitch-cause" || infieldPickupZone(fieldSelection) ||
     (contactStarted && !isCurrentBatterPlateAppearanceComplete(state) &&
      !pendingFieldOuts.some(out => out.source === "batter")));
   const pendingCorrection = correctionActive && needsPlateConfirm ? pendingPlateState() : null;
@@ -1166,12 +1166,12 @@ export function App() {
   // Keep the offscreen row out of the layout until the lesson teaches the chevron.
   const hideEndRow = practicing && lesson !== "scrollToEnd" && lesson !== "gameSet" && lesson !== "confirmGameSet";
   const practiceWildPitch = lesson === "memo" || lesson === "saveWildPitch";
-  const retryHit = (reviewHit || lesson === "double" || lesson === "buntThrow" || lesson === "throw" || lesson === "unassisted") &&
+  const retryHit = (reviewHit || lesson === "buntThrow" || lesson === "throw" || lesson === "unassisted") &&
     (pendingFieldOuts.some(out => out.flyOut) || pendingFieldErrors.length > 0);
   const retryFoulCatch = lesson === "saveFoulFly" && pendingFieldOuts.length === 0;
   const lessonGuide = (() => {
     if (!lesson || showIntro || activeTab !== "score") return;
-    if (practiceWildPitch || lesson === "saveSteal" || lesson === "savePickoff") return "runner";
+    if (practiceWildPitch || lesson === "saveSteal" || lesson === "savePickoff" || lesson === "saveRelay") return "runner";
     if (retryFoulCatch || ["saveStrike", "foul", "saveFoul", "steal", "reason", "toThird", "passedBall", "selectWP", "catchFoul"].includes(lesson)) {
       return state.plate.pitches.some(Boolean) ? "pitches" : undefined;
     }
@@ -1482,7 +1482,7 @@ export function App() {
           : lesson === "runnerWP" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
-          ["saveHit","throw","unassisted","pickup","double","saveGap"].includes(lesson) && !state.game.runners.first)} />}
+          ["saveHit","throw","unassisted","double","saveGap","relayPickup"].includes(lesson) && !state.game.runners.first)} />}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
           <div className="confirm-panel">
@@ -2417,7 +2417,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v205</small>
+      <small className="app-version">v206</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2558,7 +2558,7 @@ function PlateMemo({state, practicing, onSave}: {state:AppState; practicing:bool
         <label htmlFor="plate-note" id="plate-memo-title">
           {state.game.inning}回{state.game.half}　{state.game.battingOrder}番の打席メモ
         </label>
-        {practicing && <p id="memo-guide" tabIndex={-1}>あとで見直せるように、迷った点を残します。このまま「保存」をタップしましょう。</p>}
+        {practicing && <p id="memo-guide" tabIndex={-1}>あとで見直せるように、プレーの様子を残します。このまま「保存」をタップしましょう。</p>}
         <textarea id="plate-note" ref={input} rows={practicing ? 3 : 4}
           aria-describedby={practicing ? "memo-guide" : undefined}
           onChange={practicing ? e => setHasText(Boolean(e.currentTarget.value.trim())) : undefined}
@@ -3889,7 +3889,7 @@ function FieldStage({
     };
   }
 
-  const pendingBunt = fieldZones.find(z => z.kind === "bt" && z.key === fieldSelection);
+  const pendingInfield = infieldPickupZone(fieldSelection);
   const zoneStart = fieldPlay.nodes[0];
   const pendingCover = fieldSelection?.startsWith("cover-") ? fieldSelection.slice(6) as RunnerDestination : null;
   // The advance, not a transient tap, determines the bag for a steal. A
@@ -3925,7 +3925,7 @@ function FieldStage({
 
   function selectZone(zone: HitZone) {
     if (!canSelectZone) return;
-    if (zone.kind === "bt") {
+    if (infieldPickupZone(zone.key)) {
       setContactFlight(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       setFieldSelection(zone.key);
       onFieldPlayStarted();
@@ -5701,7 +5701,7 @@ function FieldStage({
     if (homeRunAnimating || homeRunPlayLocked || deadBallPending || thirdOut || droppedStrikePending) return;
     const lastNode = fieldPlay.nodes[fieldPlay.nodes.length - 1];
     if (lastNode?.advanceReason === "runner-interference" && !pendingCover && target.kind !== "base") return;
-    if (pendingBunt && target.kind !== "position") return;
+    if (pendingInfield && target.kind !== "position") return;
     if (awaitingPickup) {
       if (target.kind === "position" && !target.marker) pickUpBall(zoneStart, target);
       return;
@@ -5756,16 +5756,17 @@ function FieldStage({
     const nodeRunnerId = target.runnerId ?? getRunnerIdForSource(runnerSource);
     setFieldSelection(target.key);
     setAdvanceTarget(null);
-    const buntPoint = pendingBunt && landingPoint(pendingBunt);
-    // BT already animated on the bunt marker. A pickup or throw takes over immediately.
-    const animateContact = !buntPoint && (shouldAutoAdvanceBatterOnHit || target.kind === "foul")
+    const pickupPoint = pendingInfield && landingPoint(pendingInfield);
+    const bunt = pendingInfield?.kind === "bt";
+    // The ball has already reached the infield spot. Only move the fielder now.
+    const animateContact = !pickupPoint && (shouldAutoAdvanceBatterOnHit || target.kind === "foul")
       && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     setContactFlight(animateContact);
-    onFieldPlayStarted(shouldAutoAdvanceBatterOnHit, Boolean(buntPoint));
-    if (buntPoint) startPositionCoverAnimation(createdNodeId, targetPoint, buntPoint);
+    onFieldPlayStarted(shouldAutoAdvanceBatterOnHit, bunt);
+    if (pickupPoint) startPositionCoverAnimation(createdNodeId, targetPoint, pickupPoint);
     if (shouldAutoAdvanceBatterOnHit) {
       // Replay a changed catch decision from contact, counting the pitch only once.
-      preForcedAdvanceRef.current = { ...state, plate: { ...addDelivery(state), ...(buntPoint && {bunt:true}) }, game: { ...state.game, gameStarted: true } };
+      preForcedAdvanceRef.current = { ...state, plate: { ...addDelivery(state), ...(bunt && {bunt:true}) }, game: { ...state.game, gameStarted: true } };
       const initialHitLocation = target.kind === "position" && target.key.endsWith("-over") ? `${target.label}+` : target.label;
       // Picking a fielder replaces the over marker before the runner may reach first.
       startForcedHitAdvanceAnimation(initialHitLocation, animateContact ? HIT_START_MS : 0,
@@ -5810,7 +5811,7 @@ function FieldStage({
           (isInitialHit && target.kind === "position") ||
           currentFoulCatchMode,
         ...(shouldDelayHomeRunDecisionBubble ? { bubbleOpen: false } : {}),
-        ...(buntPoint && { displayPoint:buntPoint, pickupPoint:buntPoint, showPositionTrail:true }),
+        ...(pickupPoint && { displayPoint:pickupPoint, pickupPoint, showPositionTrail:true }),
         ...(currentFoulCatchMode ? { displayPoint: lastNode?.point, showPositionTrail: true } : {})
       };
 
@@ -5826,7 +5827,7 @@ function FieldStage({
             fromNodeId: segmentSourceNodeId,
             toNodeId: node.id,
             from: segmentSourcePoint,
-            to: buntPoint ?? targetPoint,
+            to: pickupPoint ?? targetPoint,
             kind: segmentKind
           }
         ]
@@ -6126,7 +6127,7 @@ function FieldStage({
 
   function startRunnerDrag(source: RunnerSource, event: PointerEvent<HTMLButtonElement>) {
     if (homeRunAnimating || droppedStrikePending) return;
-    if (homeRunPlayLocked || pendingBunt || pendingCover) return;
+    if (homeRunPlayLocked || pendingInfield || pendingCover) return;
     if (deadBallPending) return;
     if (fieldPlay.nodes[0]?.kind === "foul" && !fieldPlay.nodes.some(n => n.decision === "fly-out")) return;
     if (isRunnerOut(source)) return;
@@ -6294,7 +6295,8 @@ function FieldStage({
     choosingAdvance: Boolean(advanceTarget),
     pitchAdvancing: Boolean(pitchAdvanceRequest), deadBall: deadBallPending,
     homeRunAnimating, homeRun: homeRunPlayLocked,
-    pendingBunt: Boolean(pendingBunt), awaitingPickup, outfieldCircle: fieldPlay.zone?.kind === "landing",
+    pendingBunt: pendingInfield?.kind === "bt", awaitingPickup: awaitingPickup || Boolean(pendingInfield),
+    outfieldCircle: fieldPlay.zone?.kind === "landing",
     homeRunOffered: decisionBubbles.some(({node}) => isHomeRunDecisionNode(node)),
     first: zoneStart,
     // A throw after an advance replaces the pending call at the bag.
@@ -6308,7 +6310,7 @@ function FieldStage({
   const iconScale = fieldArtBox?.iconScale ?? 1;
   const firstSegment = fieldPlay.segments[0];
   const flightTarget = contactFlight && fieldArtBox
-    ? pendingBunt ? landingPoint(pendingBunt)
+    ? pendingInfield ? landingPoint(pendingInfield)
       : firstSegment?.kind === "hit" && fieldPlay.segments.length === 1 ? firstSegment.to : null
     : null;
   // Keep the 32px cap and loose ball inside the backstop on short screens.
@@ -6344,7 +6346,7 @@ function FieldStage({
     if (flightTarget) return <ContactFlight pitcher={{x: pitchX, y: pitcherY + 10 * iconScale}}
       home={getTargetPoint("base-home")} target={insideBackstop(flightTarget)}
       scale={iconScale} onFinish={finishContactFlight} />;
-    if (pendingBunt) return <BallAtPoint point={landingPoint(pendingBunt)} picked={false}/>;
+    if (pendingInfield) return <BallAtPoint point={landingPoint(pendingInfield)} picked={false}/>;
     if (throwIndex >= 0) {
       const segment = visibleSegments[throwIndex];
       const from = insideBackstop(segment.from, 20);
@@ -6425,8 +6427,8 @@ function FieldStage({
             <path d="M 0 0 L 10 5 L 0 10 z" />
           </marker>
         </defs>
-        {pendingBunt && !flightTarget && <path className="field-play-line hit" markerEnd="url(#field-hit-arrow)"
-          d={getStraightPath(getTargetPoint("base-home"), getVisibleLineEnd(getTargetPoint("base-home"), landingPoint(pendingBunt), 20))}/>}
+        {pendingInfield && !flightTarget && <path className="field-play-line hit" markerEnd="url(#field-hit-arrow)"
+          d={getStraightPath(getTargetPoint("base-home"), getVisibleLineEnd(getTargetPoint("base-home"), landingPoint(pendingInfield), 20))}/>}
         {completedSegments.filter((segment) => segment.kind !== "run").map((segment) => {
           if (flightTarget && segment.kind === "hit") return null;
           const sourceNode = segment.fromNodeId ? fieldPlay.nodes.find((node) => node.id === segment.fromNodeId) : null;
@@ -6616,7 +6618,7 @@ function FieldStage({
         ref={(node) => setTargetRef("runner-slot-third", node)}
         aria-hidden="true"
       />
-      {/* Keep the batter in the box through the pitch, or until a bunt is picked up. */}
+      {/* Keep the batter in the box through the pitch, or until a ball in front of the plate is picked up. */}
       {showBatterRunner && (!fieldPlay.zone || batterWaitMs > 0) && (
       <button
         className={`batter-runner-button batter-${currentBatterBox}${isRunnerOut("batter") ? " runner-out" : ""}${
@@ -6626,7 +6628,7 @@ function FieldStage({
         }`}
         type="button"
         aria-label="batter runner"
-        disabled={Boolean(pendingBunt)}
+        disabled={Boolean(pendingInfield)}
         style={{
           ...getFieldAnchorStyle(`batter-box-${currentBatterBox}` as keyof typeof FIELD_IMAGE_POINTS),
           ...(batterWaitMs > 0 && { animation: `batter-wait ${batterWaitMs}ms step-end` })
@@ -6664,7 +6666,7 @@ function FieldStage({
             style={getFieldAnchorStyle(`runner-slot-${baseKey}` as keyof typeof FIELD_IMAGE_POINTS)}
             ref={(node) => setTargetRef(`runner-${baseKey}`, node)}
             onPointerDown={(event) => {
-              if (pendingBunt || pendingCover || droppedStrikePending) return;
+              if (pendingInfield || pendingCover || droppedStrikePending) return;
               if (!fieldSelection?.startsWith("pickoff-")) setFieldSelection(`runner-${baseKey}`);
               startRunnerDrag(runnerSource, event);
             }}
