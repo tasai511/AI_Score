@@ -1,18 +1,22 @@
 import { initialState } from "./data";
 import type { GameRecord, StateSnapshot } from "./persistence";
-import type { PitchType } from "./types";
+import type { BaseKey, PitchType, Player, TeamKey } from "./types";
 import {
-  addDelivery, advanceRunner, applyFieldOut, applyHomeRun, applyInitialFieldError,
+  addDelivery, advanceRunner, applyFieldOut, applyInitialFieldError,
   applyPitch, applyThrowError, buildScoreLogEntry, classifyCurrentPlay,
-  confirmPlateAppearance, moveRunnerToDestination, refreshScoreLogWithRunners,
-  selectBenchBatter, selectBenchRunner
+  confirmPlateAppearance, exchangePlayers, moveRunnerToDestination, refreshScoreLogWithRunners,
+  selectBenchBatter, selectBenchRunner, updateLineup
 } from "./scoreRules";
 
-export const sampleId = "sample";
-export const sampleEvent = "少年野球大会　決勝戦";
-// Starting nine, 2026-06-04 (no DH). Plays below are fictional.
+export const sampleId = "sample-20260604";
+export const sampleEvent = "日本生命セ・パ交流戦　第2回戦";
+
+// 2026-06-04, Koshien. Only players who appeared, in starting order then reserves.
+// https://npb.jp/scores/2026/0604/t-l-02/roster.html
 // https://npb.jp/scores/2026/0604/t-l-02/box.html
-// https://npb.jp/bis/teams/rst_l.html
+// https://npb.jp/scores/2026/0604/t-l-02/playbyplay.html
+// https://baseball.yahoo.co.jp/npb/game/2021038961/text
+// https://baseball.yahoo.co.jp/npb/game/2021038961/score?index=0110100
 const lions = [
   ["カナリオ", "25", "9", "right"],
   ["滝澤 夏央", "62", "4", "left"],
@@ -22,24 +26,49 @@ const lions = [
   ["渡部 聖弥", "8", "5", "right"],
   ["西川 愛也", "51", "8", "left"],
   ["源田 壮亮", "6", "6", "left"],
-  ["平良 海馬", "61", "1", "left"]
+  ["平良 海馬", "61", "1", "left"],
+  ["長谷川 信哉", "63", "", "right"],
+  ["篠原 響", "52", "", "right"],
+  ["古賀 悠斗", "22", "", "right"],
+  ["岩城 颯空", "20", "", "left"]
 ] as const;
+const tigers = [
+  ["立石 正広", "9", "5", "right"],
+  ["中野 拓夢", "7", "4", "left"],
+  ["森下 翔太", "1", "7", "right"],
+  ["佐藤 輝明", "8", "9", "left"],
+  ["大山 悠輔", "3", "3", "right"],
+  ["髙寺 望夢", "67", "8", "left"],
+  ["伏見 寅威", "17", "2", "right"],
+  ["熊谷 敬宥", "4", "6", "right"],
+  ["西 勇輝", "16", "1", "right"],
+  ["木下 里都", "54", "", "right"],
+  ["嶋村 麟士朗", "85", "", "left"],
+  ["門別 啓人", "30", "", "left"],
+  ["元山 飛優", "00", "", "left"],
+  ["工藤 泰成", "49", "", "right"],
+  ["及川 雅貴", "37", "", "left"],
+  ["植田 海", "62", "", "right"], // Switch hitter, appeared only as a pinch runner.
+  ["坂本 誠志郎", "12", "", "right"]
+] as const;
+
+function lineup(team: TeamKey, rows: typeof lions | typeof tigers): Player[] {
+  return rows.map(([name, jerseyNumber, positionNumber, batterBox], i) => ({
+    rowId: team + "-" + jerseyNumber, battingOrder: i < 9 ? String(i + 1) : "",
+    name, jerseyNumber, positionNumber, batterBox
+  }));
+}
+
 export const practiceId = "practice";
 export const practiceMemo = "2球目はミットに当たって後ろへ。暴投か捕逸か迷った。";
 
-// Keep examples independent of real player names, including bench players,
-// substitutions, saved snapshots and the practice score sheet.
-function exampleState(teamName: string) {
+// Keep tutorial players separate from both real games and the built-in sample.
+export function practiceState() {
   const s = structuredClone(initialState);
   const { color, colorHex, battingSide } = s.ownTeam;
-  s.ownTeam = { name: teamName, color, colorHex, battingSide };
-  const names = ["山田", "鈴木", "田中", "佐藤", "高橋", "渡辺", "中村", "小林", "加藤", "吉田", "山本", "松本", "山口", "斎藤"];
-  s.ownOrder.forEach((row, index) => { row.name = names[index] ?? `選手${index + 1}`; });
-  return s;
-}
-
-export function practiceState() {
-  const s = exampleState("自チーム");
+  s.ownTeam = { name: "自チーム", color, colorHex, battingSide };
+  const ownNames = ["山田", "鈴木", "田中", "佐藤", "高橋", "渡辺", "中村", "小林", "加藤", "吉田", "山本", "松本", "山口", "斎藤"];
+  s.ownOrder.forEach((row, index) => { row.name = ownNames[index] ?? `選手${index + 1}`; });
   s.game.inningPlateIndex = 0;
   s.opponentTeam.name = "青空スターズ";
   const names = ["青木 翼","森 颯太","大野 陸","林 悠","岡 空","木村 樹","南 蓮","和田 海","星 匠"];
@@ -53,192 +82,199 @@ export function practiceState() {
   return s;
 }
 
-// Reuse live scoring and save the real pre-at-bat situations for corrections.
+// Replay through the same rules as a live game so every cell remains editable.
 export function createSample(): GameRecord {
-  let s = exampleState("若葉クラブ");
-  s.game.inningPlateIndex = 0;
-  s.opponentTeam.name = "西武ライオンズ";
-  lions.forEach(([name, jerseyNumber, positionNumber, batterBox], i) => {
-    s.opponentOrder[i] = { ...s.opponentOrder[i], name, jerseyNumber, positionNumber, batterBox, battingOrder: String(i + 1) };
+  let s = structuredClone(initialState);
+  s.ownTeam = { name: "埼玉西武ライオンズ", shortName: "西武", color: "blue", colorHex: "#223c65", battingSide: "top" };
+  s.opponentTeam = { name: "阪神タイガース", shortName: "阪神", color: "red", colorHex: "#b48400" };
+  s.ownOrder = lineup("own", lions);
+  s.opponentOrder = lineup("opponent", tigers);
+  const openingOrders = structuredClone({ ownOrder: s.ownOrder, opponentOrder: s.opponentOrder });
+  Object.assign(s.game, {
+    gameStarted: true, inningPlateIndex: 0,
+    currentBatterJerseyNumber: "25", currentOpponentBatterJerseyNumber: "9",
+    currentPitcherJerseyNumber: "61", currentOpponentPitcherJerseyNumber: "16"
   });
-  s.game.currentOpponentBatterJerseyNumber = s.opponentOrder[0].jerseyNumber;
-  s.game.currentOpponentPitcherJerseyNumber = s.opponentOrder[8].jerseyNumber;
   const snapshots: StateSnapshot[] = [];
   function snapshot() {
     const { scoreLog, ...rest } = s;
     return structuredClone(rest);
   }
-  function pitch(type: PitchType) {
-    s = applyPitch(s, type);
-    if (!s.plate.result) s = confirmPlateAppearance(s);
-  }
-  function contact() {
-    s.plate = addDelivery(s);
-  }
-  function hit(location: string, bases = 1) {
-    s = advanceRunner(s,"batter","hit",location);
-    if (bases >= 2) s = moveRunnerToDestination(s,"batter","second","hit");
-    if (bases === 3) s = moveRunnerToDestination(s,"second","third","hit");
-  }
-  function play(code: string, memo?: string) {
-    switch (code) {
-      case "PO":
-        s = confirmPlateAppearance(applyFieldOut(s,"first","1-3 T.O","first",false,true));
-        return;
-      case "RI":
-        s = confirmPlateAppearance(advanceRunner(s,"first","runner-interference"));
-        return;
-      case "S": case "DS": case "PB": case "WP": case "BK": case "CS":
-        if (code !== "BK") s = applyPitch(s, "ball");
-        if (code === "DS") s = advanceRunner(s,"second","steal");
-        if (code === "CS") s = applyFieldOut(s,"first","CS 2-6","second");
-        else s = advanceRunner(s,code === "PB" || code === "WP" ? "second" : "first",
-          code === "WP" ? "wild-pitch" : code === "PB" ? "passed-ball" : code === "BK" ? "balk" : "steal");
-        s = confirmPlateAppearance(classifyCurrentPlay(s));
-        return;
-      case "K": pitch("looking"); break;
-      case "SK": pitch("swinging"); break;
-      case "B": pitch("ball"); break;
-      case "HP": pitch("dead"); break;
-      case "CI": s = advanceRunner(s,"batter","catcher-interference"); break;
-      case "K+": s = advanceRunner(s,"batter","dropped-third-strike"); break;
-      default:
-        contact();
-        if (code === "BT") {
-          s.plate.bunt = true;
-          s = advanceRunner(s, "first", "hit");
-          s = applyFieldOut(s, "batter", "5-3", "first");
-        } else if (code === "SF7" || code === "SF9") {
-          s = applyFieldOut(s, "batter", code[2], undefined, true);
-          s = advanceRunner(s, "third", "hit");
-        } else if (code === "HR") s = applyHomeRun(s,"9+");
-        else if (code === "2B") hit("7+",2);
-        else if (code === "3B") hit("8+",3);
-        else if (code === "E") s = applyInitialFieldError(s,"5");
-        else if (code === "TE") s = applyThrowError(advanceRunner(s,"batter","hit","6"),"6-3E","first");
-        else if (code === "DP") {
-          s = applyFieldOut(s,"first","6-4","second");
-          s = applyFieldOut(s,"batter","6-4-3","first");
-        } else if (code === "IP") {
-          // A fair ball struck the runner before it reached the second baseman.
-          // Credit the infield hit and record the runner's out without inventing a throw.
-          s = advanceRunner(s, "batter", "hit", "4");
-          s = applyFieldOut(s, "second", "アウト", "second");
-        } else if (code === "13") {
-          s = moveRunnerToDestination(s,"first","third","hit");
-          hit("9");
-        } else if (/^[789]H$/.test(code)) {
-          s = moveRunnerToDestination(s, s.game.runners.third ? "third" : "second", "home", "hit");
-          hit(code[0]);
-        } else if (/^[56789]$/.test(code)) hit(code);
-        else if (/^F[1-9]$/.test(code)) s = applyFieldOut(s,"batter",code[1],undefined,true);
-        else if (/^[1-9]-3$/.test(code)) s = applyFieldOut(s,"batter",code,"first");
-        else throw Error("Unknown sample play " + code);
+
+  // Apply double switches in one lineup update, without phantom position changes.
+  function defense(team: TeamKey, changes: [slot: number, number: string][], swapBattery = false) {
+    let rows = team === "own" ? s.ownOrder : s.opponentOrder;
+    for (const [slot, number] of changes) {
+      rows = exchangePlayers(rows, slot - 1, rows.findIndex(p => p.jerseyNumber === number));
     }
-    if (memo) s.plate.memo = memo;
+    if (swapBattery) rows = exchangePlayers(rows, rows.findIndex(p => p.positionNumber === "1"),
+      rows.findIndex(p => p.positionNumber === "2"));
+    s = updateLineup(s, team, rows);
+  }
+
+  // L/S = called/swinging strike, B = ball, F = foul, D = HBP.
+  // The final ball in play is a delivery but has no separate pitch symbol.
+  const pitches: Record<string, PitchType> = { L: "looking", S: "swinging", B: "ball", F: "foul", D: "dead" };
+  function atBat(sequence: string, contact?: () => void, caughtStealingAt?: number) {
+    snapshots.push(snapshot());
+    for (const [i, symbol] of [...sequence].entries()) {
+      s = applyPitch(s, pitches[symbol]);
+      // The public record identifies the attempt, but not the covering infielder.
+      if (i + 1 === caughtStealingAt) s = applyFieldOut(s, "first", "CS", "second");
+      if (!s.plate.result) s = confirmPlateAppearance(s);
+    }
+    if (contact) {
+      s.plate = addDelivery(s);
+      contact();
+    }
     s = refreshScoreLogWithRunners(classifyCurrentPlay(s));
     const entry = buildScoreLogEntry(s);
-    s = confirmPlateAppearance({...s, scoreLog:[...s.scoreLog,entry]});
+    // Both 一ゴロ are known grounders, but the report does not say who covered first.
+    const groundAtFirst = entry.marks.find(m => m.kind === "fielderOut" && m.text === "3" && m.flyOut === false);
+    if (groundAtFirst) groundAtFirst.grounder = true;
+    s = confirmPlateAppearance({ ...s, scoreLog: [...s.scoreLog, entry] });
   }
-  // Each tuple is one plate appearance. Pitch symbols precede the final play.
-  // 13 sends the runner from first to third. A hit ending in H scores the lead runner.
-  // S, DS, CS, PB and WP each include a ball. * = pinch hitter, R = pinch runner at third.
-  type AtBat = [sequence: string, memo?: string];
-  const halves: [AtBat[], AtBat[]][] = [
-    [[
-      ["3B"],
-      ["✕ ● 5"], ["S ● 6"], ["✕ 9"],
-      ["● F9"],
-      ["◎ ● △ △ K"], ["● ✕ 5-3"]
-    ], [
-      ["● ● ✕ ● B"], ["● DP"], ["✕ △ ● SK"]
-    ]],
-    [[
-      ["● ◎ E"], ["● BT"],
-      ["✕ 6"], ["△ ● ● 8H"], ["F8"], ["● ✕ ● △ ● B"], ["◎ ● ◎ SK"]
-    ], [
-      ["✕ ● 8"], ["S △ 9"], ["● ● ✕ 3B"],
-      ["● 5-3"], ["△ △ K"], ["✕ ● ● F9"]
-    ]],
-    [[
-      ["● ● ● B"], ["△ DP"], ["✕ ◎ ● F9"]
-    ], [
-      ["● ✕ TE"],
-      ["BK ✕ 8"], ["● F6"], ["● ◎ △ SK"], ["✕ ● △ F9"]
-    ]],
-    [[
-      ["✕ △ K+"],
-      ["CS ● 7"], ["✕ IP", "一塁走者に打球が当たり、守備妨害でアウト"], ["● ● ✕ ◎ SK"]
-    ], [
-      ["● ● 7"], ["✕ 8"], ["DS ✕ ● 9H"],
-      ["△ 2B"], ["● ✕ ● ● B"], ["8"], ["✕ △ ● 3B"],
-      ["● 5-3"], ["△ ● SF9"], ["✕ ● ● 6-3"]
-    ]],
-    [[
-      ["✕ ● 9"], ["● 13"],
-      ["△ F8"], ["✕ ● △ △ SK"], ["● ◎ 1-3"]
-    ], [
-      ["✕ HP"], ["● ● DP"], ["△ ● F7"]
-    ]],
-    [[
-      ["✕ ● 8"],
-      ["*S WP 7H", practiceMemo],
-      ["● 13"], ["✕ △ ● K"], ["● ✕ ● ● B"],
-      ["◎ ● ✕ △ △ 2B"],
-      ["● 6"], ["✕ SF7"],
-      ["● ● HR"],
-      ["✕ ● ● △ K"]
-    ], [
-      ["CI"], ["PO ✕ △ SK"],
-      ["● ✕ E"], ["RI ● F4"]
-    ]],
-    [[
-      ["● ◎ ● 6-3"], ["● ● ✕ △ ● B"], ["✕ 8"],
-      ["△ ● ◎ 3B"],
-      ["R ● SF9"],
-      ["◎ ✕ ● SK"]
-    ], [
-      ["✕ △ ● 2B"], ["● ● F9"], ["✕ 5-3"], ["△ ● △ △ ● ● K"]
-    ]]
-  ];
-  const pitchTypes: Record<string, PitchType> = { "✕":"looking", "◎":"swinging", "●":"ball", "△":"foul" };
-  for (const [i,pair] of halves.entries()) {
-    // Exchange field positions when the starter moves out and returns.
-    const relief = i === 2 || i === 3;
-    s.game.currentPitcherJerseyNumber = relief ? "5" : "10";
-    s.ownOrder[1].positionNumber = relief ? "1" : "8";
-    s.ownOrder[2].positionNumber = relief ? "8" : "1";
-    for (const half of pair) {
-      for (const [atBat, memo] of half) {
-        if (atBat.startsWith("R ")) {
-          const slot = s.game.runners.third!.battingOrder - 1;
-          const pos = s.ownOrder[slot].positionNumber;
-          s = selectBenchRunner(s, "third", s.ownOrder[10].rowId);
-          s.ownOrder[slot].positionNumber = pos;
-          s.ownOrder[10].positionNumber = "";
-        }
-        if (atBat.startsWith("*")) {
-          const pos = s.ownOrder[s.game.battingOrder-1].positionNumber;
-          s = selectBenchBatter(s,s.ownOrder[9].rowId);
-          s.ownOrder[s.game.battingOrder-1].positionNumber = pos;
-          s.ownOrder[9].positionNumber = "";
-        }
-        snapshots.push(snapshot());
-        const plays = atBat.replace(/^(?:R |\*)/, "").split(" ");
-        const result = plays.pop()!;
-        for (const code of plays) {
-          if (pitchTypes[code]) pitch(pitchTypes[code]);
-          else play(code);
-        }
-        play(result, memo);
-      }
-    }
+  function advance(base: BaseKey) {
+    s = advanceRunner(s, base, "hit");
   }
+  function hit(where: string, bases: 1 | 2 = 1) {
+    s = advanceRunner(s, "batter", "hit", where);
+    if (bases === 2) s = moveRunnerToDestination(s, "first", "second", "hit");
+  }
+  function ground(chain: string) {
+    s = applyFieldOut(s, "batter", chain, "first", false);
+  }
+  function doublePlay(fielder: "5" | "6") {
+    s = applyFieldOut(s, "first", fielder + "-4", "second");
+    ground(fielder + "-4-3");
+  }
+  function fly(position: string) {
+    s = applyFieldOut(s, "batter", position, undefined, true);
+  }
+
+  // 1st. Takizawa goes first to third on Kuwahara's single.
+  atBat("LFFBFS");
+  atBat("BLBLFBB");
+  atBat("LFFBBB", () => { s = moveRunnerToDestination(s, "first", "third", "hit"); hit("7"); });
+  atBat("BF", () => { fly("7"); advance("third"); });
+  atBat("LFBB", () => fly("7"));
+
+  atBat("BLB", () => fly("6"));
+  atBat("BL", () => hit("9"));
+  atBat("", () => doublePlay("5"));
+
+  // 2nd
+  atBat("BBBLFF", () => ground("1-3"));
+  atBat("B", () => fly("9"));
+  atBat("LFBFFFFBB", () => hit("4"));
+  atBat("LSBFFL");
+
+  atBat("LB", () => fly("8"));
+  atBat("LFBBFFFFBB");
+  atBat("", () => fly("9"));
+  atBat("LBL", () => ground("6-3"));
+
+  // 3rd. Takizawa is caught stealing on pitch two of Kuwahara's at-bat.
+  atBat("SFFBBFL");
+  atBat("LFD");
+  atBat("LBBBL", () => ground("6-3"), 2);
+
+  atBat("BFBFF", () => ground("5-3"));
+  atBat("BBLL", () => fly("5"));
+  atBat("BBFFS");
+
+  // 4th. One RBI on Nishikawa's single despite two runs scoring.
+  atBat("LBB", () => hit("7"));
+  atBat("", () => fly("9"));
+  atBat("B", () => hit("・7", 2));
+  atBat("BB", () => {
+    hit("9");
+    advance("third");
+    advance("second");
+    s = moveRunnerToDestination(s, "third", "home", "error", undefined, "9E");
+    s = moveRunnerToDestination(s, "first", "second", "error", undefined, "9E-2");
+    s.plate.memo = "ライトが打球をこぼし、本塁への送球もそれた。2人が生還し、西川は二塁へ。打点は1。";
+  });
+  atBat("LBB", () => { fly("9"); advance("second"); });
+  atBat("LBFF", () => ground("6-3"));
+
+  atBat("LB", () => hit("7"));
+  atBat("BLSFF", () => fly("9"));
+  atBat("SBFS");
+  atBat("BFLS");
+
+  // 5th
+  defense("opponent", [[9, "54"]]);
+  atBat("BFBSS");
+  atBat("LB", () => ground("5-3"));
+  atBat("BLBBFFL");
+
+  atBat("BBBLSF", () => hit("9"));
+  atBat("LSFFFS");
+  atBat("BLBFB", () => { advance("first"); ground("1-3"); });
+  s = selectBenchBatter(s, "opponent-85");
+  atBat("L", () => { s = moveRunnerToDestination(s, "second", "home", "hit"); hit("8"); });
+  atBat("BBBL", () => fly("7"));
+
+  // 6th. Shimamura stays at catcher; the pitcher moves into the seventh slot.
+  defense("opponent", [[7, "30"]], true);
+  atBat("LBFS");
+  atBat("BS", () => hit("8"));
+  atBat("BBF", () => { s = moveRunnerToDestination(s, "first", "home", "hit"); hit("7+", 2); });
+  atBat("", () => { advance("second"); ground("4-3"); });
+  atBat("B", () => ground("6-3"));
+
+  atBat("L", () => { s = applyInitialFieldError(s, "3"); });
+  atBat("BL", () => doublePlay("6"));
+  atBat("SBB", () => ground("4-3"));
+
+  // 7th
+  atBat("BBSLL");
+  atBat("BS", () => fly("4"));
+  atBat("L", () => ground("6-3"));
+
+  defense("own", [[1, "63"]]);
+  atBat("B", () => ground("4-3"));
+  atBat("L", () => ground("3"));
+  s = selectBenchBatter(s, "opponent-00");
+  atBat("BL", () => ground("6-3"));
+
+  // 8th
+  defense("opponent", [[7, "49"]]);
+  atBat("BLB", () => fly("9"));
+  atBat("FFB", () => ground("5-3"));
+  atBat("FB", () => ground("6-3"));
+
+  defense("own", [[5, "52"], [9, "22"]], true);
+  atBat("LFS");
+  atBat("BFLFS");
+  atBat("BB", () => ground("6-3"));
+
+  // 9th. The error on the throw to second loads the bases.
+  defense("opponent", [[7, "37"]]);
+  atBat("BLFBFBFFF", () => ground("6-3"));
+  atBat("BBL", () => ground("6-3"));
+  atBat("FFL");
+
+  defense("own", [[5, "20"]]);
+  atBat("BBBLB");
+  atBat("B", () => fly("9"));
+  atBat("SBBSBB");
+  atBat("BFBFFFF", () => {
+    hit("1");
+    s = applyThrowError(s, "1-4E", "first");
+  });
+  s = selectBenchRunner(s, "first", "opponent-62");
+  atBat("FBBFBFF", () => { advance("first"); ground("3"); });
+  s = selectBenchBatter(s, "opponent-12");
+  atBat("BFBSS");
+
   return {
-    state:{ ...s, game:{ ...s.game, gameEnded:true } }, preAtBatSnapshots:snapshots, currentAtBatStartSnapshot:snapshot(),
-    notes:{
-      date:"2026-06-04", event:sampleEvent, place:"青空グラウンド",
-      memo:"ホームからライトへ強い風。\n4回裏終了後、給水で5分中断。"
+    openingOrders, state: { ...s, game: { ...s.game, gameEnded: true } },
+    preAtBatSnapshots: snapshots, currentAtBatStartSnapshot: snapshot(),
+    notes: {
+      date: "2026-06-04", time: "18:00", event: sampleEvent, place: "阪神甲子園球場",
+      memo: "NPBの試合記録とスポーツナビの一球速報から再現。\n勝利投手は平良、敗戦投手は西勇。セーブは岩城。"
     }
   };
 }

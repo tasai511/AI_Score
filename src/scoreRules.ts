@@ -2980,6 +2980,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     if (result.recoveredAfterError && players.length > 2) {
       play = players[0] + "が後逸し、打球を拾った" + fielding(code.slice(2)) + "バッターは一塁でアウトになりました。";
     } else if (players.length === 1 && code.endsWith("A")) play = players[0] + "が一塁を踏み、バッターはアウトになりました。";
+    else if (result.grounder && players.length === 1) play = players[0] + "へのゴロで、バッターは一塁でアウトになりました。";
     else play = (players.length > 1 ? fielding(code) : "") + "バッターは一塁でアウトになりました。";
   } else if (hit || location) {
     play = hitDescription(hit, location) + "を打ちました。";

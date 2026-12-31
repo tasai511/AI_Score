@@ -610,7 +610,17 @@ export function App() {
     setActiveTab("output");
   }
 
-  const ownBatting = isOwnBattingNow(state);
+  // A third out prepares the next half for input. After Game Set, keep the
+  // last actual match-up on screen without changing the saved replay cursor.
+  const last = state.scoreLog[state.scoreLog.length - 1];
+  const finalPlate = gamePhase === "ended" && last?.showInningEndSlash &&
+    !state.game.inningPlateIndex && !state.game.firstPitchEntered ? last : undefined;
+  const fieldView = useMemo<AppState>(() => finalPlate ? {
+    ...state,
+    game: { ...state.game, inning: finalPlate.inning, battingOrder: finalPlate.battingOrder, outs: 3,
+      half: (state.ownTeam.battingSide === "top") === (finalPlate.teamKey === "own") ? "表" : "裏" }
+  } : state, [state, finalPlate]);
+  const ownBatting = isOwnBattingNow(fieldView);
   const battingTeamKey = getBattingTeamKey(state);
   const currentBatter = getCurrentBatter(state);
   const currentOwnBatter = getCurrentOwnBatter(state);
@@ -1119,12 +1129,14 @@ export function App() {
     closeDialog();
   }
 
-  const batterText = ownBatting
+  const batterText = finalPlate
+    ? `${finalPlate.battingOrder}番 ${finalPlate.playerName || formatJerseyNumber(finalPlate.jerseyNumber) || "未登録"}`
+    : ownBatting
     ? `${state.game.battingOrder}番 ${currentOwnBatter?.name.trim() || formatJerseyNumber(currentOwnBatter?.jerseyNumber) || "未登録"}`
     : `${state.game.battingOrder}番 ${formatPlayerLabel(currentOpponentBatter, state.game.currentOpponentBatterJerseyNumber) || "未登録"}`;
-  const activePitcher = pitcherNumber(state);
-  const pitchCount = useMemo(() => pitchingTotals(state, battingTeamKey, correctionActive).rows.get(activePitcher)?.total ?? 0,
-    [state, battingTeamKey, activePitcher, correctionActive]);
+  const activePitcher = pitcherNumber(fieldView);
+  const pitchCount = useMemo(() => pitchingTotals(state, finalPlate?.teamKey ?? battingTeamKey, correctionActive).rows.get(activePitcher)?.total ?? 0,
+    [state, finalPlate, battingTeamKey, activePitcher, correctionActive]);
   const pitcherText = ownBatting
     ? formatPlayerLabel(opponentPitcher, state.game.currentOpponentPitcherJerseyNumber) || "?"
     : formatPlayerLabel(currentPitcher, state.game.currentPitcherJerseyNumber) || "?";
@@ -1293,7 +1305,7 @@ export function App() {
                       </button>
                     </div>
                   </div>
-                  <ScoreCell state={state} pendingOuts={pendingFieldOuts}
+                  <ScoreCell state={state} finalPlate={finalPlate} pendingOuts={pendingFieldOuts}
                     hasFieldError={pendingFieldErrors.length > 0} ghostEntry={correctionGhostEntry} />
                 </div>
                 <RunnerScoreStrip state={state} baseState={runnerScoreBaseState} pendingOuts={pendingFieldOuts} pendingErrors={pendingFieldErrors}
@@ -1305,10 +1317,10 @@ export function App() {
             <FieldStage
               readOnly={!canScore || !!confirmDialog}
               practicing={practicing}
-              thirdOut={state.game.outs + pendingFieldOuts.length >= 3}
+              thirdOut={fieldView.game.outs + pendingFieldOuts.length >= 3}
               practiceDestination={lesson && lessonDestination(lesson)}
               practiceFoulCatch={lesson === "saveFoulFly"}
-              state={state}
+              state={fieldView}
               pitchCount={pitchCount}
               displayOwnScore={scoreBoardState.game.ownScore}
               displayOpponentScore={scoreBoardState.game.opponentScore}
@@ -2387,7 +2399,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v203</small>
+      <small className="app-version">v204</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2924,6 +2936,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
 
 function ScoreCell({
   state,
+  finalPlate,
   pendingOuts = [],
   hasFieldError = false,
   ghostEntry = null
@@ -2932,15 +2945,16 @@ function ScoreCell({
   pendingOuts?: PendingFieldOut[];
   hasFieldError?: boolean;
   ghostEntry?: ScoreLogEntry | null;
+  finalPlate?: ScoreLogEntry;
 }) {
-  const hitType = state.game.hitType;
-  const marks = buildCurrentScoreCellMarks(state, pendingOuts, hasFieldError);
-  const showInningEndSlash = shouldShowScorebookInningEndSlash(state, pendingOuts);
+  const hitType = finalPlate?.hitType ?? state.game.hitType;
+  const marks = finalPlate?.marks ?? buildCurrentScoreCellMarks(state, pendingOuts, hasFieldError);
+  const showInningEndSlash = finalPlate?.showInningEndSlash ?? shouldShowScorebookInningEndSlash(state, pendingOuts);
   return (
     <article className="score-cell" aria-label="current score cell">
       <ScoreMatrixGraphic
         marks={marks}
-        batterChangeAfterPitch={state.plate.pinchHit ? state.plate.pinchHit.afterPitch ?? 0 : undefined}
+        batterChangeAfterPitch={finalPlate?.pinchHitAfterPitch ?? (state.plate.pinchHit ? state.plate.pinchHit.afterPitch ?? 0 : undefined)}
         hitType={hitType}
         className="score-matrix-current"
         showInningEndSlash={showInningEndSlash}
@@ -3429,12 +3443,14 @@ function FieldStage({
   const ownSlot = {
     key: "own",
     name: state.ownTeam.name === initialState.ownTeam.name
-      ? getBroadcastTeamName(state.ownTeam.name) : state.ownTeam.name.trim() || "自チーム",
+      ? getBroadcastTeamName(state.ownTeam.name)
+      : (state.ownTeam.shortName && state.ownTeam.name.includes(state.ownTeam.shortName)
+          ? state.ownTeam.shortName : state.ownTeam.name.trim() || "自チーム"),
     score: displayOwnScore
   };
   const opponentSlot = {
     key: "opponent",
-    name: getBroadcastTeamName(getOpponentName(state)),
+    name: state.opponentTeam.shortName || getBroadcastTeamName(getOpponentName(state)),
     score: displayOpponentScore
   };
   const slots = state.ownTeam.battingSide === "top" ? [ownSlot, opponentSlot] : [opponentSlot, ownSlot];

@@ -2435,66 +2435,67 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(new Set(roster.map(p => p.jerseyNumber)).size, roster.length);
     const practice = sample.practiceState();
     assert.equal(practice.ownTeam.name,"自チーム");
-    assert.equal(state.ownTeam.name,"若葉クラブ");
+    assert.equal(state.ownTeam.name,"埼玉西武ライオンズ");
     assert.doesNotMatch(JSON.stringify([practice, game]) + await readFile("src/Lesson.tsx", "utf8"),
       /ドリーム|東村山|higashimurayama-dream/);
-    assert.deepEqual(preAtBatSnapshots[0].ownOrder,practice.ownOrder);
+    assert.deepEqual(game.openingOrders.ownOrder, preAtBatSnapshots[0].ownOrder);
+    assert.deepEqual(game.openingOrders.opponentOrder, preAtBatSnapshots[0].opponentOrder);
     assert.deepEqual(practice.ownOrder.map(p=>p.name).slice(0,3), ["山田","鈴木","田中"]);
     assert.equal(new Set(practice.ownOrder.map(p=>p.name)).size, roster.length);
     const examples = JSON.stringify([practice, game]) + await readFile("src/ScoreLegend.tsx", "utf8") +
       await readFile("src/scoreLegendData.ts", "utf8") + await readFile("src/Lesson.tsx", "utf8");
     for (const player of roster) assert.ok(!examples.includes(player.name), "real name in example: " + player.name);
-    assert.ok(log.some(e=>e.teamKey==="own" && e.battingOrder===9 && e.playerName===practice.ownOrder[8].name && e.jerseyNumber==="14"));
-    assert.ok(log.some(e=>e.calledStrikeout && rules.explainAtBat(e).play.includes("見逃し三振")));
-    assert.ok(log.some(e=>e.marks.some(m=>m.text==="SK") && rules.explainAtBat(e).play.includes("空振り三振")));
-    assert.equal(storage.loadGameIndex()[0].opponentTeamName, "西武ライオンズ");
-    const nine = state.opponentOrder.slice(0,9);
-    assert.equal(nine.map(p=>p.positionNumber).join(""), "947325861");
-    assert.deepEqual(nine.map(p=>p.jerseyNumber), ["25","62","7","26","10","8","51","6","61"]);
-    for (const e of log.filter(e=>e.teamKey==="opponent")) {
-      const p = nine[e.battingOrder-1];
-      assert.deepEqual([e.playerName,e.positionNumber,e.jerseyNumber,e.batterBox], [p.name,p.positionNumber,p.jerseyNumber,p.batterBox]);
-    }
-    assert.deepEqual([...new Set(log.filter(e=>e.teamKey==="own").flatMap(e=>e.pitchOwners))], ["61"]);
-    assert.ok(preAtBatSnapshots.every(s=>s.game.currentOpponentPitcherJerseyNumber==="61"));
+    assert.deepEqual([game.notes.date, game.notes.time, game.notes.place], ["2026-06-04", "18:00", "阪神甲子園球場"]);
+    assert.equal(storage.loadGameIndex()[0].opponentTeamName, "阪神タイガース");
+    const {ownOrder,opponentOrder} = game.openingOrders;
+    assert.deepEqual(ownOrder.slice(0,9).map(p=>p.jerseyNumber), ["25","62","7","26","10","8","51","6","61"]);
+    assert.deepEqual(opponentOrder.slice(0,9).map(p=>p.jerseyNumber), ["9","7","1","8","3","67","17","4","16"]);
+    assert.equal(ownOrder.map(p=>p.positionNumber).join(""), "947325861");
+    assert.equal(opponentOrder.map(p=>p.positionNumber).join(""), "547938261");
+    assert.equal(log.length,69);
     assert.equal(preAtBatSnapshots.length,log.length);
-    assert.equal(new Set(log.map(rules.getScoreLogKey)).size,77);
+    assert.equal(new Set(log.map(rules.getScoreLogKey)).size,69);
     for (const [i,entry] of log.entries()) {
-      assert.equal(rules.getCurrentScoreLogKey(preAtBatSnapshots[i]),rules.getScoreLogKey(entry));
+      const snap = preAtBatSnapshots[i];
+      assert.equal(rules.getCurrentScoreLogKey(snap), rules.getScoreLogKey(entry));
+      const own = entry.teamKey === "own";
+      const player = (own ? snap.ownOrder : snap.opponentOrder)[entry.battingOrder - 1];
+      assert.deepEqual([entry.playerName,entry.jerseyNumber,entry.batterBox], [player.name,player.jerseyNumber,player.batterBox]);
+      assert.deepEqual([...new Set(entry.pitchOwners)], [own ? snap.game.currentOpponentPitcherJerseyNumber : snap.game.currentPitcherJerseyNumber]);
     }
-    assert.deepEqual(rules.recountScoresFromLog(log), {own:12,opponent:9});
-    assert.equal(rules.getDoublePlayParts(log).size,6);
-    assert.ok(log.some(e=>e.pinchHitFor && e.inning===6));
-    assert.deepEqual(log.filter(e=>e.teamKey==="own" && e.inningPlateIndex===9).map(e=>e.inning),[6]);
-    // Sample notes must stay with their individual at-bats, even after a substitution.
-    assert.equal(game.notes["own-1"], undefined);
-    const runner = log.find(e => e.teamKey === "own" && e.inning === 2 && e.battingOrder === 8);
-    const bunt = log.find(e => e.teamKey === "own" && e.inning === 2 && e.battingOrder === 9);
-    assert.ok(bunt.marks.some(m => m.sacrificeBunt && m.text === "5-3"));
-    assert.deepEqual(rules.explainAtBat(runner, 0, log).moves, [
-      "9番の犠牲バントで二塁に進みました。",
-      "2番のバッターがセンターにヒットを打ち、ホームに帰りました。"
-    ]);
-    assert.ok(log.some(e => e.marks.some(m => m.sacrificeFly)));
-    assert.ok(state.lineupChanges.some(c => c.pinchRun && c.pinchRun.base === "third"));
-    const notes = log.filter(e => e.memo);
-    assert.deepEqual(notes.map(e => [e.teamKey, e.inning, e.battingOrder]), [["own",4,2], ["own",6,1]]);
-    const [interference, wildPitch] = notes;
-    assert.match(interference.memo, /守備妨害/);
-    assert.equal(interference.hitType, "single");
-    const retired = log[log.indexOf(interference) - 1];
-    assert.ok(retired.marks.some(m => m.kind === "out" && m.text === "II"));
-    assert.ok(!retired.marks.some(m => m.text === "6-4"));
-    assert.ok(wildPitch.pinchHitFor);
-    assert.match(wildPitch.memo, /暴投/);
-    assert.ok(log[log.indexOf(wildPitch) - 1].marks.some(m => m.area === "third" && m.text === "WP"));
-    assert.equal(rules.formatPlateMemo(wildPitch,"表"), "6回表①: " + wildPitch.memo);
-    assert.ok(preAtBatSnapshots.every(s => !s.plate.memo));
-    for (const team of ["own","opponent"]) {
+    assert.deepEqual(rules.recountScoresFromLog(log), {own:4,opponent:2});
+    assert.equal(rules.getDoublePlayParts(log).size,4);
+    assert.ok(log[3].marks.some(m=>m.sacrificeFly));
+    assert.ok(log[17].marks.some(m=>m.text==="CS" && m.timing===1));
+    assert.equal(log[18].steps[1].timing,1);
+    assert.deepEqual(log.filter(e=>e.pinchHitFor).map(e=>e.jerseyNumber),["85","00","12"]);
+    assert.ok(state.lineupChanges.some(c => c.pinchRun?.base==="first" && c.after.jerseyNumber==="62"));
+    assert.deepEqual(log.filter(e=>e.memo),[log[25]]);
+    assert.match(log[25].memo,/打点は1/);
+    assert.equal(rules.formatPlateMemo(log[25],"表"), "4回表⑦: " + log[25].memo);
+    assert.ok(preAtBatSnapshots.every(s=>!s.plate.memo));
+    for (const [i,code] of [[7,"5-4-3"],[24,"9E"],[25,"9E-2"],[45,"3E"],[46,"6-4-3"],[66,"1-4E"]])
+      assert.ok(log[i].marks.some(m=>m.text===code),code);
+    assert.match(rules.explainAtBat(log[67]).play,/ファーストへのゴロ/);
+    const rbi = rules.runsBattedIn(log);
+    assert.deepEqual(log.flatMap((e,i)=>rbi.get(rules.getScoreLogKey(e)) ? [i] : []), [3,25,38,42,67]);
+    // Box score by batting side. Each row lists the opposing pitcher, pitches,
+    // outs, batters, hits, strikeouts, walks, hit batters, runs and earned runs.
+    for (const [team,innings,batting,pitchers] of [
+      ["own",[1,0,0,2,0,1,0,0,0],[35,32,4,7,3,8,1,1,1],[
+        ["16",88,12,18,5,3,1,1,3,2],["54",15,3,3,0,2,0,0,0,0],["30",24,6,8,2,2,0,0,1,1],
+        ["49",11,3,3,0,0,0,0,0,0],["37",17,3,3,0,1,0,0,0,0]]],
+      ["opponent",[0,0,0,0,1,0,0,0,1],[34,31,2,4,2,7,3,0,0],[
+        ["61",101,21,25,4,4,1,0,1,1],["52",11,3,3,0,2,0,0,0,0],["20",34,3,6,0,1,2,0,1,0]]]
+    ]) {
       const entries = log.filter(e=>e.teamKey===team);
-      assert.equal(entries.filter(e=>e.showInningEndSlash).length,7);
-      assert.ok(entries.some(e=>e.inningPlateIndex===9));
-      assert.equal(rules.pitchingTotals(state,team).sum.outs,21);
+      assert.equal(entries.filter(e=>e.showInningEndSlash).length,9);
+      assert.deepEqual(innings.map((_,i)=>entries.filter(e=>e.inning===i+1 && e.marks.some(m=>m.kind==="score")).length),innings);
+      const b = rules.battingTotals(entries);
+      assert.deepEqual([b.appearances,b.atBats,b.runs,b.hits,b.rbi,b.strikeouts,b.walks,b.hbp,b.sacrificeFlies],batting);
+      const totals = rules.pitchingTotals(state,team);
+      assert.equal(totals.sum.outs,27);
+      assert.deepEqual([...totals.rows].map(([n,p])=>[n,p.total,p.outs,p.batters,p.hits,p.strikeouts,p.walks,p.hbp,p.runs,p.earned]),pitchers);
     }
     assert.equal(map.size,0);
     assert.equal(storage.saveGame(sample.practiceId,game),false);
@@ -2502,7 +2503,20 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     const fresh = sample.practiceState();
     storage.saveGame("real",{state:fresh,preAtBatSnapshots:[],currentAtBatStartSnapshot:storage.stripScoreLog(fresh)});
     const before = map.get("aiscore.game.real");
-    assert.match(game.notes.memo, /給水/);
+    assert.match(game.notes.memo, /NPB/);
+    const old = makeWalkGame(1);
+    old.notes = {event:"少年野球大会　決勝戦",memo:"追記"};
+    old.state.ownOrder[4].name = "編集済み";
+    assert.ok(storage.saveGame("sample",old));
+    const previous = map.get("aiscore.game.sample");
+    const legacy = storage.loadGame("sample");
+    assert.equal(legacy.notes.memo,"追記");
+    assert.equal(legacy.state.ownOrder[4].name,"編集済み");
+    assert.doesNotMatch(JSON.stringify(legacy), /東村山|ドリーム/);
+    assert.match(storage.loadGameIndex().find(g=>g.id==="sample").event,/旧サンプル/);
+    assert.equal(map.get("aiscore.game.sample"),previous);
+    storage.deleteGame("sample");
+    assert.equal(storage.loadGame(sample.sampleId).state.scoreLog.length,69);
     game.notes.memo = "西武の先発メンバーは6月4日の阪神戦と同じです。試合内容は架空です。\nマスをタップすると打席の解説が読めます。\n追加した試合メモ";
     storage.saveGame(sample.sampleId,game);
     assert.equal(storage.loadGame(sample.sampleId).notes.memo,"追加した試合メモ");
@@ -2767,8 +2781,6 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   different.game.inning++;
   assert.equal(restoreCorrectionLineup(different,kept,withSubs.preAtBatSnapshots),different);
 
-  const original = createSample();
-  const saved = clone(original);
   const hit = (state, dir) => rules.advanceRunner({...state, plate:rules.addDelivery(state)}, "batter", "hit", dir);
   const revise = (game, i, play) => {
     const edit = startCorrection(game, i);
@@ -2838,6 +2850,29 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   const withIB = sequence(declare,plays.single,declare);
   assert.deepEqual(summary(revise(sequence(plays.walk,plays.single,declare),0,declare).record),summary(withIB));
   assert.deepEqual(summary(revise(withIB,2,plays.walk).record),summary(sequence(declare,plays.single,plays.walk)));
+  // Exercise editing a real completed sample through all later substitutions.
+  const example = createSample();
+  const editedExample = revise(example, 2, s => hit(rules.moveRunnerToDestination(s,"first","third","hit"),"8"));
+  assert.equal(editedExample.conflict,undefined);
+  assert.deepEqual(rules.recountScoresFromLog(editedExample.record.state.scoreLog),{own:4,opponent:2});
+  assert.deepEqual(editedExample.record.state.scoreLog.slice(3),example.state.scoreLog.slice(3));
+
+  // An independent inning with a steal, a three-base hit and a double play.
+  const takePitch = (s,type) => rules.confirmPlateAppearance(rules.applyPitch(s,type));
+  const original = sequence(
+    s=>rules.moveRunnerToDestination(rules.moveRunnerToDestination(hit(s,"8+"),"batter","second","hit"),"second","third","hit"),
+    s=>hit(takePitch(takePitch(s,"looking"),"ball"),"5"),
+    s=>hit(rules.applyPitch(rules.confirmPlateAppearance(rules.classifyCurrentPlay(
+      rules.advanceRunner(rules.applyPitch(s,"ball"),"first","steal"))),"ball"),"6"),
+    s=>hit(rules.applyPitch(s,"looking"),"9"),
+    s=>rules.applyFieldOut(s,"batter","9",undefined,true),
+    plays.strikeout, plays.strikeout,
+    plays.walk,
+    s=>rules.applyFieldOut(rules.applyFieldOut(s,"first","6-4","second"),"batter","6-4-3","first"),
+    plays.strikeout
+  );
+  original.state.game.gameEnded = true;
+  const saved = clone(original);
   // Change the opening triple to a double and steal third on the next
   // batter's first strike, then retain his original ball, hit and RBI.
   const firstEdit = startCorrection(original, 0);
@@ -3012,7 +3047,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   assert.deepEqual(marks(changed,1), ["","9","","S","","(3)","(4)","l"]);
   assert.deepEqual(changed.state.scoreLog.slice(2), original.state.scoreLog.slice(2));
   assert.deepEqual(changed.state.scoreLog[0],original.state.scoreLog[0]);
-  assert.equal(changed.state.game.ownScore,12);
+  assert.equal(changed.state.game.ownScore,1);
   const second = revise(changed, 2, s => {
     s = rules.advanceRunner(rules.applyPitch(s,"ball"), "first","passed-ball");
     return hit(rules.confirmPlateAppearance(rules.classifyCurrentPlay(s)),"8");
