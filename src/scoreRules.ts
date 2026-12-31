@@ -662,7 +662,10 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
     attempted.playGroup === pendingOut.playGroup || isCaughtStealingResult(pendingOut.resultLabel))
     ? pendingOut?.destination : undefined;
 
-  if (isBatterFieldOutResult(result)) {
+  if (runner.scoreCard.tieBreakBase) {
+    // A placed runner has no plate result or path to the starting base.
+    marks.push({ kind: "note", text: "TR", area: runner.scoreCard.tieBreakBase });
+  } else if (isBatterFieldOutResult(result)) {
     marks.push({
       kind: "fielderOut",
       text: result,
@@ -828,6 +831,14 @@ export function updateLineup(state: AppState, team: TeamKey, rows: Player[], rec
   if (pitcher || before.some(p => p.positionNumber === "1")) {
     next.game[own ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"] = pitcher?.jerseyNumber ?? "";
   }
+  // Automatic placements happen at the change of sides. The defensive team
+  // can still choose its opening pitcher before the first play of this half.
+  if (team !== getBattingTeamKey(state) && state.game.tieBreakInning && state.game.inningPlateIndex === 2 &&
+      noPlayYet(state) && pitcherNumber(next) !== pitcherNumber(state)) {
+    const openingPitcher = pitcherNumber(next);
+    next.scoreLog = state.scoreLog.map(entry => entry.tieBreakBase && entry.teamKey !== team && entry.inning === state.game.inning
+      ? { ...entry, tieBreakPitcher: openingPitcher } : entry);
+  }
   if (team === getBattingTeamKey(state) && state.plate.pinchHit && state.plate.pinchHit.incomingId !== batter?.rowId) {
     next.plate = { ...state.plate, pinchHit: undefined };
   }
@@ -918,7 +929,7 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
   const players: (BatterRecord & { positions: string[]; fieldedAt?: string[] })[] = [];
   let pinchPlayer: { player: BatterRecord; at: number } | undefined;
   const defendedSincePinch = (end: number) => pinchPlayer &&
-    entries.slice(pinchPlayer.at, end).some(e => e.teamKey !== team);
+    entries.slice(pinchPlayer.at, end).some(e => e.teamKey !== team && !e.tieBreakBase);
   function add(player: BatterRecord, pinch?: "H" | "R", fieldedAt?: string, keepUnknown = false) {
     const key = batterKey(player);
     if (!key && !keepUnknown) return;
@@ -983,11 +994,13 @@ export function getPitcherChanges(state: AppState, batting: TeamKey) {
   const changes = new Map<string, PitcherChange[]>();
   let previous = "";
   for (const { entry, index } of getLatestScoreLogEntries(state.scoreLog)) {
-    if (entry.teamKey !== batting) continue;
+    if (entry.teamKey !== batting || entry.tieBreakBase) continue;
     // Re-selecting a pitcher before a delivery replaces the previous selection.
     const recorded = new Map<number, BatterRecord>();
+    const start = entry.inningPlateIndex === 2 && state.scoreLog[index - 1]?.tieBreakBase === "first"
+      ? index - 2 : index;
     for (const c of state.lineupChanges ?? []) {
-      if (c.team !== batting && c.at === index && c.defense?.inning === entry.inning && c.after.positionNumber === "1") {
+      if (c.team !== batting && c.at >= start && c.at <= index && c.defense?.inning === entry.inning && c.after.positionNumber === "1") {
         recorded.set(c.defense.pitch, c.after);
       }
     }
@@ -1018,10 +1031,16 @@ export function getPitcherChanges(state: AppState, batting: TeamKey) {
   return changes;
 }
 
+/** TR occupies two cells on paper but neither runner has taken a turn at bat. */
+export function battingTrip(entry: ScoreLogEntry, tieBreakInning?: number) {
+  const offset = tieBreakInning && entry.inning >= tieBreakInning ? 2 : 0;
+  return Math.floor(Math.max(0, (entry.inningPlateIndex ?? 0) - offset) / 9) + 1;
+}
+
 /** Read the memo from the actual plate, never from the current occupant of the slot. */
-export function formatPlateMemo(entry: ScoreLogEntry, half: "表" | "裏") {
+export function formatPlateMemo(entry: ScoreLogEntry, half: "表" | "裏", tieBreakInning?: number) {
   if (!entry.memo) return "";
-  const trip = Math.floor((entry.inningPlateIndex ?? 0) / 9) + 1;
+  const trip = battingTrip(entry, tieBreakInning);
   const batter = "①②③④⑤⑥⑦⑧⑨"[entry.battingOrder - 1] ?? entry.battingOrder + "番";
   return entry.inning + "回" + half + batter + (trip > 1 ? "（" + trip + "巡目）" : "") + ": " + entry.memo;
 }
@@ -1096,7 +1115,7 @@ function appendLaterAdvanceOriginNotes(marks: ScoreCellMark[], scoreAdvances: Ru
 
 const rbiAdvanceReasons = new Set<AdvanceReason>(["hit", "walk", "intentional-walk", "dead-ball", "catcher-interference", "fielder-choice"]);
 
-/** Each nine appearances in one half-inning occupy one scorebook column. */
+/** Each nine scorebook slots (including TR) in a half-inning occupy one column. */
 export function getScorebookColumn(appearanceIndex = 0) {
   return Math.floor(appearanceIndex / 9);
 }
@@ -1578,8 +1597,10 @@ function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceRe
     ? nextTiming(state) : undefined;
   const scoreAdvances = runner.scoreAdvances ?? [];
   const existingDestinations = new Set(scoreAdvances.map((advance) => advance.destination));
+  const startRank = runnerProgressRank[runner.scoreCard.tieBreakBase ?? "batter"];
   const nextAdvances = runnerDestinationOrder
-    .filter((nextDestination) => runnerProgressRank[nextDestination] <= runnerProgressRank[destination] && !existingDestinations.has(nextDestination))
+    .filter((nextDestination) => runnerProgressRank[nextDestination] > startRank &&
+      runnerProgressRank[nextDestination] <= runnerProgressRank[destination] && !existingDestinations.has(nextDestination))
     .map((nextDestination) => ({
       destination: nextDestination,
       reason,
@@ -2218,6 +2239,13 @@ function projectEarnedRuns(state: AppState) {
     if (r.actualBase === 4) record(r.key, progress(r.base, 0), 4);
   }
   for (const [key, {runner, actualBase}] of live) {
+    // A TR counts for force plays and outs, unlike a runner erased by an
+    // error. Never leave a scored TR on a virtual base to become earned later.
+    if (runner.scoreCard.tieBreakBase) {
+      if (actualBase === 4) decisions.set(key, "");
+      else record(key, actualBase, actualBase);
+      continue;
+    }
     const prior = before.get(key);
     const history = getRunnerScoreAdvances(runner);
     // Field input initially advances forced runners as a hit. A later
@@ -2333,6 +2361,75 @@ function recordPlateStep(state: AppState) {
   (plate.steps ??= []).push(step);
 }
 
+function noPlayYet({ game, plate }: AppState) {
+  return !game.firstPitchEntered && !game.outs && !game.strikes && !game.balls && !game.hitType &&
+    !plate.confirmedPlayCount && !plate.pitches.length && !plate.pitchOwners?.length && !plate.result;
+}
+
+export function canStartTieBreak(state: AppState) {
+  const { game } = state;
+  return game.gameStarted && !game.gameEnded && !game.tieBreakInning && game.half === "表" &&
+    !game.inningPlateIndex && noPlayYet(state) && !Object.values(game.runners).some(Boolean);
+}
+
+// Reserve the two slots immediately before the leadoff batter. This keeps the
+// score keys unique even when either placed runner bats again in this half.
+function placeTieBreakRunners(state: AppState) {
+  const { game } = state;
+  const teamKey = getBattingTeamKey(state);
+  const lineup = teamKey === "own" ? state.ownOrder : state.opponentOrder;
+  const tieBreakPitcher = pitcherNumber(state);
+  const runners: EarnedRunState["runners"] = [];
+  for (const tieBreakBase of ["second", "first"] as const) {
+    const rank = runnerProgressRank[tieBreakBase];
+    const battingOrder = (game.battingOrder - 1 - rank + 9) % 9 + 1;
+    const player = lineup[battingOrder - 1];
+    const slot = { teamKey, inning: game.inning, battingOrder, inningPlateIndex: runners.length };
+    const key = getScoreLogKey(slot);
+    const runner: RunnerState = {
+      id: "TR-" + key, scoreLogKey: key, teamKey, battingOrder,
+      name: player.name, jerseyNumber: player.jerseyNumber,
+      scoreCard: { tieBreakBase, pitches: [], result: "TR", outNumber: 0, hitType: "" },
+      scoreAdvances: [], scoreNotes: []
+    };
+    game.runners[tieBreakBase] = runner;
+    runners.push({ key, base: rank, actualBase: rank });
+    state.scoreLog.push({
+      ...slot, ...batterRecord(player), runnerId: runner.id, tieBreakBase, tieBreakPitcher,
+      pitchOwners: [], marks: buildRunnerScoreCellMarks(runner), hitType: "", showInningEndSlash: false
+    });
+  }
+  game.earnedRunState = { actualOuts: 0, outs: 0, runners };
+  game.inningPlateIndex = runners.length;
+  syncRunnerFirst(state);
+}
+
+export function startTieBreak(state: AppState): AppState {
+  if (!canStartTieBreak(state)) return state;
+  const next = structuredClone(state);
+  next.game.tieBreakInning = next.game.inning;
+  placeTieBreakRunners(next);
+  return next;
+}
+
+// A third out prepares the next half immediately. If Game Set comes before
+// it actually begins, don't print two runners or a zero in an unplayed half.
+export function removeUnusedTieBreak(state: AppState): AppState {
+  const { game, scoreLog } = state;
+  if (!game.tieBreakInning || game.inningPlateIndex !== 2 || !noPlayYet(state) ||
+      !game.runners.first?.scoreCard.tieBreakBase || !game.runners.second?.scoreCard.tieBreakBase ||
+      scoreLog[scoreLog.length - 1]?.tieBreakBase !== "first" ||
+      scoreLog[scoreLog.length - 2]?.tieBreakBase !== "second") return state;
+  const next = structuredClone(state);
+  next.scoreLog.splice(-2);
+  next.game.inningPlateIndex = 0;
+  next.game.runners = { first: null, second: null, third: null };
+  next.game.runnerFirst = false;
+  delete next.game.earnedRunState;
+  if (game.half === "表" && game.inning === game.tieBreakInning) delete next.game.tieBreakInning;
+  return next;
+}
+
 export function confirmPlateAppearance(state: AppState, hasFieldError = false): AppState {
   const next: AppState = structuredClone(classifyBuntOrChoice(state, [], hasFieldError));
   const battingTeamKey = getBattingTeamKey(next);
@@ -2391,6 +2488,7 @@ export function confirmPlateAppearance(state: AppState, hasFieldError = false): 
   const opponentBatter = getCurrentOpponentBatter(next);
   next.game.currentBatterJerseyNumber = ownBatter?.jerseyNumber ?? "";
   next.game.currentOpponentBatterJerseyNumber = opponentBatter?.jerseyNumber ?? next.game.currentOpponentBatterJerseyNumber;
+  if (inningEnded && next.game.tieBreakInning) placeTieBreakRunners(next);
   syncRunnerFirst(next);
   return next;
 }
@@ -2536,11 +2634,17 @@ export function pitchingTotals(state: AppState, batting: TeamKey, correction = f
     if (entry.teamKey !== batting) continue;
     if (correction && (entry.inning > state.game.inning ||
       (entry.inning === state.game.inning && (entry.inningPlateIndex ?? 0) >= (state.game.inningPlateIndex ?? 0)))) continue;
-    if (!entry.pitchOwners) estimated = true;
-    add(entry.inning, entry.pitchOwners ?? legacyDeliveries(entry));
+    if (!entry.tieBreakBase) {
+      if (!entry.pitchOwners) estimated = true;
+      add(entry.inning, entry.pitchOwners ?? legacyDeliveries(entry));
+    }
     const out = entry.marks.find(m => m.kind === "out");
     if (out?.outPitcher !== undefined) row(out.outPitcher).outs++;
     else if (out) oldOuts.push(entry.inning);
+    if (entry.tieBreakBase) {
+      if (entry.marks.some(m => m.kind === "score")) row(entry.tieBreakPitcher ?? "").runs++;
+      continue;
+    }
     const battingStats = battingTotals([entry]);
     if (!battingStats.appearances) continue;
     const stats = row(platePitcher(entry, !!battingStats.walks));
@@ -2600,12 +2704,13 @@ export function battingTotals(entries: ScoreLogEntry[], credits = runsBattedIn(e
     const has = (label: string) => entry.marks.some(m =>
       (m.kind === "result" || m.kind === "fielderOut") && m.text === label);
     // A caught stealing may close the inning during an unfinished plate appearance.
-    if (!entry.marks.some(m => m.kind === "result" || m.kind === "hitLocation" || m.kind === "fielderOut" ||
+    if (!entry.tieBreakBase && !entry.marks.some(m => m.kind === "result" || m.kind === "hitLocation" || m.kind === "fielderOut" ||
       m.kind === "score" || (m.kind === "advance" && m.area === "first"))) continue;
-    totals.appearances++;
-    totals.rbi += credits.get(getScoreLogKey(entry)) ?? 0;
     totals.steals += entry.marks.filter(m => m.kind === "note" && /^(S|DS|TS)$/.test(m.text)).length;
     if (entry.marks.some(m => m.kind === "score")) totals.runs++;
+    if (entry.tieBreakBase) continue;
+    totals.appearances++;
+    totals.rbi += credits.get(getScoreLogKey(entry)) ?? 0;
     if (entry.marks.some(m => m.kind === "hitLocation" || (m.kind === "advance" && m.area === "first" && m.nonHit === false)) || entry.hitType === "home-run") totals.hits++;
     if (has("B") || has("IB")) totals.walks++;
     else if (has("HP")) totals.hbp++;
@@ -2707,10 +2812,12 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     return (direction ? direction + (where?.over ? "の頭上を越える" : "に") : "") + label;
   }
   const first = marks.some(m => m.kind === "advance" && m.area === "first");
-  const result = marks.find(m => m.kind === "result" || (m.kind === "fielderOut" && m.area === "first" && !first));
+  const result = entry.tieBreakBase ? undefined : marks.find(m =>
+    m.kind === "result" || (m.kind === "fielderOut" && m.area === "first" && !first));
   const code = result?.text ?? "";
   let play = "";
-  if (code === "K 2-3") play = "振り逃げを試みましたが、キャッチャーが一塁に送球し、アウトになりました。";
+  if (entry.tieBreakBase) play = "タイブレークの" + bases[entry.tieBreakBase] + "ランナーとしてスタートしました。";
+  else if (code === "K 2-3") play = "振り逃げを試みましたが、キャッチャーが一塁に送球し、アウトになりました。";
   else if (code === "振逃" && !first) play = "振り逃げを試みましたが、アウトになりました。";
   else if (code === "振逃" && result?.droppedStrikeCause) {
     const cause = result.droppedStrikeCause;
@@ -2820,14 +2927,15 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     const retired = marks.find(m => m.kind === "fielderOut" && m.area === area && (m !== result || isCaughtStealingResult(m.text)));
     if (retired && out) {
       const chain = fielders(retired.text);
-      if (retired.flyThrow && path && area !== "home") {
+      const occupied = path || entry.tieBreakBase === area;
+      if (retired.flyThrow && occupied && area !== "home") {
         moves.push(fielding(retired.text) + "ランナーは" + bases[area] + "に戻りきれずアウトになりました。");
         continue;
       }
       // Older saves only have the notation. An attempted advance loses its
       // path, but an out returning to an already reached base keeps it.
       const legacyPickoff = retired.text === "T.O" || /^[12]-[3456] T\.O$/.test(retired.text);
-      if (path && area !== "home" && !multipleOutLabel(out.playGroup) &&
+      if (occupied && area !== "home" && !multipleOutLabel(out.playGroup) &&
           (retired.pickoff ?? legacyPickoff)) {
         moves.push(chain.length === 2
           ? `${chain[0]}から${chain[1]}への送球で、${bases[area]}ランナーが牽制死しました。`

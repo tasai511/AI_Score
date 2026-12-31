@@ -121,7 +121,12 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
   function entry(e: ScoreLogEntry, at: number): ScoreLogEntry {
     if (e.teamKey !== team) {
       const out = runnerOuts.get(getScoreLogKey(e));
-      return { ...e, ...deliveries(e, at), marks: e.marks.map(m => m.outPitcher === undefined ? m :
+      // Both TR runners belong to the pitcher at the first actual play,
+      // including a change entered just after automatic placement.
+      const firstPlay = at + (e.tieBreakBase === "second" ? 2 : 1);
+      return { ...e, ...deliveries(e, at),
+        ...(e.tieBreakPitcher !== undefined && { tieBreakPitcher: owner(e.tieBreakPitcher, firstPlay, 0) }),
+        marks: e.marks.map(m => m.outPitcher === undefined ? m :
         { ...m, outPitcher: owner(m.outPitcher, out?.at ?? at, out?.pitch ?? Math.max(0, (e.pitchOwners?.length ?? 0) - 1)) }) };
     }
     const { unregisteredId, ...rest } = e;

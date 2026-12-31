@@ -3,7 +3,8 @@ import type { GameRecord, StateSnapshot } from "./persistence";
 import {
   advanceReasonLabels, buildRunnerScoreCellMarks, buildScoreLogEntry, getBattingTeamKey, getCurrentBatterRunner, settleEarnedRuns,
   getCurrentScoreLogKey, getLatestScoreLogEntries, buildCurrentScoreCellMarks, nextTiming, savedPitchTimings,
-  getScoreLogKey, isStrikeout, outSymbols, recountScoresFromLog, refreshScoreLogWithRunners, selectBenchBatter
+  getScoreLogKey, isStrikeout, outSymbols, recountScoresFromLog, refreshScoreLogWithRunners, selectBenchBatter,
+  startTieBreak, removeUnusedTieBreak
 } from "./scoreRules";
 
 const bases = ["first", "second", "third"] as const;
@@ -19,7 +20,8 @@ export function startCorrection(original: GameRecord, index: number) {
   const cells = getLatestScoreLogEntries(original.state.scoreLog);
   const at = cells.findIndex(c => c.index === index);
   const start = original.preAtBatSnapshots[index];
-  if (at < 0 || !start) return;
+  // TR cells record a starting position. Only an actual play can be replayed.
+  if (at < 0 || !start || cells[at].entry.tieBreakBase) return;
   const prefix = cells.slice(0, at);
   const state = refreshScoreLogWithRunners(structuredClone({
     ...start, scoreLog: prefix.map(c => c.entry)
@@ -146,6 +148,33 @@ export function restoreCorrectionLineup(next: AppState, saved: AppState, starts:
       currentOpponentPitcherJerseyNumber: opponent ? after.game.currentOpponentPitcherJerseyNumber : next.game.currentOpponentPitcherJerseyNumber },
     plate: batting && after.plate.pinchHit ? { ...next.plate, pinchHit: after.plate.pinchHit } : next.plate,
     promptedBatterKeys: batting ? after.promptedBatterKeys : next.promptedBatterKeys };
+}
+
+// A manual declaration is between plays, so replaying the third out before
+// it must also restore the declaration and any lineup set before it. Later
+// halves already place their two runners in confirmPlateAppearance.
+export function restoreCorrectionTieBreak(next: AppState, saved: AppState, starts: StateSnapshot[]) {
+  if (!saved.game.tieBreakInning || next.game.outs || next.plate.confirmedPlayCount ||
+      next.plate.pitches.length || next.plate.result) return next;
+  const cells = getLatestScoreLogEntries(saved.scoreLog);
+  if (!next.game.tieBreakInning && next.game.half === "表" && !next.game.inningPlateIndex &&
+      saved.game.tieBreakInning === next.game.inning &&
+      cells[next.scoreLog.length]?.entry.tieBreakBase === "second") {
+    next = startTieBreak(restoreCorrectionLineup(next, saved, starts));
+  }
+  const i = next.scoreLog.length - 2;
+  if (next.game.inningPlateIndex !== 2 || next.scoreLog[i]?.tieBreakBase !== "second" ||
+      next.scoreLog[i + 1]?.tieBreakBase !== "first") return next;
+  if (saved.game.gameEnded && i === cells.length) return removeUnusedTieBreak(next);
+
+  // The defense may have changed pitchers after the two TR cells were
+  // created, but before the first play. Preserve that charge, not later marks.
+  const pair = next.scoreLog.slice(i);
+  if (pair.some((entry, j) => !cells[i + j]?.entry.tieBreakBase ||
+    getScoreLogKey(entry) !== getScoreLogKey(cells[i + j].entry))) return next;
+  const pitcher = cells[i].entry.tieBreakPitcher;
+  if (pitcher === undefined || pair.every(e => e.tieBreakPitcher === pitcher)) return next;
+  return { ...next, scoreLog: [...next.scoreLog.slice(0, i), ...pair.map(e => ({ ...e, tieBreakPitcher: pitcher }))] };
 }
 
 function correctionLineup(
@@ -315,9 +344,18 @@ type Result = { record: GameRecord } | { conflict: string };
 export function mergeCorrection(original: GameRecord, edited: AppState, starts: StateSnapshot[],
   partialStart?: StateSnapshot, firstEditIndex?: number): Result {
   const cells = getLatestScoreLogEntries(original.state.scoreLog);
+  const previousCount = edited.scoreLog.length;
+  edited = restoreCorrectionTieBreak(edited, original.state, original.preAtBatSnapshots);
   const count = edited.scoreLog.length;
+  // Keep snapshot and log indices aligned even when saving directly at a
+  // change of sides, without stepping into the next batter first.
+  if (count === starts.length + 2 && edited.scoreLog[count - 2]?.tieBreakBase === "second" &&
+      edited.scoreLog[count - 1]?.tieBreakBase === "first") {
+    starts = [...starts, asStart(edited), asStart(edited)];
+  } else if (count < previousCount && starts.length === previousCount) starts = starts.slice(0, count);
   if (starts.length !== count || edited.scoreLog.some((entry, i) =>
-      !cells[i] || getScoreLogKey(entry) !== getScoreLogKey(cells[i].entry))) {
+      !cells[i] || entry.tieBreakBase !== cells[i].entry.tieBreakBase ||
+      getScoreLogKey(entry) !== getScoreLogKey(cells[i].entry))) {
     return { conflict: "修正した打順やイニングが元の記録と合いません。" };
   }
   const later = cells.slice(count);

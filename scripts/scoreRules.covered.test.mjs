@@ -3826,3 +3826,98 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.equal(rules.playerBattingTotals([cell],cell.pinchHitFor).runs,0);
 }
 console.log("Mid-plate pinch hitter checks passed");
+
+// One declaration seats two runners for every remaining half. TR cells are
+// scorebook slots only. They carry running stats, never a pitch or an at-bat.
+{
+  const { startCorrection, mergeCorrection } = await importTypeScript("src/correction.ts");
+  const { parseGameFile } = await importTypeScript("src/gameTransfer.ts");
+  const strikeout = s => confirmLoggedPlate(applyPitches(s, ["swinging","looking","looking"]));
+  const homer = s => confirmLoggedPlate(rules.applyHomeRun({...s, plate: rules.addDelivery(s)}, "8"));
+  const ready = clone(data.initialState);
+  assert.equal(rules.startTieBreak(ready), ready);
+  Object.assign(ready.game, {gameStarted:true, inning:7, inningPlateIndex:0, ownBattingOrder:5, battingOrder:5,
+    currentOpponentPitcherJerseyNumber:"71"});
+  ready.opponentOrder[0].jerseyNumber = "71";
+  ready.opponentOrder[1].jerseyNumber = "72";
+  assert(!rules.canStartTieBreak(rules.applyPitch(ready, "ball")));
+  assert(!rules.canStartTieBreak({...ready,game:{...ready.game,half:"裏"}}));
+  assert(!rules.canStartTieBreak({...ready,game:{...ready.game,gameEnded:true}}));
+  assert(!rules.canStartTieBreak(strikeout(ready)));
+  for (let n = 1; n <= 9; n++) {
+    const start = rules.startTieBreak({...ready,game:{...ready.game,ownBattingOrder:n,battingOrder:n}});
+    assert.equal(rules.startTieBreak(start), start);
+    assert.equal(start.game.battingOrder,n);
+    assert.deepEqual(start.scoreLog.map(e => e.battingOrder),[(n+6)%9+1,(n+7)%9+1]);
+    for (const [i,area] of ["second","first"].entries()) {
+      const e = start.scoreLog[i];
+      assert.deepEqual(e.marks,[{kind:"note",text:"TR",area}]);
+      assert.equal(start.game.runners[area].scoreLogKey,rules.getScoreLogKey(e));
+      assert.equal(e.jerseyNumber,ready.ownOrder[e.battingOrder-1].jerseyNumber);
+      assert.match(rules.explainAtBat(e).play,/タイブレーク/);
+    }
+    assert.equal(rules.battingTotals(start.scoreLog).appearances,0);
+    assert.equal(rules.pitchingTotals(start,"own").sum.total,0);
+    const hit = homer(start);
+    const bat = rules.battingTotals(hit.scoreLog), pit = rules.pitchingTotals(hit,"own").sum;
+    assert.deepEqual([bat.appearances,bat.atBats,bat.hits,bat.runs,bat.rbi],[1,1,1,3,3]);
+    assert.deepEqual([pit.total,pit.batters,pit.runs,pit.earned],[1,1,3,1]);
+    assert.deepEqual(hit.scoreLog.map(e=>e.marks.find(m=>m.kind==="score").text),["","","E"]);
+  }
+  const start = rules.startTieBreak(ready);
+  assert.equal(ready.scoreLog.length,0);
+  const moved = rules.advanceRunner(start,"second","steal");
+  assert.deepEqual(moved.game.runners.third.scoreAdvances.map(a=>a.destination),["third"]);
+  const count = rules.battingTotals(rules.refreshScoreLogWithRunners(moved).scoreLog);
+  assert.deepEqual([count.steals,count.appearances],[1,0]);
+  const change = s => rules.updateLineup(s,"opponent",rules.changePitcher(s.opponentOrder,1));
+  assert.equal(rules.pitchingTotals(homer(change(start)),"own").rows.get("72").runs,3);
+  const firstPitch = rules.confirmPlateAppearance(rules.applyPitch(start,"ball"));
+  const relief = rules.pitchingTotals(homer(change(firstPitch)),"own");
+  assert.equal(relief.rows.get("71").runs,2);
+  assert.equal(relief.rows.get("72").earned,1);
+  const sub = rules.selectBenchRunner(start,"first",start.ownOrder[9].rowId);
+  const scored = homer(sub);
+  const pr = rules.playerBattingTotals(scored.scoreLog,scored.lineupChanges[0].after,scored.lineupChanges);
+  assert.deepEqual([pr.appearances,pr.runs],[0,1]);
+
+  let long = start;
+  for (let j=0;j<10;j++) long = confirmLoggedPlate(applyPitches(long,Array(4).fill("ball")));
+  assert.equal(new Set(long.scoreLog.map(rules.getScoreLogKey)).size,12);
+  assert.equal(rules.battingTotals(long.scoreLog).appearances,10);
+  assert.equal(rules.battingTrip(long.scoreLog[10],7),1);
+  assert.equal(rules.battingTrip(long.scoreLog[11],7),2);
+  assert.deepEqual(long.scoreLog.slice(0,2).map(e=>e.marks[0].text),["TR","TR"]);
+
+  // Correct the last play before the declaration and the first real TB at-bat.
+  const before = clone(ready);
+  Object.assign(before.game,{inning:6,half:"裏",outs:2,battingOrder:1,opponentBattingOrder:1,inningPlateIndex:2});
+  let s = rules.startTieBreak(strikeout(before));
+  const starts = [snapshotState(before),snapshotState(s),snapshotState(s)];
+  for (const play of [homer,strikeout,strikeout,strikeout,strikeout,strikeout,strikeout]) {
+    starts.push(snapshotState(s));
+    s = play(s);
+    if (s.scoreLog.length > starts.length) starts.push(snapshotState(s),snapshotState(s));
+  }
+  assert.deepEqual(s.scoreLog.filter(e=>e.tieBreakBase).map(e=>[e.inning,e.teamKey,e.battingOrder]),
+    [[7,"own",3],[7,"own",4],[7,"opponent",9],[7,"opponent",1],[8,"own",7],[8,"own",8]]);
+  const end = rules.removeUnusedTieBreak(s);
+  assert.equal(end.scoreLog.length,s.scoreLog.length-2);
+  assert(!end.game.runnerFirst);
+  end.game.gameEnded = true;
+  const record = {state:end,preAtBatSnapshots:starts.slice(0,-2),currentAtBatStartSnapshot:snapshotState(end)};
+  const saved = parseGameFile(JSON.stringify({format:"dream-score",version:1,record}));
+  assert.equal(saved.state.game.tieBreakInning,7);
+  assert(!startCorrection(saved,1));
+  for (const [i,play] of [[0,strikeout],[3,homer],[6,strikeout],[11,strikeout]]) {
+    const edit = startCorrection(saved,i);
+    const result = mergeCorrection(saved,play(edit.state),[...edit.starts,snapshotState(edit.state)],undefined,i);
+    assert(!result.conflict,result.conflict);
+    const out = result.record;
+    assert.equal(out.state.scoreLog.length,out.preAtBatSnapshots.length);
+    assert.deepEqual(out.state.scoreLog.map(rules.getScoreLogKey),end.scoreLog.map(rules.getScoreLogKey));
+    assert.equal(out.state.game.ownScore,3);
+    assert.equal(rules.pitchingTotals(out.state,"own").sum.earned,1);
+  }
+}
+console.log("Tie-break placement, scoring, replay and game transfer checks passed");

@@ -4389,6 +4389,7 @@ html:has(.score-legend[open]) { overflow: hidden; }
 .game-set-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 .game-set-row {
   position: absolute;
+  gap: 12px;
   top: 100%;
   left: 8px;
   right: 8px;
@@ -4396,7 +4397,7 @@ html:has(.score-legend[open]) { overflow: hidden; }
   justify-content: flex-end;
   padding: calc(12px + env(safe-area-inset-bottom, 0px)) 0 14px;
 }
-.score-shell .plate-actions .game-set-button {
+.score-shell .plate-actions :is(.game-set-button, .tie-break-button) {
   min-height: 42px;
   width: calc(50% - 6px);
   color: var(--paper-ink);
@@ -4408,6 +4409,18 @@ html:has(.score-legend[open]) { overflow: hidden; }
   height: 10px;
   border-radius: 2px;
   background: var(--paper-red);
+}
+.score-shell .plate-actions .tie-break-button {
+  color: var(--paper-card);
+  background: var(--paper-green);
+}
+.tie-break-tag {
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--paper-green);
+  color: var(--paper-card);
+  font-size: .83em;
 }
 
 /* One file per saved game. Keep file actions separate from opening a game. */

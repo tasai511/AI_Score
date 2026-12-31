@@ -228,6 +228,7 @@ export function topicsFor(m: Marks): Topic[] {
     keys: [
       [order(3), "3番の打席で次の塁へ進んだ", note("(3)", "second")],
       ["黒い曲線矢印", "後のバッターの打席で一度に2つ以上進んだ", "curve"],
+      ["TR", "タイブレークで最初から塁にいるランナー", note("TR", "second")],
       [m.steal, "盗塁成功", note("S", "second")],
       [m.caught, "盗塁失敗", note("ST", "second")],
       [m.ds, "重盗。2人が同時に盗塁成功", note("DS", "second")],
@@ -242,6 +243,8 @@ export function topicsFor(m: Marks): Topic[] {
       ["3", "ホームの欄なら、3番の打席で生還。打点なし", note("3", "home")]
     ],
     examples: [
+      ["タイブレークの一・二塁", "5番から始まるときは、3番が二塁（右上）、4番が一塁（右下）です。打席や安打は増えず、得点してもピッチャーの自責点にはなりません。",
+        { marks: [note("TR", "second")] }, { marks: [note("TR", "first")] }],
       ["一塁から三塁へ", `3番の打席で二塁を通過。三塁の欄に${order(3)}が入り、黒い矢印でつながります。`,
         { marks: [...single, moved("second"), moved("third"), note("(3)", "third")] }],
       ["四球で押し出されて二塁へ", `四球で出た一塁ランナーが、4番の四球で二塁へ。進んだ先に${order(4)}が付きます。`,
@@ -271,7 +274,8 @@ export function topicsFor(m: Marks): Topic[] {
         { marks: [...oneToHome, note("③", "home"), score(true)] },
         { marks: [...oneToHome, note("3", "home"), score(false)] }]
     ],
-    notes: ["中央の丸はピッチャーの自責点、左下の丸囲みはバッターの打点を示します。それぞれ別の判定です。"]
+    notes: ["タイブレークを始める回の表、初球の前にスコア入力を下にスクロールし、「タイブレーク」を押します。その裏も次の回以降も、自動でノーアウト一・二塁から始まります。",
+      "中央の丸はピッチャーの自責点、左下の丸囲みはバッターの打点を示します。それぞれ別の判定です。"]
   },
   {
     name: "交代と回",

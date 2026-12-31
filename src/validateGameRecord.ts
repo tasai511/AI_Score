@@ -32,6 +32,7 @@ const side = oneOf("top", "bottom");
 const batterBox = oneOf("left", "right");
 const hitType = oneOf("", "single", "two-base", "three-base", "home-run");
 const destination = oneOf("first", "second", "third", "home");
+const tieBreakBase = optional(oneOf("first", "second"));
 const flag = optional(bool);
 const timing = optional(count);
 const playGroup = optional(v => text(v) || count(v));
@@ -66,12 +67,12 @@ const runner = shape<RunnerState>({
   scoreCard: shape<RunnerState["scoreCard"]>({
     pitches: list(text), pitchTimings: optional(list(shape({ pitch: count, timing: count, between: flag }))),
     result: text, outNumber: count, hitType, hitLocation: optional(text), droppedStrikeCause,
-    grounder: flag, bunt: flag, sacrificeBunt: flag
+    grounder: flag, bunt: flag, sacrificeBunt: flag, tieBreakBase
   })
 });
 const base: Check = v => v === null || runner(v);
 const game = shape<GameState>({
-  inning, inningPlateIndex, half: oneOf("表", "裏"), balls: integer(0, 3), strikes: integer(0, 2), outs: integer(0, 2),
+  inning, inningPlateIndex, tieBreakInning: optional(inning), half: oneOf("表", "裏"), balls: integer(0, 3), strikes: integer(0, 2), outs: integer(0, 2),
   ownScore: count, opponentScore: count, ownBattingOrder: battingOrder, opponentBattingOrder: battingOrder, battingOrder,
   currentBatterJerseyNumber: text, currentOpponentBatterJerseyNumber: text,
   currentPitcherJerseyNumber: text, currentOpponentPitcherJerseyNumber: text,
@@ -103,6 +104,7 @@ const mark = shape<ScoreCellMark>({
   bunt: flag, sacrificeBunt: flag, grounder: flag, flyThrow: flag, pickoff: flag, arrow: flag
 });
 const entry = shape<ScoreLogEntry>({
+  tieBreakBase, tieBreakPitcher: optional(text),
   ...batter, ...history, runnerId: optional(text), pinchHitFor: optional(shape(batter)), pinchHitAfterPitch: optional(count),
   teamKey, battingOrder, inning, inningPlateIndex, hitType, marks: list(mark), showInningEndSlash: bool
 });

@@ -4,6 +4,7 @@ export type TabKey = "order" | "score" | "output";
 export type PitchType = "strike" | "swinging" | "looking" | "foul" | "ball" | "dead";
 export type HitType = "" | "single" | "two-base" | "three-base" | "home-run";
 export type BaseKey = "first" | "second" | "third";
+export type TieBreakBase = "first" | "second";
 export type RunnerDestination = BaseKey | "home";
 export type RunnerSource = "batter" | BaseKey;
 export type BatterBox = "right" | "left";
@@ -61,6 +62,7 @@ export interface RunnerState {
   jerseyNumber: string;
   name: string;
   scoreCard: {
+    tieBreakBase?: TieBreakBase;
     pitches: string[];
     pitchTimings?: PitchTiming[];
     result: string;
@@ -135,7 +137,9 @@ export interface EarnedRunState {
 export interface GameState {
   earnedRunState?: EarnedRunState;
   inning: number;
-  /** Zero-based plate appearance within this half-inning. Optional for old saved games. */
+  /** The top half where the scorer declared a tie-break. Both teams continue until game set. */
+  tieBreakInning?: number;
+  /** Next scorebook slot in the half-inning. Two TR slots precede the first batter. */
   inningPlateIndex?: number;
   half: "表" | "裏";
   balls: number;
@@ -206,6 +210,9 @@ export interface PlateAppearance {
 }
 
 export interface ScoreLogEntry {
+  /** Placed runners have their own scorebook cells but no plate appearance or pitches. */
+  tieBreakBase?: TieBreakBase;
+  tieBreakPitcher?: string;
   /** A blank batter and a blank bench player can still be different people. */
   unregisteredId?: string;
   memo?: string;
@@ -224,7 +231,7 @@ export interface ScoreLogEntry {
   teamKey: TeamKey;
   battingOrder: number;
   inning: number;
-  /** Zero-based plate appearance within this half-inning. */
+  /** Zero-based scorebook slot within this half-inning, including placed runners. */
   inningPlateIndex?: number;
   marks: ScoreCellMark[];
   hitType: HitType;

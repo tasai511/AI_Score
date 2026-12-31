@@ -22,7 +22,7 @@ import type {
   TabKey,
   TeamKey
 } from "./types";
-import { startCorrection, mergeCorrection, restoreCorrectionLineup, restoreCorrectionPinchHitter } from "./correction";
+import { startCorrection, mergeCorrection, restoreCorrectionLineup, restoreCorrectionPinchHitter, restoreCorrectionTieBreak } from "./correction";
 import { fieldHint } from "./fieldHints";
 import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, ContactFlight, ThrowFlight, HIT_START_MS, type HitZone } from "./FieldMarks";
 import { downloadSheets } from "./scorePdf";
@@ -59,6 +59,7 @@ import {
   buildRunnerScoreCellMarks,
   buildScoreLogEntry,
   canUseDroppedThirdStrike, isStrikeout,
+  canStartTieBreak, startTieBreak, removeUnusedTieBreak, battingTrip,
   classifyCurrentPlay,
   confirmPlateAppearance,
   fieldOutResultLabels,
@@ -325,6 +326,7 @@ export function App() {
   const canScore = gamePhase === "live";
   const showGameSet = canScore && !correctionActive && !needsPlateConfirm &&
     !plateActionsLocked && !pitchAdvanceRequest && !fieldSelection && !contactStarted;
+  const showTieBreak = showGameSet && !practicing && canStartTieBreak(state);
 
   // Both a swipe and the chevron reveal the same control. Keep it below the
   // input area without shrinking the field on short or landscape screens.
@@ -413,6 +415,25 @@ export function App() {
     setState(next);
   }
 
+  function requestTieBreak() {
+    if (!showTieBreak || dialogMode || confirmDialog) return;
+    const next = startTieBreak(state);
+    const { inning, battingOrder, runners } = next.game;
+    setConfirmDialog({
+      message: `${inning}回表からタイブレークを開始しますか？　二塁に${runners.second!.battingOrder}番、一塁に${runners.first!.battingOrder}番を置き、${battingOrder}番から打ちます。この裏も次の回以降も、ノーアウト一・二塁で始まります。`,
+      confirmLabel: "開始する",
+      onConfirm: () => {
+        captureInputSnapshot(state);
+        const start = stripScoreLog(next);
+        setPreAtBatSnapshots(current => [...current, start, start]);
+        preAtBatSnapshotRef.current = start;
+        setState(next);
+        resetTransientInputState();
+        gameSetButton.current?.closest(".score-view")?.scrollTo({ top: 0, behavior: "instant" });
+      }
+    });
+  }
+
   function requestGameSet() {
     if (!showGameSet || dialogMode || confirmDialog) return;
     setConfirmDialog({
@@ -422,7 +443,12 @@ export function App() {
         clearPitchHistory();
         resetTransientInputState();
         closeDialog();
-        setState(current => ({ ...current, game: { ...current.game, gameEnded: true } }));
+        const end = removeUnusedTieBreak(state);
+        if (end !== state) {
+          setPreAtBatSnapshots(current => current.slice(0, end.scoreLog.length));
+          preAtBatSnapshotRef.current = stripScoreLog(end);
+        }
+        setState({ ...end, game: { ...end.game, gameEnded: true } });
       }
     });
   }
@@ -564,7 +590,8 @@ export function App() {
     setActiveTab("score");
   }
 
-  const stagedCount = state.scoreLog.length - (correctionRef.current?.startIndex ?? state.scoreLog.length);
+  const stagedCount = correctionRef.current
+    ? state.scoreLog.slice(correctionRef.current.startIndex).filter(e => !e.tieBreakBase).length : 0;
 
   function finishCorrection(edited?: AppState, starts = preAtBatSnapshots) {
     const session = correctionRef.current;
@@ -970,7 +997,8 @@ export function App() {
   const lastCorrection = (() => {
     if (!pendingCorrection || !endsPendingPlate) return false;
     const nextKey = getCurrentScoreLogKey(confirmPlateAppearance(pendingCorrection, pendingFieldErrors.length > 0));
-    const next = getLatestScoreLogEntries(correctionRef.current!.returnState.scoreLog)[state.scoreLog.length + 1];
+    const next = getLatestScoreLogEntries(correctionRef.current!.returnState.scoreLog)
+      .slice(state.scoreLog.length + 1).find(({ entry }) => !entry.tieBreakBase);
     return !next || getScoreLogKey(next.entry) !== nextKey;
   })();
 
@@ -997,13 +1025,19 @@ export function App() {
       return;
     }
     if (endsAtBat) {
-      const startSnapshot = preAtBatSnapshotRef.current;
+      if (session) nextState = restoreCorrectionTieBreak(nextState, session.returnState, session.originalSnapshots);
+      const starts = [...preAtBatSnapshots, preAtBatSnapshotRef.current];
+      // The score log and its snapshots share indices, including both automatic TR cells.
+      if (nextState.scoreLog.length === nextScoreLog.length + 2) {
+        const start = stripScoreLog(nextState);
+        starts.push(start, start);
+      }
       if (finish) {
-        finishCorrection(nextState, [...preAtBatSnapshots, startSnapshot]);
+        finishCorrection(nextState, starts);
         return;
       }
       if (session) nextState = restoreCorrectionLineup(nextState, session.returnState, session.originalSnapshots);
-      setPreAtBatSnapshots((current) => [...current, startSnapshot]);
+      setPreAtBatSnapshots(starts);
       preAtBatSnapshotRef.current = stripScoreLog(nextState);
     }
 
@@ -1021,7 +1055,8 @@ export function App() {
     setState(restored);
     // Rewinding into an earlier at-bat: its entry is erased, so its start snapshot (about to
     // be truncated away) becomes the current at-bat's start again.
-    const restoredAtBatStart = preAtBatSnapshots[restored.scoreLog.length];
+    const restoredAtBatStart = state.scoreLog[restored.scoreLog.length]?.tieBreakBase
+      ? stripScoreLog(restored) : preAtBatSnapshots[restored.scoreLog.length];
     if (restoredAtBatStart) preAtBatSnapshotRef.current = structuredClone(restoredAtBatStart);
     setPreAtBatSnapshots((current) => (current.length > restored.scoreLog.length ? current.slice(0, restored.scoreLog.length) : current));
     resetTransientInputState();
@@ -1363,7 +1398,8 @@ export function App() {
                   )}
                   {showGameSet && <>
                     <button type="button" className="game-set-more" aria-controls="end-game-row"
-                      aria-label={gameSetVisible ? "スコア入力に戻る" : "下にスクロールしてゲームセットを表示"}
+                      aria-label={gameSetVisible ? "スコア入力に戻る" : showTieBreak
+                        ? "下にスクロールしてタイブレークとゲームセットを表示" : "下にスクロールしてゲームセットを表示"}
                       aria-expanded={gameSetVisible} onClick={scrollGameControls}>
                       <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true">
                         <path d="M5 3l7 6 7-6M5 10l7 6 7-6" fill="none" stroke="currentColor" strokeWidth="2"
@@ -1371,6 +1407,7 @@ export function App() {
                       </svg>
                     </button>
                     <div className="game-set-row" id="end-game-row">
+                      {showTieBreak && <button className="tie-break-button" type="button" onClick={requestTieBreak}>タイブレーク</button>}
                       <button className="game-set-button" type="button" ref={gameSetButton} onClick={requestGameSet}>ゲームセット</button>
                     </div>
                   </>}
@@ -1402,7 +1439,7 @@ export function App() {
             onPdfError={lesson === "pdf" ? setPdfLessonError : undefined}
             onPdfExported={lesson === "pdf" ? () => setOutputLesson("finish") : undefined}
             onRedoAtBat={handleStartCorrection}
-            canRedo={index => Boolean(preAtBatSnapshots[index])}
+            canRedo={index => Boolean(preAtBatSnapshots[index]) && !state.scoreLog[index]?.tieBreakBase}
           />
         )}
 
@@ -2365,7 +2402,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v195</small>
+      <small className="app-version">v196</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2698,7 +2735,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
         {finish && <p className="play-finish">{finish}</p>}
         {entry.memo && <p className="play-memo">メモ　{entry.memo}</p>}
         {!play && !moves.length && !finish && <p>打席結果の記録はありません。</p>}
-        {!lesson && !onEdit && <p>打席開始時の記録がないため修正できません。</p>}
+        {!lesson && !onEdit && !entry.tieBreakBase && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
       <footer>
         <button type="button" onClick={onClose} data-guide-close={lesson || undefined}>閉じる</button>
@@ -2716,7 +2753,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
   const half = (state.ownTeam.battingSide === "top") === (teamKey === "own") ? "表" : "裏";
   function slotMemos(order: number) {
     const legacy = notes[teamKey + "-" + order];
-    return [legacy, ...records.filter(e => e.battingOrder === order).map(e => formatPlateMemo(e,half))]
+    return [legacy, ...records.filter(e => e.battingOrder === order).map(e => formatPlateMemo(e,half,state.game.tieBreakInning))]
       .filter(Boolean).join("\n");
   }
   const credits = runsBattedIn(records);
@@ -2797,7 +2834,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
               <th className="output-col-box">左右</th>
               <th className="output-col-number">#</th>
               {columns.map(({ inning, column }, index) => (
-                <th key={`${inning}-${column}`} className="output-col-inning" data-width={matrixWidth} style={{ minWidth: `var(--inning-width, ${outputColumnWidth}px)` }} aria-label={`${inning}回 ${column + 1}巡目`}>
+                <th key={`${inning}-${column}`} className="output-col-inning" data-width={matrixWidth} style={{ minWidth: `var(--inning-width, ${outputColumnWidth}px)` }} aria-label={`${inning}回 ${column + 1}列目`}>
                   {index >= 9 ? <span className="written-inning">{inning}</span> :
                     index + 1 !== inning && inning <= usedThrough ?
                       <><s className="printed-inning">{index + 1}</s><span className="written-inning">{inning}</span></> :
@@ -2842,7 +2879,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                             <button
                               type="button"
                               className={found.entry.showInningEndSlash ? "output-cell-button inning-end" : "output-cell-button"}
-                              aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席の解説`}
+                              aria-label={`${battingOrder}番 ${inning}回 ${found.entry.tieBreakBase ? "タイブレーク走者" : battingTrip(found.entry, state.game.tieBreakInning) + "巡目の打席"}の解説`}
                               aria-description={[
                                 pinchHitText(found.entry),
                                 pitcherChangeText(pitching),
@@ -3017,7 +3054,8 @@ function RunnerScoreStrip({
           { ...slot, runner: null, currentBase: null, loggedEntry: null };
         const pendingOut = cell.runner ? getPendingRunnerMark(cell.runner, cell.key) : null;
         const pinchRuns = getPinchRuns(state, cell.runner?.scoreLogKey);
-        const runnerLabel = cell.runner && (formatPlayerLabel(cell.runner) || "？");
+        const runnerLabel = cell.runner && (formatPlayerLabel(cell.runner) ||
+          (cell.runner.scoreCard.tieBreakBase ? cell.runner.battingOrder + "番" : "？"));
         const loggedMarks = cell.loggedEntry && pendingOut?.destination === "home" && pendingOut.outNumber
           ? buildHomeRunnerOutMarks(cell.loggedEntry.marks, pendingOut.resultLabel, pendingOut.outNumber, state, pendingOut.flyThrow)
           : cell.loggedEntry?.marks;
@@ -6943,7 +6981,9 @@ function FieldStage({
         <div className="live-pitches">
           <span>投球数</span><strong>{pitchCount}</strong>
         </div>
-        <div className="broadcast-inning">{state.game.inning}回{state.game.half}</div>
+        <div className="broadcast-inning">{state.game.inning}回{state.game.half}
+          {state.game.tieBreakInning && <span className="tie-break-tag" aria-label="タイブレーク">TB</span>}
+        </div>
         <div className="broadcast-score">
           <span className={`team side-left ${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].name}</span>
           <strong className={`${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].score}</strong>
