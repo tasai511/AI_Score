@@ -211,6 +211,13 @@ function refreshPitcherAttribution(result: RevisedGame, team: TeamKey): RevisedG
     const frame=record.preAtBatSnapshots[at]??record.currentAtBatStartSnapshot;
     const mid=changes.slice().reverse().find(c=>c.at===at && (c.defense?.pitch??0)>0 && (c.defense?.pitch??0)<=pitch);
     if(mid) return mid.after.jerseyNumber || number;
+    // A current-at-bat snapshot can already contain the later pitcher (e.g.
+    // after loading/importing a game). Before the first mid-PA change, use
+    // the recorded outgoing pitcher rather than that snapshot's current arm.
+    const upcoming=(record.state.lineupChanges??[]).find(c=>c.team===team && c.at===at &&
+      c.before.positionNumber==="1" && (c.defense?.pitch??0)>pitch);
+    const laterSnapshot=(frame.lineupChanges??[]).some(c=>c.team===team && c.at===at && (c.defense?.pitch??0)>pitch);
+    if(upcoming && laterSnapshot) return upcoming.before.jerseyNumber || number;
     const pending=[...pendingFielders(frame,team).values()].find(p=>p.positionNumber==="1");
     const arm=frame[key].slice(0,9).find(p=>p.positionNumber==="1");
     return pending?.jerseyNumber || arm?.jerseyNumber || frame.game[pitcherKey] || number;
