@@ -2491,11 +2491,15 @@ function noPlayYet({ game, plate }: AppState) {
     !plate.confirmedPlayCount && !plate.pitches.length && !plate.pitchOwners?.length && !plate.result;
 }
 
-export function canStartTieBreak(state: AppState) {
+function isTieBreakOpening(state: AppState) {
   const { game } = state;
   return game.gameStarted && !game.gameEnded && !game.tieBreakInning && game.half === "表" &&
     !game.inningPlateIndex && noPlayYet(state) && !state.plate.steps?.length && !Object.values(game.runners).some(Boolean) &&
     !state.scoreLog.some(entry => entry.inning === game.inning && entry.teamKey === getBattingTeamKey(state));
+}
+
+export function canStartTieBreak(state: AppState) {
+  return state.game.ownScore === state.game.opponentScore && isTieBreakOpening(state);
 }
 
 // Reserve the two slots immediately before the leadoff batter. This keeps the
@@ -2530,8 +2534,9 @@ function placeTieBreakRunners(state: AppState) {
   syncRunnerFirst(state);
 }
 
-export function startTieBreak(state: AppState): AppState {
-  if (!canStartTieBreak(state)) return state;
+export function startTieBreak(state: AppState, mode: "start" | "replay" = "start"): AppState {
+  // A correction must preserve a declaration already recorded in the game.
+  if (!(mode === "replay" ? isTieBreakOpening(state) : canStartTieBreak(state))) return state;
   const next = structuredClone(state);
   next.game.tieBreakInning = next.game.inning;
   placeTieBreakRunners(next);

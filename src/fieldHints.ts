@@ -67,7 +67,7 @@ export function fieldHint(c: HintContext): string {
     ? last
     : c.baseCalls.find(node => !node.decision);
   if (call) {
-    if (call.pickoff) return "けん制でランナーは戻れた？";
+    if (call.pickoff) return "けん制はアウト？　エラー？";
     if (call.advanceReason === "steal") return "盗塁は成功した？";
     const base = call.label === "本塁" ? "ホーム" : call.label;
     return base ? base + "はセーフ？　アウト？" : "セーフ？　アウト？";

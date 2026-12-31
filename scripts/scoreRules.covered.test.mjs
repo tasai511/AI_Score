@@ -1126,11 +1126,16 @@ for (const [reason, marker, word] of [["passed-ball", "P", /捕逸/], ["wild-pit
   assert.deepEqual(ink("9","fielderOut",{flyOut:true,flyThrow:true}),["9-"]);
   assert.deepEqual(ink("9-2 T.O","fielderOut",{flyThrow:true}),["9-2"]);
   assert.deepEqual(ink("9-2 T.O","fielderOut"),["9-2","TO"]);
-  assert.deepEqual(ink("1-3 T.O","fielderOut",{pickoff:true}),["1-3TO"]);
-  for (const [area,dest] of [["first","second"],["second","third"],["third","home"]]) {
-    const out = {kind:"fielderOut",text:"1-3 T.O",area,pickoff:true,timing:2};
+  assert.deepEqual(ink("1-3 T.O","fielderOut",{pickoff:true}),["1-3","TO"]);
+  assert.deepEqual(ink("2-6 T.O","fielderOut",{timing:1}),["2-6","TO"]);
+  for (const [area,dest,chain] of [["first","second","1-3"],["second","third","1-4"],
+      ["second","third","1-6"],["third","home","1-5"]]) {
+    const out = {kind:"fielderOut",text:chain+" T.O",area,pickoff:true,timing:2};
     const shown = geometry.scoreDisplayMarks([out])[0];
     assert.deepEqual(shown,{...out,area:dest});
+    const [placed] = geometry.layoutScoreMarks([shown], "", [], []);
+    assert.deepEqual(placed.lines.map(line=>line.text), [chain,"TO"]);
+    assert(placed.timing.y < placed.lines[0].y && placed.lines[0].y < placed.lines[1].y);
     assert.equal(out.area,area);
     assert.equal(geometry.scoreDisplayMarks([{...out,pickoff:false}])[0].area,area);
   }
@@ -2318,7 +2323,7 @@ for (const slot of [0, 2]) {
   let s = confirmLoggedPlate(advanceRunner(applyPitches(clone(data.initialState),["looking","foul"]), "batter","hit","8"));
   s = confirmPlateAppearance(advanceRunner(applyPitch(s,"ball"),"first","steal"));
   s = advanceRunner(applyPitch(s,"ball"),"second","wild-pitch");
-  s.plate.memo = "2球目は暴投。バックネットまで転がり、三塁への送球なし";
+  s.plate.memo = (await importTypeScript("src/sample.ts")).practiceMemo;
   s = confirmPlateAppearance(s);
   assert.equal(s.plate.confirmedPlayCount, 2);
   s = confirmLoggedPlate(applyFieldOut(s,"batter","6-3","first"));
@@ -2326,7 +2331,7 @@ for (const slot of [0, 2]) {
   assert.ok(runner.marks.some(m => m.area === "second" && m.text === "S"));
   assert.ok(runner.marks.some(m => m.area === "third" && m.text === "WP"));
   assert.equal(rules.formatPlateMemo(runner,"表"), "");
-  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目は暴投。バックネットまで転がり、三塁への送球なし");
+  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目はミットに当たって後ろへ。暴投か捕逸か迷った。");
   assert.equal(s.plate.memo, undefined);
 }
 // A runner steals, advances on a throw, and scores on a separate 3A.
@@ -2429,6 +2434,10 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(roster.at(-1).batterBox,"left");
     assert.equal(new Set(roster.map(p => p.jerseyNumber)).size, roster.length);
     const practice = sample.practiceState();
+    assert.equal(practice.ownTeam.name,"自チーム");
+    assert.equal(state.ownTeam.name,"若葉クラブ");
+    assert.doesNotMatch(JSON.stringify([practice, game]) + await readFile("src/Lesson.tsx", "utf8"),
+      /ドリーム|東村山|higashimurayama-dream/);
     assert.deepEqual(preAtBatSnapshots[0].ownOrder,practice.ownOrder);
     assert.deepEqual(practice.ownOrder.map(p=>p.name).slice(0,3), ["山田","鈴木","田中"]);
     assert.equal(new Set(practice.ownOrder.map(p=>p.name)).size, roster.length);
@@ -3659,7 +3668,7 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.match(hint({ last: out, baseCalls: [out] }), /ほかに送球/);
   assert.match(hint({ last: error, baseCalls: [error] }), /エラーでどこまで/);
   assert.match(hint({ baseCalls: [{ ...second, advanceReason: "steal" }] }), /盗塁/);
-  assert.match(hint({ baseCalls: [{ ...first, pickoff: true }] }), /けん制/);
+  assert.equal(hint({ baseCalls: [{ ...first, pickoff: true }] }), "けん制はアウト？　エラー？");
   assert.equal(hint({ thirdOut: true, last: out, baseCalls: [out] }), "");
   assert.equal(hint({ thirdOut: true, first: fly, hasRunners: true }), "");
   assert.match(hint({ thirdOut: true, canRunOnThirdStrike: true }), /振り逃げ/);
@@ -3988,7 +3997,7 @@ console.log("Mid-plate pinch hitter checks passed");
 // One declaration seats two runners for every remaining half. TR cells are
 // scorebook slots only. They carry running stats, never a pitch or an at-bat.
 {
-  const { startCorrection, mergeCorrection } = await importTypeScript("src/correction.ts");
+  const { startCorrection, mergeCorrection, restoreCorrectionTieBreak } = await importTypeScript("src/correction.ts");
   const { parseGameFile } = await importTypeScript("src/gameTransfer.ts");
   const strikeout = s => confirmLoggedPlate(applyPitches(s, ["swinging","looking","looking"]));
   const homer = s => confirmLoggedPlate(rules.applyHomeRun({...s, plate: rules.addDelivery(s)}, "8"));
@@ -3999,6 +4008,13 @@ console.log("Mid-plate pinch hitter checks passed");
   ready.opponentOrder[0].jerseyNumber = "71";
   ready.opponentOrder[1].jerseyNumber = "72";
   assert(rules.canStartTieBreak(ready));
+  for (const [ownScore,opponentScore] of [[3,2],[2,3],[3,3]]) {
+    const next = {...ready,game:{...ready.game,ownScore,opponentScore}};
+    const tied = ownScore === opponentScore;
+    assert.equal(rules.canStartTieBreak(next), tied);
+    if (tied) assert.equal(rules.startTieBreak(next).game.tieBreakInning,7);
+    else assert.equal(rules.startTieBreak(next),next);
+  }
   for (const pitch of ["ball","looking","swinging","foul"]) {
     const recorded = rules.confirmPlateAppearance(rules.applyPitch(ready, pitch));
     assert(!rules.canStartTieBreak(recorded));
@@ -4077,6 +4093,13 @@ console.log("Mid-plate pinch hitter checks passed");
   const record = {state:end,preAtBatSnapshots:starts.slice(0,-2),currentAtBatStartSnapshot:snapshotState(end)};
   const saved = parseGameFile(JSON.stringify({format:"dream-score",version:1,record}));
   assert.equal(saved.state.game.tieBreakInning,7);
+  // Replaying a declaration from a previously saved game does not recheck the score.
+  const edited = strikeout(before);
+  edited.game.ownScore = 1;
+  assert(!rules.canStartTieBreak(edited));
+  const restored = restoreCorrectionTieBreak(edited, saved.state, starts);
+  assert.equal(restored.game.tieBreakInning,7);
+  assert.equal(restored.game.ownScore,1);
   assert(!startCorrection(saved,1));
   for (const [i,play] of [[0,strikeout],[3,homer],[6,strikeout],[11,strikeout]]) {
     const edit = startCorrection(saved,i);

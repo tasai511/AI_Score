@@ -202,7 +202,7 @@ export function topicsFor(m: Marks): Topic[] {
         { marks: [hit("8", true), moved("third"), moved("home"), note("8-6E-2", "home"), score(false)], hitType:"two-base" }],
       ["後逸をカバーして二塁アウト", `上は一塁ランナー。セカンドが後逸し、ライトが拾ってセカンドへ送球。下は打った選手で、セカンドの失策を ${code("4E")} と記録します。`,
         { marks: [...single, retired("4-9-4", "second"), out("I")] }, { marks: reached("4E") }],
-      ["牽制でアウト", "ピッチャーからファーストへの牽制で一塁に戻れず、タッチアウト。記号は一つ先の二塁の欄です。",
+      ["牽制でアウト", "ピッチャーからファーストへの牽制で一塁に戻れず、タッチアウト。記号は一つ先の二塁の欄です。元の塁に戻ってセーフになっただけなら、スコアに残らないので入力は不要です。",
         { marks: [...single, {...retired("1-3 T.O"), pickoff:true, timing:1}, out("I")] }],
       ["フライの後にホームへ送球", `下のライトフライが2アウト目。9 の後ろの線は捕球後の送球です。上の三塁ランナーはホームで3アウト目になり、${m.dp} が付きます。`,
         { marks: [hit("9"), {...retired("9-2 T.O", "home"), flyThrow:true}, out("III")], hitType:"three-base", doublePlay:"top" },
@@ -274,7 +274,7 @@ export function topicsFor(m: Marks): Topic[] {
         { marks: [...oneToHome, note("③", "home"), score(true)] },
         { marks: [...oneToHome, note("3", "home"), score(false)] }]
     ],
-    notes: ["始めたい回の表で、最初のプレーを記録する前に右下の二重矢印をタップし、「タイブレーク」を選びます。その裏も次の回以降も、自動でノーアウト一・二塁から始まります。",
+    notes: ["「タイブレーク」は、同点で迎えた回の表で、最初のプレーを記録する前だけ右下の二重矢印から選べます。その裏も次の回以降も、自動でノーアウト一・二塁から始まります。",
       "中央の丸はピッチャーの自責点、左下の丸囲みはバッターの打点を示します。それぞれ別の判定です。"]
   },
   {

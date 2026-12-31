@@ -384,7 +384,6 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
     if (/^[1-9](?:-[1-9])+ T\.O$/.test(mark.text)) {
       const chain = mark.text.slice(0, -4);
       if (mark.flyThrow) return make([{ text: chain, y: 0, fontSize: 205, strokeWidth: 10 }], 210);
-      if (mark.pickoff || mark.timing) return make([{ text: chain + "TO", y: 0, fontSize: 165, textLength: 370, strokeWidth: 10 }], 165);
       return make([{ text: chain, y: -71, fontSize: 173, strokeWidth: 10 }, { text: "TO", y: 78, fontSize: 139, strokeWidth: 9 }], 302);
     }
     const fontSize = mark.text === "K" ? 255 : /^[1-9]-[1-9]$/.test(mark.text) ? 213 : mark.text.length > 4 ? 142 : 190;

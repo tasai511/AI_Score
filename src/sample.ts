@@ -9,7 +9,7 @@ import {
 } from "./scoreRules";
 
 export const sampleId = "sample";
-export const sampleEvent = "ドリームカップ　決勝戦";
+export const sampleEvent = "少年野球大会　決勝戦";
 // Starting nine, 2026-06-04 (no DH). Plays below are fictional.
 // https://npb.jp/scores/2026/0604/t-l-02/box.html
 // https://npb.jp/bis/teams/rst_l.html
@@ -25,18 +25,21 @@ const lions = [
   ["平良 海馬", "61", "1", "left"]
 ] as const;
 export const practiceId = "practice";
+export const practiceMemo = "2球目はミットに当たって後ろへ。暴投か捕逸か迷った。";
 
 // Keep examples independent of real player names, including bench players,
 // substitutions, saved snapshots and the practice score sheet.
-function exampleState() {
+function exampleState(teamName: string) {
   const s = structuredClone(initialState);
+  const { color, colorHex, battingSide } = s.ownTeam;
+  s.ownTeam = { name: teamName, color, colorHex, battingSide };
   const names = ["山田", "鈴木", "田中", "佐藤", "高橋", "渡辺", "中村", "小林", "加藤", "吉田", "山本", "松本", "山口", "斎藤"];
   s.ownOrder.forEach((row, index) => { row.name = names[index] ?? `選手${index + 1}`; });
   return s;
 }
 
 export function practiceState() {
-  const s = exampleState();
+  const s = exampleState("自チーム");
   s.game.inningPlateIndex = 0;
   s.opponentTeam.name = "青空スターズ";
   const names = ["青木 翼","森 颯太","大野 陸","林 悠","岡 空","木村 樹","南 蓮","和田 海","星 匠"];
@@ -52,7 +55,7 @@ export function practiceState() {
 
 // Reuse live scoring and save the real pre-at-bat situations for corrections.
 export function createSample(): GameRecord {
-  let s = exampleState();
+  let s = exampleState("若葉クラブ");
   s.game.inningPlateIndex = 0;
   s.opponentTeam.name = "西武ライオンズ";
   lions.forEach(([name, jerseyNumber, positionNumber, batterBox], i) => {
@@ -179,7 +182,7 @@ export function createSample(): GameRecord {
     ]],
     [[
       ["✕ ● 8"],
-      ["*S WP 7H", "2球目は暴投。バックネットまで転がり、三塁への送球なし"],
+      ["*S WP 7H", practiceMemo],
       ["● 13"], ["✕ △ ● K"], ["● ✕ ● ● B"],
       ["◎ ● ✕ △ △ 2B"],
       ["● 6"], ["✕ SF7"],

@@ -30,8 +30,8 @@ import { downloadSheets } from "./scorePdf";
 import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./GameFiles";
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
-import { Lesson, LessonFinish, lessonStep, lessonDestination, practiceMemo, type OutputLesson } from "./Lesson";
-import { practiceId, practiceState, sampleId } from "./sample";
+import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
+import { practiceId, practiceMemo, practiceState, sampleId } from "./sample";
 import { initialState, maxOrderRows } from "./data";
 import {
   addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder
@@ -311,7 +311,6 @@ export function App() {
   const playSnapshotTaken = useRef(false);
   const [showIntro, setShowIntro] = useState(false);
   const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
-  const [advanceTipDone, setAdvanceTipDone] = useState(false);
   const [pdfLessonError, setPdfLessonError] = useState("");
   const gameSetButton = useRef<HTMLButtonElement>(null);
   const [gameSetVisible, setGameSetVisible] = useState(false);
@@ -522,7 +521,6 @@ export function App() {
     openingOrders.current = undefined;
     setState(initialState);
     setShowIntro(false);
-    setAdvanceTipDone(false);
     setOutputLesson("runnerWP");
     setPdfLessonError("");
     setNotes({});
@@ -976,7 +974,8 @@ export function App() {
   // A BT needs a fielder, and provisional hits are not complete until the
   // forced advance animation has populated the runner scorecards.
   // Only lock actual contact. A cap can also receive a throw on a runner play.
-  const contactPending = Boolean(fieldSelection?.startsWith("cover-") || fieldSelection === "pitch-cause" || fieldSelection?.startsWith("bt-") ||
+  const contactPending = Boolean(fieldSelection?.startsWith("cover-") || fieldSelection?.startsWith("pickoff-") ||
+    fieldSelection === "pitch-cause" || fieldSelection?.startsWith("bt-") ||
     (contactStarted && !isCurrentBatterPlateAppearanceComplete(state) &&
      !pendingFieldOuts.some(out => out.source === "batter")));
   const pendingCorrection = correctionActive && needsPlateConfirm ? pendingPlateState() : null;
@@ -1132,7 +1131,7 @@ export function App() {
 
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts, fieldSelection,
-    outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson,
+    outputLesson, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson,
     forceRegistration ? "register" : dialogMode, selected?.index, !!confirmDialog, gameSetVisible) : null;
   const reviewHit = lesson === "saveHit";
   // Keep the offscreen row out of the layout until the lesson teaches the chevron.
@@ -1308,7 +1307,6 @@ export function App() {
               practicing={practicing}
               thirdOut={state.game.outs + pendingFieldOuts.length >= 3}
               practiceDestination={lesson && lessonDestination(lesson)}
-              previewRunnerChoices={lesson === "advanceTip"}
               practiceFoulCatch={lesson === "saveFoulFly"}
               state={state}
               pitchCount={pitchCount}
@@ -1451,7 +1449,6 @@ export function App() {
           : lesson === "roster" ? () => setOrderLesson("swap")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
-          : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
           : lesson === "runnerWP" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
@@ -2390,7 +2387,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v202</small>
+      <small className="app-version">v203</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2531,7 +2528,7 @@ function PlateMemo({state, practicing, onSave}: {state:AppState; practicing:bool
         <label htmlFor="plate-note" id="plate-memo-title">
           {state.game.inning}回{state.game.half}　{state.game.battingOrder}番の打席メモ
         </label>
-        {practicing && <p id="memo-guide" tabIndex={-1}>「WP」だけでは分からない送球の有無を補足します。このまま「保存」をタップしましょう。</p>}
+        {practicing && <p id="memo-guide" tabIndex={-1}>あとで見直せるように、迷った点を残します。このまま「保存」をタップしましょう。</p>}
         <textarea id="plate-note" ref={input} rows={practicing ? 3 : 4}
           aria-describedby={practicing ? "memo-guide" : undefined}
           onChange={practicing ? e => setHasText(Boolean(e.currentTarget.value.trim())) : undefined}
@@ -3147,7 +3144,6 @@ function FieldStage({
   readOnly,
   practicing,
   thirdOut,
-  previewRunnerChoices,
   practiceFoulCatch,
   practiceDestination,
   state,
@@ -3184,7 +3180,6 @@ function FieldStage({
   practicing: boolean;
   thirdOut: boolean;
   practiceDestination?: RunnerDestination | BatterBox | null;
-  previewRunnerChoices: boolean;
   practiceFoulCatch: boolean;
   pitchCount: number;
   displayOwnScore: number;
@@ -3377,17 +3372,19 @@ function FieldStage({
 
     return matchesAdvanceTarget || matchesManualAdvance;
   };
+  // A runner can break for the next base during a pickoff without an
+  // intervening safe call. Keep the real, draggable runner at the bag.
+  function keepRunnerButton(node: FieldPlayNode) {
+    return (node.decision === "safe" || node.decision === "error" || (node.pickoff && !node.decision)) &&
+      isRunnerAlreadyOnNodeBase(node);
+  }
   const basePlayRunnerNodes = fieldPlay.nodes.filter(
     (node) =>
       node.kind === "base" &&
       node.runnerSource &&
       !isRunnerBeyondNodeBase(node) &&
       (Boolean(node.decision) || Boolean(node.decisionEnabled) || (!node.decision && (node.bubbleOpen || isPendingAdvanceDisplayNode(node)))) &&
-      !(
-        getBaseDestinationFromKey(node.key) !== "home" &&
-        (node.decision === "safe" || node.decision === "error") &&
-        isRunnerAlreadyOnNodeBase(node)
-      )
+      !keepRunnerButton(node)
   );
   const homePlayRunnerNodes = basePlayRunnerNodes.filter((node) => getBaseDestinationFromKey(node.key) === "home");
   const basePlayHiddenRunnerNodes = fieldPlay.nodes.filter(
@@ -3397,7 +3394,7 @@ function FieldStage({
       !isRunnerBeyondNodeBase(node) &&
       (getBaseDestinationFromKey(node.key) === "home" ||
         node.decision === "out" ||
-        (node.decisionEnabled && !(isRunnerAlreadyOnNodeBase(node) && (node.decision === "safe" || node.decision === "error"))) ||
+        (node.decisionEnabled && !keepRunnerButton(node)) ||
         isPendingAdvanceDisplayNode(node))
   );
   const basePlayRunnerIds = new Set(basePlayHiddenRunnerNodes.filter((node) => node.runnerId).map((node) => node.runnerId as string));
@@ -4281,7 +4278,7 @@ function FieldStage({
     const height = 42;
     if (isHomeRunDecisionNode(node)) return { width: 82, height };
     if (isFoulCatchNode(node)) return { width: 54, height };
-    if (isInitialHitDecisionNode(node)) return { width: 86, height };
+    if (isInitialHitDecisionNode(node) || node.pickoff) return { width: 86, height };
     return { width: 105, height };
   }
 
@@ -5647,7 +5644,9 @@ function FieldStage({
     if (self && holder) nodes[nodes.indexOf(holder)] = receiver;
     else nodes.push(receiver);
     nodes.push(call);
-    setFieldSelection(base.key);
+    // A standalone pickoff has nothing to save until an out, error or
+    // advance. A catcher's throw can still leave a real pitch to confirm.
+    setFieldSelection(pickoff && !liveCountPending ? `pickoff-${destination}` : base.key);
     setAdvanceTarget(null);
     setContactFlight(false);
     setFieldPlay({ ...fieldPlay, nodes, segments, activeNodeId: null, ballNodeId: receiver.id });
@@ -5851,6 +5850,7 @@ function FieldStage({
       beforeThrowError.current = null;
     }
     const coverPositionNode = getPreviousPositionNode(decidedNode);
+    if (decidedNode.pickoff && fieldSelection?.startsWith("pickoff-")) setFieldSelection(decidedNode.key);
     if (decision === "safe" && decidedNode.advanceReason === "steal") {
       setFieldSelection(`safe-${getJudgementDestination(decidedNode)}`);
     }
@@ -5991,11 +5991,6 @@ function FieldStage({
       otherError: droppedStrikeError || Boolean(lastBaseError && lastBaseError.runnerId !== state.game.runners[source]?.id)
     });
   }
-  // Practice shows the real menu without starting another advance or changing the steal.
-  const menu = previewRunnerChoices
-    ? { title: getAdvanceTitle("second", "third"), choices: runnerReasons("second", "third").map(advanceChoice),
-        style: getFieldAnchorStyle("runner-slot-second") }
-    : advanceTarget && { ...advanceTarget, style: getFieldAnchorStyle(`base-${advanceTarget.destination}`) };
 
   function openAdvanceTarget(source: RunnerSource, droppedAt: RunnerDestination) {
     // After a walk the batter is already a runner. Keep their identity for
@@ -6193,7 +6188,7 @@ function FieldStage({
     if (node.decision === "out" || node.decision === "fly-out") return "アウト";
     if (node.kind === "foul") return "";
     if (node.decision === "error") return "エラー";
-    if (isInitialHitDecisionNode(node) || isFoulCatchNode(node)) return "";
+    if (node.pickoff || isInitialHitDecisionNode(node) || isFoulCatchNode(node)) return "";
     if (node.kind === "base" && !getResolvedRunnerSource(node)) return "";
     return "セーフ";
   }
@@ -6236,7 +6231,7 @@ function FieldStage({
     }
     return (
       <>
-        {!battedBall && <button type="button" aria-pressed={safe} className={safe ? "selected" : ""}
+        {!battedBall && !node.pickoff && <button type="button" data-decision="safe" aria-pressed={safe} className={safe ? "selected" : ""}
           onClick={() => select("safe")}>セーフ</button>}
         {(!thirdOut || node.decision === out) && <button type="button" aria-pressed={node.decision === out}
           className={node.decision === out ? "selected danger-text" : "danger-text"}
@@ -6266,7 +6261,7 @@ function FieldStage({
     needsPlateConfirm, thirdOut, canRunOnThirdStrike, droppedStrikeCall,
     hasRunners: Object.values(state.game.runners).some(runner => runner && !isScorebookCurrentBatterRunner(state, runner)),
     runnerDrag: !runnerDrag ? undefined : draggingBatter ? "box" : "runner",
-    choosingAdvance: Boolean(menu),
+    choosingAdvance: Boolean(advanceTarget),
     pitchAdvancing: Boolean(pitchAdvanceRequest), deadBall: deadBallPending,
     homeRunAnimating, homeRun: homeRunPlayLocked,
     pendingBunt: Boolean(pendingBunt), awaitingPickup, outfieldCircle: fieldPlay.zone?.kind === "landing",
@@ -6433,7 +6428,7 @@ function FieldStage({
 
       {bases.map((base) => (
         <button
-          className={`base-marker ${base.className}${fieldSelection === base.key ? " selected" : ""}`}
+          className={`base-marker ${base.className}${fieldSelection === base.key || fieldSelection === `pickoff-${getBaseDestinationFromKey(base.key)}` ? " selected" : ""}`}
           type="button"
           key={base.key}
           aria-label={`${base.label}ベース`}
@@ -6640,7 +6635,7 @@ function FieldStage({
             ref={(node) => setTargetRef(`runner-${baseKey}`, node)}
             onPointerDown={(event) => {
               if (pendingBunt || pendingCover) return;
-              setFieldSelection(`runner-${baseKey}`);
+              if (!fieldSelection?.startsWith("pickoff-")) setFieldSelection(`runner-${baseKey}`);
               startRunnerDrag(runnerSource, event);
             }}
           >
@@ -6779,18 +6774,18 @@ function FieldStage({
           );
         })}
 
-        {menu && (
-          <div className="advance-bubble" style={menu.style} data-lesson-call={previewRunnerChoices ? "read" : undefined}>
-            {advanceTarget && fieldSelection === "pitch-cause"
+        {advanceTarget && (
+          <div className="advance-bubble" style={getFieldAnchorStyle(`base-${advanceTarget.destination}`)}>
+            {fieldSelection === "pitch-cause"
               ? <button className="choice-back" type="button" aria-label="進塁の理由に戻る"
                   onClick={() => setFieldSelection(getBaseKeyForDestination(advanceTarget.destination))}>捕逸？　暴投？</button>
-              : <div className="advance-bubble-title">{menu.title}</div>}
+              : <div className="advance-bubble-title">{advanceTarget.title}</div>}
             <div className="advance-actions">
-              {advanceTarget && fieldSelection === "pitch-cause"
+              {fieldSelection === "pitch-cause"
                 ? <PitchCauseButtons onSelect={cause => applyAdvance(advanceTarget.source, advanceTarget.destination,
                     cause === "WP" ? "wild-pitch" : "passed-ball")}/>
-                : menu.choices.map((choice) => (
-                <button type="button" key={choice.reason} data-advance={choice.reason} disabled={previewRunnerChoices} onClick={() => chooseAdvance(choice.reason)}>
+                : advanceTarget.choices.map((choice) => (
+                <button type="button" key={choice.reason} data-advance={choice.reason} onClick={() => chooseAdvance(choice.reason)}>
                   {choice.label}
                 </button>
               ))}

@@ -160,7 +160,7 @@ export function restoreCorrectionTieBreak(next: AppState, saved: AppState, start
   if (!next.game.tieBreakInning && next.game.half === "表" && !next.game.inningPlateIndex &&
       saved.game.tieBreakInning === next.game.inning &&
       cells[next.scoreLog.length]?.entry.tieBreakBase === "second") {
-    next = startTieBreak(restoreCorrectionLineup(next, saved, starts));
+    next = startTieBreak(restoreCorrectionLineup(next, saved, starts), "replay");
   }
   const i = next.scoreLog.length - 2;
   if (next.game.inningPlateIndex !== 2 || next.scoreLog[i]?.tieBreakBase !== "second" ||
