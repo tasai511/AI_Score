@@ -1,3 +1,4 @@
+import { runnerOutTimes } from "./orderCorrection";
 import { pendingFielders } from "./defense";
 import { assignPosition, batterRecord, exchangePlayers, getBattingTeamKey, getScoreLogKey } from "./scoreRules";
 import type { GameRecord, StateSnapshot } from "./persistence";
@@ -199,7 +200,7 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
     record.state.lineupChanges?.some(c => c.team === team && identify(c.after) === p.rowId) ||
     record.state.scoreLog.some(e => e.teamKey === team && identify(e) === p.rowId));
   if (used) return { conflict: (used.name || (used.jerseyNumber ? "背番号" + used.jerseyNumber : "この選手")) +
-    "はすでに途中出場しています。交代記録と重なるため、スタメンには入れられません。" };
+    "はすでに途中出場しています。交代記録と重なるため、先発には変更できません。" };
 
   const replacements = new Map(starters.map((p, i) => [p.rowId, rows[i]]));
   const outgoing = rows.slice(9).filter(p => starters.some(old => old.rowId === p.rowId));
@@ -293,21 +294,7 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
         { intentionalWalkPitcher: owner(plate.intentionalWalkPitcher, at, plate.pitchOwners?.length ?? 0) })
     };
   }
-  // A runner's out is written back to the original batter's cell. On a
-  // completed play (e.g. a double play), use the last plate appearance
-  // that started with this runner on base. An explicit step takes priority.
-  const runnerOuts = new Map<string, { at: number; pitch: number }>();
-  [...record.state.scoreLog, record.state.plate].forEach((plate, at) => {
-    const start = record.preAtBatSnapshots[at] ?? record.currentAtBatStartSnapshot;
-    for (const runner of Object.values(start.game.runners)) {
-      if (runner?.scoreLogKey) {
-        runnerOuts.set(runner.scoreLogKey, { at, pitch: Math.max(0, (plate.pitchOwners?.length ?? 0) - 1) });
-      }
-    }
-    for (const step of plate.steps ?? []) {
-      for (const id of step.outs ?? []) runnerOuts.set(id, { at, pitch: step.between ? step.pitch : Math.max(0, step.pitch - 1) });
-    }
-  });
+  const runnerOuts = runnerOutTimes(record);
   function entry(e: ScoreLogEntry, at: number): ScoreLogEntry {
     if (e.teamKey !== team) {
       if (edit && edit.field !== "jerseyNumber" && !fillingPitcher) return e;

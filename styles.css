@@ -2283,11 +2283,6 @@ i.red {
   background: linear-gradient(#287ae8, #0758c8);
   font-weight: 900;
 }
-.opponent-batter-form .choose-pinch {
-  background: transparent;
-  color: var(--paper-ink);
-  text-decoration: underline;
-}
 
 .strike { background: linear-gradient(135deg, #ffd84e, #f0b83c); }
 .foul { background: linear-gradient(135deg, #ff8f93, #df4d58); }
@@ -3438,14 +3433,17 @@ html:has(.starter-dialog[open]) { overflow: hidden; }
 }
 .main-tabs.correction-tabs {
   background: #b52b26;
-  grid-template-columns: 1fr 1.6fr 1fr;
+  grid-template-columns: 1fr 1.9fr 1.9fr 1fr;
   color: var(--paper-card);
   text-align: center;
   font-size: .86rem;
 }
 .correction-tabs button { border-radius: 9px; background: #ffffff1a; }
 .correction-tabs .correction-save { background: #ffd267; color: var(--paper-ink); }
-.correction-tabs .correction-save:disabled { opacity: .55; }
+.correction-tabs button:disabled { opacity: .55; }
+.correction-tabs strong, .correction-tabs button { font-size: clamp(11px, 3.5vw, 14px); padding-inline: 2px; }
+.order-picker { max-width: min(340px, 94vw); }
+.order-picker footer .order-picker-close { grid-column: 1 / -1; border: 0; background: transparent; }
 
 .game-tables { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); margin-top: 6px; }
 .game-tables h3, .game-tables p {

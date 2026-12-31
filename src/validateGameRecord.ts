@@ -1,6 +1,6 @@
 import type { GameRecord, StateSnapshot } from "./persistence";
 import type {
-  AppState, BatterRecord, GameState, LineupChange, PlateAppearance, PlateStep, Player,
+  AppState, BatterRecord, GameState, LineupChange, OrderCorrection, PlateAppearance, PlateStep, Player,
   RunnerState, ScoreCellMark, ScoreLogEntry, Team
 } from "./types";
 
@@ -111,9 +111,13 @@ const entry = shape<ScoreLogEntry>({
   ...batter, ...history, runnerId: optional(text), pinchHitFor: optional(shape(batter)), pinchHitAfterPitch: optional(count),
   teamKey, battingOrder, inning, inningPlateIndex, hitType, marks: list(mark), showInningEndSlash: bool
 });
+const orderCorrection = shape<OrderCorrection>({
+  team: teamKey, at: count, slots: list(battingOrder), pitcher: flag, pitch: count
+});
 const snapshot: Fields<StateSnapshot> = {
   ownTeam: shape({ ...team, battingSide: side }), opponentTeam: shape(team),
-  ownOrder: lineup, opponentOrder: lineup, game, plate, promptedBatterKeys: list(text), lineupChanges: optional(list(change))
+  ownOrder: lineup, opponentOrder: lineup, game, plate, promptedBatterKeys: list(text), lineupChanges: optional(list(change)),
+  orderCorrections: optional(list(orderCorrection))
 };
 const record = shape<GameRecord>({
   openingOrders: optional(shape({ ownOrder: lineup, opponentOrder: lineup })),

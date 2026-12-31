@@ -949,10 +949,29 @@ function batterKey(player: BatterRecord) {
   return name && !/^[?？-]+$/.test(name) ? "name:" + name : "";
 }
 
+// A corrected slot might not bat again for several innings. Consume its
+// corrections at its next appearance, or at the next delivery for a pitcher.
+function correctionCursor(state: AppState | undefined, team: TeamKey, slot?: number) {
+  const edits = (state?.orderCorrections ?? [])
+    .filter(c => c.team === team && (slot === undefined ? c.pitcher : c.slots.includes(slot)))
+    .sort((a,b) => a.at - b.at || a.pitch - b.pitch);
+  let next = 0;
+  return (at: number, pitch = Infinity) => {
+    const first = next;
+    while (next < edits.length) {
+      const edit = edits[next];
+      if (edit.at > at || (edit.at === at && edit.pitch > pitch)) break;
+      next++;
+    }
+    return next !== first;
+  };
+}
+
 /** Only compare consecutive known batters in one lineup slot. A changed
  * identity alone does not tell us whether this was a pinch hitter. */
 export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: number, history: AppState["lineupChanges"] = [], live?: AppState) {
   const events = history.filter(e => e.team === team && e.slot === slot);
+  const corrected = correctionCursor(live, team, slot);
   const appearances = getLatestScoreLogEntries(entries)
     .filter(({entry}) => entry.teamKey === team && entry.battingOrder === slot)
     .sort(({entry:a}, {entry:b}) => a.inning - b.inning || (a.inningPlateIndex ?? 0) - (b.inningPlateIndex ?? 0));
@@ -1001,11 +1020,12 @@ export function getBatterHistory(entries: ScoreLogEntry[], team: TeamKey, slot: 
   }
   for (const {entry,index} of appearances) {
     addChanges(index);
+    const correction = corrected(index);
     const current = batterKey(entry);
     const pinch = Boolean(entry.pinchHitFor);
     if (entry.pinchHitFor) add(entry.pinchHitFor);
     if (pinch || (replacementId && replacementId === entry.playerRowId) ||
-        (current && previous && current.split(":")[0] === previous.split(":")[0] && previous !== current)) {
+        (!correction && current && previous && current.split(":")[0] === previous.split(":")[0] && previous !== current)) {
       changes.add(getScoreLogKey(entry));
     }
     replacementId = undefined;
@@ -1028,6 +1048,7 @@ export type PitcherChange = { afterPitch: number; label: string };
  * for saved games too, including a final contact pitch without a pitch symbol. */
 export function getPitcherChanges(state: AppState, batting: TeamKey) {
   const order = batting === "own" ? state.opponentOrder : state.ownOrder;
+  const corrected = correctionCursor(state, batting === "own" ? "opponent" : "own");
   const changes = new Map<string, PitcherChange[]>();
   let previous = "";
   for (const { entry, index } of getLatestScoreLogEntries(state.scoreLog)) {
@@ -1044,10 +1065,11 @@ export function getPitcherChanges(state: AppState, batting: TeamKey) {
     const owners = entry.pitchOwners ?? [];
     const relievers: PitcherChange[] = [];
     function notePitcher(number: string, i: number) {
+      const correction = corrected(index, i);
       const selected = recorded.get(i);
       const pitcher = selected?.jerseyNumber === number ? selected : undefined;
       const changed = number && previous ? number !== previous : Boolean(pitcher);
-      if (changed) {
+      if (changed && (pitcher || !correction)) {
         const label = pitcher?.playerName || (number && order.find(p => p.jerseyNumber === number)?.name) ||
           formatJerseyNumber(number);
         if (label) relievers.push({ afterPitch: i, label });

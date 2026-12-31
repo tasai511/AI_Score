@@ -131,6 +131,7 @@ export function restoreCorrectionLineup(next: AppState, saved: AppState, starts:
   if (!start || !after || getCurrentScoreLogKey(next) !== getCurrentScoreLogKey(after)) return next;
   const before = afterPinchHitter(start, cells[i - 1].entry, after);
   if (cells[i].entry.memo) next = { ...next, plate: { ...next.plate, memo: cells[i].entry.memo } };
+  if (after.orderCorrections) next = { ...next, orderCorrections: after.orderCorrections };
   const restore = (["own", "opponent"] as const).filter(team =>
     roster(before, team) === roster(next, team) && roster(before, team) !== roster(after, team));
   if (!restore.length) return next;

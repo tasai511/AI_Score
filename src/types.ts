@@ -262,8 +262,18 @@ export interface LineupChange {
   defense?: { inning: number; outs: number; pitch: number };
 }
 
+/** Corrected assignments apply from this point without implying a substitution. */
+export interface OrderCorrection {
+  team: TeamKey;
+  at: number;
+  slots: number[];
+  pitcher?: boolean;
+  pitch: number;
+}
+
 export interface AppState {
   lineupChanges?: LineupChange[];
+  orderCorrections?: OrderCorrection[];
   ownTeam: Team & { battingSide: BattingSide };
   opponentTeam: Team;
   ownOrder: Player[];
