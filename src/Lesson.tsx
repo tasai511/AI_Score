@@ -9,7 +9,7 @@ const retire = '[data-play-key="base-first"] .danger-text';
 const sheet = '.score-paper[aria-hidden="false"]';
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination | BatterBox];
 const intro = {
-  order: ['[data-tab="order"]', "試合前は「オーダー」", "試合前にオーダーを作れます。何も登録しなくても、すぐにスコア入力を始められます。"],
+  order: ['[data-tab="order"]', "試合前は「オーダー」", "試合前にオーダーを作れます。何も登録しないですぐにスコア入力を始めることもできます。"],
   score: ['[data-tab="score"]', "試合中は「スコア入力」", "投球や打球、ランナーの動きを見たままタップして記録します。"],
   output: ['[data-tab="output"]', "試合後は「スコア出力」", "スコアを確認します。マスをタップするとプレーの解説が読めて、そこから修正もできます。"]
 } satisfies Record<TabKey, Instruction>;
@@ -19,7 +19,7 @@ const steps = {
   swap: [`.own-order [data-order-row="${initialState.ownOrder[1].rowId}"] .order-drag-handle`, "2番の選手を1番にしよう", "6つの点か打順の数字を押さえて、上下に動かしてみましょう。最後に1番の行で指を離すと、次に進みます。"],
   reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
   opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
-  order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手の背番号は、打席に入ったときに登録できます。今回は自チームが先攻です。「スコア入力」をタップしましょう。"],
+  order: ['[data-tab="score"]', "背番号だけで登録できました", "選手の名前や背番号は、試合中でも試合後でも追記できます。今回は自チームが先攻です。「スコア入力」をタップしましょう。"],
   playBall: [".play-ball-button", "試合を始めよう", "「プレイボール」でスタメンが確定します。試合開始後にわかった打順や守備位置の誤りは、「スタメンを訂正」で交代の記録を残さずに直せます。"],
   strike: [".pitch-buttons .looking", "最初の1球", "1番バッターはバットを振らずにストライク。下の「見逃し」をタップしましょう。"],
   saveStrike: [confirm, "1球ずつ確定", "初球で1ストライクです。「確定」をタップしましょう。間違えたときは「キャンセル」で戻せます。"],
