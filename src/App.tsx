@@ -33,7 +33,7 @@ import { Lesson, LessonFinish, lessonStep, lessonDestination, practiceMemo, type
 import { practiceId, practiceState, sampleId } from "./sample";
 import { initialState, maxOrderRows } from "./data";
 import {
-  addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, rememberStartingOrder, saveStartingOrder, startingOrderKey
+  addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder
 } from "./startingOrder";
 import { correctStarters, getStarters } from "./starterCorrection";
 import { buildBatterAdvancePathD, buildLaterAdvancePathD, correctionGuide, SCORE_MATRIX_HIT_PATHS, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
@@ -280,9 +280,6 @@ export function App() {
   const [hint, setHint] = useState(showFirstHint);
   const [saveFailed, setSaveFailed] = useState(false);
   const justLoaded = useRef(false);
-  // Opening a game or editing only the opponent must not replace the latest own order.
-  const lastOwnOrder = useRef("");
-  const [orderSaveFailed, setOrderSaveFailed] = useState(false);
   const practicing = currentGameId === practiceId;
   useEffect(() => { dismissFirstHint(); }, []);
   const [gameIndex, setGameIndex] = useState<GameSummary[]>(() => loadGameIndex());
@@ -373,11 +370,6 @@ export function App() {
     if (!state.game.gameStarted && !state.scoreLog.length) preAtBatSnapshotRef.current = stripScoreLog(state);
     const ok = saveGame(currentGameId, currentRecord());
     setSaveFailed(!ok);
-    if (ok && currentGameId !== sampleId && !state.game.gameStarted) {
-      const saved = rememberStartingOrder(state, lastOwnOrder.current);
-      setOrderSaveFailed(saved === null);
-      if (saved !== null) lastOwnOrder.current = saved;
-    }
     setGameIndex(loadGameIndex());
   }, [state, preAtBatSnapshots, currentGameId, notes, correctionActive, needsPlateConfirm, pitchAdvanceRequest]);
 
@@ -397,11 +389,6 @@ export function App() {
           setState(result.record.state);
           setSaveFailed(false);
           setGameIndex(loadGameIndex());
-          if (team === "own" && currentGameId !== sampleId) {
-            const saved = saveStartingOrder({ ...state, ownOrder: rows }, "");
-            setOrderSaveFailed(saved === null);
-            if (saved !== null) lastOwnOrder.current = saved;
-          }
           return undefined;
         }
       };
@@ -458,7 +445,6 @@ export function App() {
     setHint(false);
     const id = lesson ? practiceId : createNewGameId();
     const freshState = lesson ? practiceState() : newGameWithStarters();
-    lastOwnOrder.current = startingOrderKey(freshState);
     setShowIntro(lesson);
     if (lesson) {
       setOrderLesson("roster");
@@ -497,7 +483,6 @@ export function App() {
     setHint(false);
     justLoaded.current = true;
     openingOrders.current = record.openingOrders;
-    lastOwnOrder.current = startingOrderKey(record.state);
     setOutputTeamKey(null);
     setNotes(record.notes ?? {});
     setState(record.state);
@@ -542,7 +527,6 @@ export function App() {
     setPreAtBatSnapshots([]);
     preAtBatSnapshotRef.current = stripScoreLog(initialState);
     setSaveFailed(false);
-    setOrderSaveFailed(false);
     justLoaded.current = false;
     setCurrentGameId(null);
     window.scrollTo(0,0);
@@ -1259,7 +1243,6 @@ export function App() {
             state={state}
             dragging={dragging}
             rememberOrder={!practicing && currentGameId !== sampleId && !state.game.gameStarted}
-            orderSaveFailed={orderSaveFailed}
             starterCorrection={starterCorrection}
             onClearPlayers={() => requestConfirm("自チームの選手を空欄にして、守備と左右打席を初期値に戻しますか？ チーム名とほかの試合の記録は残ります。", () => {
               setSelected(null);
@@ -1494,7 +1477,7 @@ type StarterCorrection = {
 };
 
 function OrderView({
-  selected, selectOrderRow, rememberOrder, orderSaveFailed, onClearPlayers, onAddReserve, starterCorrection,
+  selected, selectOrderRow, rememberOrder, onClearPlayers, onAddReserve, starterCorrection,
   state,
   dragging,
   ownPositionDuplicates,
@@ -1507,7 +1490,6 @@ function OrderView({
   state: AppState;
   dragging: { teamKey: TeamKey; rowId: string } | null;
   rememberOrder: boolean;
-  orderSaveFailed: boolean;
   onClearPlayers: () => void;
   onAddReserve?: () => void;
   starterCorrection?: StarterCorrection;
@@ -1519,6 +1501,9 @@ function OrderView({
 }) {
   const [colorSide, setColorSide] = useState<TeamKey | null>(null);
   const [editingTeam, setEditingTeam] = useState<TeamKey | null>(null);
+  const [orderSaved, setOrderSaved] = useState<boolean | null>(null);
+  useEffect(() => setOrderSaved(null), [state.ownTeam.name, state.ownOrder]);
+
   function editStarters(team: TeamKey) {
     return starterCorrection && state.game.gameStarted && (
       <button type="button" className="starter-edit" aria-haspopup="dialog"
@@ -1560,12 +1545,15 @@ function OrderView({
           </div>
         </header>
         {rememberOrder && <div className="starting-order-tools">
-          {orderSaveFailed ? <span role="alert">次の試合用に保存できません</span> :
-            <span>試合前のオーダーを次回も使います</span>}
+          <span role={orderSaved === false ? "alert" : "status"}>
+            {orderSaved === null ? "このオーダーを次回も使います" :
+              orderSaved ? "次回用に保存しました" : "次回用に保存できません"}
+          </span>
+          <button type="button" className="save-starting-order"
+            onClick={() => setOrderSaved(saveStartingOrder(state))}>保存</button>
           <button type="button" onClick={onClearPlayers}>選手をクリア</button>
         </div>}
         {editStarters("own")}
-        {!rememberOrder && orderSaveFailed && <p role="alert" className="order-error">次の試合用に保存できません</p>}
         <OrderError duplicates={ownPositionDuplicates} />
         <OrderList
           readOnly={state.game.gameEnded}
@@ -2394,7 +2382,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v199</small>
+      <small className="app-version">v200</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -3849,6 +3837,14 @@ function FieldStage({
   const pendingBunt = fieldZones.find(z => z.kind === "bt" && z.key === fieldSelection);
   const zoneStart = fieldPlay.nodes[0];
   const pendingCover = fieldSelection?.startsWith("cover-") ? fieldSelection.slice(6) as RunnerDestination : null;
+  // The advance, not a transient tap, determines the bag for a steal. A
+  // cancelled drag must leave it available, without blocking another steal.
+  const last = fieldPlay.nodes[fieldPlay.nodes.length - 1];
+  const stealCover = !runnerDrag && !advanceTarget && last?.kind === "base" &&
+    last.advanceReason === "steal" && !last.decisionEnabled
+    ? manualAdvancePlay?.reason === "steal" ? manualAdvancePlay.destination : getBaseDestinationFromKey(last.key)
+    : null;
+  const coverTarget = pendingCover ?? stealCover;
   const pickoffError = fieldPlay.nodes.find(node => node.pickoff && node.decision === "error");
   const awaitingPickup = Boolean(zoneStart?.marker);
   const canSelectZone = !needsPlateConfirm && !fieldPlay.nodes.length && !state.plate.result &&
@@ -4881,10 +4877,6 @@ function FieldStage({
       return getNodeActionPoint(node);
     }
 
-    if (segmentKind === "throw" && hasOutgoingThrowSegment(node.id) && isPositionDisplaced(node, positionMovePoints[node.id] ?? getNodeDisplayPoint(node))) {
-      return positionMovePoints[node.id] ?? getNodeActionPoint(node);
-    }
-
     if (isPositionTrailMoving(node)) {
       return originPoint;
     }
@@ -4907,6 +4899,8 @@ function FieldStage({
   }
 
   function getSegmentSourcePoint(segment: FieldPlaySegment) {
+    // A later self-cover must not move the origin of an earlier throw.
+    if (segment.kind === "throw") return segment.from;
     const sourceNode = segment.fromNodeId ? fieldPlay.nodes.find((node) => node.id === segment.fromNodeId) : null;
     if (sourceNode?.kind !== "position") return segment.from;
     return getPositionLineSourcePoint(sourceNode, segment.kind);
@@ -4915,7 +4909,8 @@ function FieldStage({
   function throwLine(segment: FieldPlaySegment, from: FieldPoint, to: FieldPoint) {
     const source = fieldPlay.nodes.find(n => n.id === segment.fromNodeId) ?? null;
     const target = fieldPlay.nodes.find(n => n.id === segment.toNodeId);
-    return getVisibleThrowSegment(from, to, getThrowSourceInset(source, from), getThrowTargetInset(target, to));
+    // Leave room for the cap at the bag even before the receiver is known.
+    return getVisibleThrowSegment(from, to, getThrowSourceInset(source, from), target ? getThrowTargetInset(target, to) : 18);
   }
 
   function getSegmentPath(segment: FieldPlaySegment) {
@@ -5497,8 +5492,8 @@ function FieldStage({
     onLiveScorePreview();
   }
 
-  // A base tap chooses a runner. No throw or verdict is recorded until a cap
-  // is chosen. Resolve the runner again after a possible animation/rotation.
+  // A base tap previews the throw. Resolve the runner again when the cap is
+  // chosen, after any forced advance or rotation.
   function basePlayAt(destination: RunnerDestination) {
     const key = getBaseKeyForDestination(destination);
     const advance = [...fieldPlay.nodes].reverse().find(n => n.key === key &&
@@ -5511,16 +5506,36 @@ function FieldStage({
     const runnerId = advance?.runnerId ?? (destination === "home" ? getPendingScoredRunnerId(source) : undefined)
       ?? getRunnerIdForSource(source);
     if (isRunnerOut(source, runnerId)) return null;
-    return { source, runnerId, advance, pickoff };
+    const holder = [...fieldPlay.nodes].reverse().find(n => n.kind === "position");
+    const fromPitch = liveCountPending || isPitchMisplay(advance?.advanceReason) || advance?.advanceReason === "steal";
+    return { source, runnerId, advance, pickoff, holder, start: fromPitch ? "2" : "1" } as const;
+  }
+
+  function throwToBase(destination: RunnerDestination, play: NonNullable<ReturnType<typeof basePlayAt>>): FieldPlaySegment {
+    const { holder, start } = play;
+    const key = getBaseKeyForDestination(destination);
+    return {
+      id: `${key}-throw-${fieldPlay.segments.length}`, kind: "throw",
+      fromNodeId: holder?.id ?? null, toNodeId: key,
+      from: holder ? getNodeDisplayPoint(holder) : getTargetPoint(`position-${start}`),
+      to: getTargetPoint(key)
+    };
+  }
+
+  function discardThrowPreview() {
+    // The visual cursor may have passed the uncommitted arrow.
+    setNextThrowIndex(i => Math.min(i, fieldPlay.segments.length));
   }
 
   function coverBase(destination: RunnerDestination, cap?: FieldTarget) {
     const base = getBaseTargetForDestination(destination);
     const play = basePlayAt(destination);
     if (!base || !play) return;
-    const { source, runnerId, advance, pickoff } = play;
+    const { source, runnerId, advance, pickoff, holder, start } = play;
     const lastNode = fieldPlay.nodes[fieldPlay.nodes.length - 1];
     if (!cap) {
+      if (pendingCover === destination) return;
+      if (pendingCover) discardThrowPreview();
       // Repeated taps on the displayed fielder must not duplicate a call.
       if (lastNode?.key === base.key && lastNode.decisionEnabled &&
           (runnerId ? lastNode.runnerId === runnerId : lastNode.runnerSource === source)) {
@@ -5529,6 +5544,7 @@ function FieldStage({
         return;
       }
       onFieldPlayStarted();
+      setContactFlight(false);
       setFieldSelection(`cover-${destination}`);
       return;
     }
@@ -5536,12 +5552,9 @@ function FieldStage({
     const bag = getFieldPlayTargetPoint(base);
     const nodes = fieldPlay.nodes.filter(n => n !== advance);
     const fielders = nodes.filter(n => n.kind === "position");
-    const holder = fielders[fielders.length - 1];
     const previous = [...fielders].reverse().find(n => n.label === cap.label);
     const origin = getFieldPlayTargetPoint(cap);
     const moveFrom = previous ? getNodeDisplayPoint(previous) : origin;
-    const fromPitch = liveCountPending || isPitchMisplay(advance?.advanceReason) || advance?.advanceReason === "steal";
-    const start = fromPitch ? "2" : "1";
     const sender = holder?.label ?? start;
     const self = sender === cap.label;
     const id = `${base.key}-${Date.now()}-${nodes.length}`;
@@ -5564,10 +5577,9 @@ function FieldStage({
     };
     const segments = [...fieldPlay.segments];
     if (!self) {
-      segments.push({
-        id: id + "-throw", kind: "throw", fromNodeId: holder?.id ?? null, toNodeId: receiver.id,
-        from: holder ? getNodeDisplayPoint(holder) : getTargetPoint(`position-${start}`), to: bag
-      });
+      // Reuse the preview's key and animation progress. A self-cover only
+      // appends the run, replacing the preview without recording a throw.
+      segments.push({ ...throwToBase(destination, play), toNodeId: receiver.id, to: bag });
     }
     segments.push({
       id: id + "-cover", kind: "run", fromNodeId: receiver.id, toNodeId: id,
@@ -5600,8 +5612,8 @@ function FieldStage({
       }
       return;
     }
-    if (pendingCover) {
-      if (target.kind === "position" && !target.marker) coverBase(pendingCover, target);
+    if (coverTarget) {
+      if (target.kind === "position" && !target.marker) coverBase(coverTarget, target);
       return;
     }
     const isPendingFoulCatch = lastNode?.kind === "foul" && target.kind === "position";
@@ -5993,7 +6005,7 @@ function FieldStage({
     setManualAdvancePlay(liveAdvance ? { source, destination, reason } : null);
 
     if (liveAdvance) {
-      // A steal can stand on its own. Only an explicit base + cap adds a throw.
+      // Keep a separate runner identity at every bag, including double steals.
       for (const step of getForcedAdvanceSteps(source, destination, reason)) {
         ensureManualAdvanceBaseNode(step.source, step.destination, step.advanceReason);
         if (step.destination === "home") addScoredRunner(step.source, false, true, step.source === "batter");
@@ -6037,7 +6049,10 @@ function FieldStage({
     if (pendingCover) {
       // A tap off the play cancels only the target. Keep a pitch or a
       // runner advance that was entered before it.
-      if (fieldPlay.nodes.length || liveCountPending) setFieldSelection(null);
+      if (fieldPlay.nodes.length || liveCountPending) {
+        discardThrowPreview();
+        setFieldSelection(null);
+      }
       return;
     }
     if (fieldSelection === "pitch-cause") setFieldSelection(null);
@@ -6155,11 +6170,11 @@ function FieldStage({
   const hasActiveBubble = decisionBubbles.some(({ node }) => node.id === fieldPlay.activeNodeId);
   const droppedStrikeCall = needsPlateConfirm && state.plate.result === advanceReasonLabels["dropped-third-strike"] &&
     isScorebookCurrentBatterRunner(state, state.game.runners.first);
-  const last = fieldPlay.nodes[fieldPlay.nodes.length - 1];
   const draggingBatter = runnerDrag?.source === "batter" && !currentBatterIsOnBase;
   // A tap or a horizontal drag changes batting sides. First base is up the field.
   const keepBat = draggingBatter && runnerDrag.y >= runnerDrag.startY - 8;
   const pendingPlay = pendingCover && basePlayAt(pendingCover);
+  const previewThrow = pendingPlay && throwToBase(pendingCover, pendingPlay);
   const forcePlay = pendingPlay && pendingCover && (
     (pendingCover === "first" && pendingPlay.source === "batter") ||
     getForceOutRunnerSource({ id: "", runnerId: pendingPlay.runnerId }, pendingCover)
@@ -6176,7 +6191,7 @@ function FieldStage({
     homeRunOffered: decisionBubbles.some(({node}) => isHomeRunDecisionNode(node)),
     first: zoneStart,
     // A throw after an advance replaces the pending call at the bag.
-    last: fieldPlay.nodes.find(n => n.kind === "base" && n.id === fieldPlay.activeNodeId) ?? last,
+    last: stealCover ? last : fieldPlay.nodes.find(n => n.kind === "base" && n.id === fieldPlay.activeNodeId) ?? last,
     baseCalls: decisionBubbles.filter(({node}) => node.kind === "base").map(({node}) => node)
   });
 
@@ -6204,9 +6219,10 @@ function FieldStage({
         n.id === segment.toNodeId && n.kind === "position" && !n.displayPoint && /^[789]$/.test(n.label));
   }
 
-  const throwIndex = fieldPlay.segments.findIndex((s, i) =>
+  const visibleSegments = previewThrow ? [...fieldPlay.segments, previewThrow] : fieldPlay.segments;
+  const throwIndex = visibleSegments.findIndex((s, i) =>
     i >= nextThrowIndex && s.kind === "throw" && !isOutfieldRecovery(s));
-  const completedSegments = throwIndex < 0 ? fieldPlay.segments : fieldPlay.segments.slice(0, throwIndex);
+  const completedSegments = throwIndex < 0 ? visibleSegments : visibleSegments.slice(0, throwIndex);
 
   // A runner's drag creates a base node but does not transfer the ball.
   // A hit or an actual throw takes over from the pitch immediately.
@@ -6220,12 +6236,16 @@ function FieldStage({
       scale={iconScale} onFinish={finishContactFlight} />;
     if (pendingBunt) return <BallAtPoint point={landingPoint(pendingBunt)} picked={false}/>;
     if (throwIndex >= 0) {
-      const segment = fieldPlay.segments[throwIndex];
+      const segment = visibleSegments[throwIndex];
       const from = insideBackstop(segment.from, 20);
       const to = insideBackstop(getSegmentTargetPoint(segment), 20);
       return <ThrowFlight key={segment.id} index={throwIndex} scale={iconScale} from={from} to={to}
         fromLeft={segment.fromNodeId ? ballOnLeft(from) : side === -1} toLeft={ballOnLeft(to)}
         line={throwLine(segment, from, to)} onFinish={finishThrowFlight} />;
+    }
+    if (previewThrow) {
+      const point = insideBackstop(previewThrow.to, 20);
+      return <BallAtPoint point={point} picked left={ballOnLeft(point)}/>;
     }
     if (!fieldPlay.ballNodeId) {
       return <PitchFlight delivered={pendingPitchContext !== null} x={pitchX} pitcherY={pitcherY}
@@ -6240,7 +6260,10 @@ function FieldStage({
     if (moving && (pickingUp || isFoulCatchNode(holder)) && !hasOutgoingThrowSegment(holder.id)) {
       return <BallAtPoint point={insideBackstop(holder.pickupPoint ?? holder.displayPoint ?? holder.point)} picked={false}/>;
     }
-    const point = insideBackstop(moving ?? getNodeDisplayPoint(holder), 20);
+    // The ball stays at the bag while the chosen receiver runs over to it.
+    const received = moving && fieldPlay.segments.some(s =>
+      s.kind === "throw" && s.toNodeId === holder.id && s.to === holder.displayPoint);
+    const point = insideBackstop(moving && !received ? moving : getNodeDisplayPoint(holder), 20);
     return <BallAtPoint point={point} picked left={ballOnLeft(point)}/>;
   }
 
@@ -6329,7 +6352,7 @@ function FieldStage({
           type="button"
           key={base.key}
           aria-label={`${base.label}ベース`}
-          data-cover={pendingCover === getBaseDestinationFromKey(base.key) || undefined}
+          data-cover={coverTarget === getBaseDestinationFromKey(base.key) || undefined}
           style={getFieldAnchorStyle(base.key as keyof typeof FIELD_IMAGE_POINTS)}
           ref={(node) => setTargetRef(base.key, node)}
           onClick={() => handleFieldTarget(makeBaseTarget(base))}
@@ -6444,8 +6467,8 @@ function FieldStage({
                 type="button"
                 style={{ left: `${displayPoint.x}px`, top: `${displayPoint.y}px` }}
                 aria-label={`field position ${node.label}`}
-                data-cover-cap={pendingCover && moved ? node.label : undefined}
-                onClick={() => pendingCover && handleFieldTarget(makePositionTarget(node.className, Number(node.label)))}
+                data-cover-cap={coverTarget && moved ? node.label : undefined}
+                onClick={() => coverTarget && handleFieldTarget(makePositionTarget(node.className, Number(node.label)))}
               >
                 {node.label}
               </button>

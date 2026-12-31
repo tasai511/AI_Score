@@ -16,7 +16,7 @@ const intro = {
 } satisfies Record<TabKey, Instruction>;
 
 const steps = {
-  roster: [".own-order .order-header", "自チームのオーダーを決めよう", "チーム名や選手は自由に変更できます。次の試合には試合開始前のオーダーが入ります。練習ではドリームを使います。"],
+  roster: [".own-order .order-header", "自チームのオーダーを決めよう", "チーム名や選手は自由に変更できます。本番では試合前に「保存」を押すと、次の試合でも同じオーダーを使えます。"],
   swap: [`.own-order [data-order-row="${initialState.ownOrder[1].rowId}"] .order-drag-handle`, "2番の選手を1番にしよう", "6つの点か打順の数字を押さえて、上下に動かしてみましょう。最後に1番の行で指を離すと、次に進みます。"],
   reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
   opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
@@ -31,10 +31,9 @@ const steps = {
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球、ピッチャーが投げると同時に一塁ランナーが走りました。投球はボール。まず「ボール」をタップしましょう。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁のランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
-  stealThrow: [".base-second", "キャッチャーが二塁へ送球", "盗塁を防ごうと、キャッチャーが二塁へ投げました。白い二塁ベースをタップしましょう。"],
-  stealCover: [".pos-short", "誰がタッチにいった？", "二塁で送球を受けたのはショートです。帽子の「6」をタップしましょう。"],
+  stealCover: [".pos-short", "誰がタッチにいった？", "キャッチャーが二塁へ投げました。送球を受けてタッチにいったショートの帽子「6」をタップしましょう。"],
   stealSafe: ['[data-play-key="base-second"] .play-decision-actions button:first-child', "タッチより先に二塁へ", "ランナーの足が先にベースに届きました。「セーフ」をタップしましょう。"],
-  saveSteal: [confirm, "盗塁成功", "「確定」で投球と盗塁を記録しましょう。送球がなかったときは「盗塁」を選んだら、そのまま「確定」で大丈夫です。"],
+  saveSteal: [confirm, "盗塁成功", "「確定」で投球と盗塁を記録しましょう。送球がなかったときは「盗塁」を選んですぐに「確定」できます。"],
   advanceTip: [".runner-button.runner-second", "進塁の理由に迷ったら", "まずはどの塁まで進んだか、アウトかセーフかを記録しましょう。理由はあとで修正できます。"],
   wildPitch: [".pitch-buttons .ball", "2球目は暴投", "投球が大きくそれ、キャッチャーの後ろに転がりました。まず「ボール」をタップしましょう。"],
   toThird: [".runner-button.runner-second", "暴投の間に三塁へ", "キャッチャーがボールを追う間に二塁ランナーが進みました。「確定」の前にランナーを三塁まで動かしましょう。", "third"],
@@ -44,7 +43,7 @@ const steps = {
   saveWildPitch: [confirm, "暴投のメモを残して確定", "三塁ランナーのマスには「WP」、2番の打席にはメモが残ります。「確定」をタップしましょう。"],
   short: [".pos-short", "ショートゴロ", "2番が3球目を打ちました。三塁ランナーは動きません。ゴロを取ったショートの「6」をタップしましょう。"],
   throw: [".base-first", "ショートから一塁へ送球", "塁を狙ったらベースを、中継なら中継に入った選手の帽子を直接タップします。今回は白い一塁ベースをタップしましょう。"],
-  cover: [".pos-first", "誰がベースに入った？", "送球を受けて一塁を踏んだファーストの帽子「3」をタップしましょう。"],
+  cover: [".pos-first", "誰がベースに入った？", "一塁まで送球の線が伸びました。送球を受けて一塁を踏んだファーストの帽子「3」をタップしましょう。"],
   groundOut: [retire, "一塁でアウト", "バッターより先に、ボールを持った一塁手がベースを踏みました。一塁の吹き出しで「アウト」をタップしましょう。"],
   saveGround: [confirm, "1アウト、ランナー三塁", "バッターは一塁でアウト。ランナーは三塁に残りました。「確定」をタップしましょう。"],
   first: [".pos-first", "今度はファーストゴロ", "3番が一塁手の正面にゴロを打ちました。帽子の「3」をタップ。"],
@@ -132,10 +131,9 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
     case 1:
       if (!count) {
         if (!pending) return "ball";
-        if (selection === "cover-second") return "stealCover";
         if (selection === "safe-second") return "saveSteal";
         if (selection === "base-second" && (runners.second || out)) return "stealSafe";
-        if (selection === "advance-second" || runners.second) return "stealThrow";
+        if (selection === "cover-second" || selection === "advance-second" || runners.second) return "stealCover";
         return selection === "base-second" ? "reason" : "steal";
       }
       if (count === 1) {

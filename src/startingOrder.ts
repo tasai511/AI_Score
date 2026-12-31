@@ -24,23 +24,15 @@ export function newGameWithStarters(): AppState {
   }
 }
 
-export function startingOrderKey(state: AppState) {
-  return JSON.stringify({ name: state.ownTeam.name, rows: state.ownOrder });
-}
-
-export function rememberStartingOrder(state: AppState, previous: string): string | null {
-  if (state.game.gameStarted || state.plate.pinchHit || state.scoreLog.length) return previous;
-  return saveStartingOrder(state, previous);
-}
-
-export function saveStartingOrder(state: AppState, previous: string): string | null {
-  const order = startingOrderKey(state);
-  if (order === previous || state.ownOrder.length > maxOrderRows) return previous;
+// Only the explicit save action can change the lineup for future games.
+export function saveStartingOrder(state: AppState): boolean {
+  if (state.game.gameStarted || state.game.gameEnded || state.plate.pinchHit || state.scoreLog.length ||
+      state.ownOrder.length > maxOrderRows || !isLineup(state.ownOrder)) return false;
   try {
-    window.localStorage.setItem(key, order);
-    return order;
+    window.localStorage.setItem(key, JSON.stringify({ name: state.ownTeam.name, rows: state.ownOrder }));
+    return true;
   } catch {
-    return null;
+    return false;
   }
 }
 

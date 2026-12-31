@@ -3147,7 +3147,6 @@ i.red {
 .starting-order-tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
   padding: 0 10px 7px;
   font-size: 12px;
@@ -3161,7 +3160,16 @@ i.red {
   color: var(--paper-green);
   background: var(--paper-card);
 }
-.starting-order-tools button { font-size: 12px; padding: 6px 8px; flex-shrink: 0; }
+.starting-order-tools > span { flex-basis: 14em; }
+.starting-order-tools button { font-size: 12px; min-height: 34px; padding: 6px 8px; flex-shrink: 0; }
+.starting-order-tools button:last-child { margin-inline-start: auto; }
+.starting-order-tools .save-starting-order {
+  min-width: 48px;
+  color: var(--paper-card);
+  background: var(--paper-green);
+  border-color: var(--paper-green);
+}
+.starting-order-tools .save-starting-order:active { filter: brightness(.8); }
 .add-reserve { font-size: 13px; margin: 8px; min-height: 35px; }
 .starting-order-tools button:active, .add-reserve:active {
   color: var(--paper-card);
@@ -3232,7 +3240,8 @@ html:has(.starter-dialog[open]) { overflow: hidden; }
   .starter-dialog footer button { min-height: 36px; }
 }
 @media (max-width: 360px) {
-  .starting-order-tools { padding-inline: 7px; font-size: 11px; }
+  .starting-order-tools { gap: 4px; padding-inline: 7px; font-size: 11px; }
+  .starting-order-tools .save-starting-order { min-width: 40px; }
   .starting-order-tools button { padding-inline: 5px; font-size: 11px; }
   .own-team-header-controls { gap: 5px; }
   .own-team-header-controls .batting-side-select { padding-inline: 5px; }

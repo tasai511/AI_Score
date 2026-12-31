@@ -2501,7 +2501,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
 // The saved starting order is independent of active matches and their substitutions.
 {
   const {
-    addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, rememberStartingOrder, startingOrderKey
+    addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder
   } = await importTypeScript("src/startingOrder.ts");
   const files = new Map();
   let full = false;
@@ -2515,11 +2515,10 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   try {
     const first = newGameWithStarters();
     assert.deepEqual(first, data.initialState);
-    const initial = startingOrderKey(first);
     first.opponentTeam.name = "相手の名前";
     first.opponentOrder[0].jerseyNumber = "22";
     first.ownTeam.battingSide = "bottom";
-    assert.equal(rememberStartingOrder(first, initial), initial);
+    assert.deepEqual(newGameWithStarters(), data.initialState);
     assert.equal(files.size, 0);
     first.ownTeam = ownTeamWithName(first.ownTeam, "若葉クラブ");
     assert.equal(first.ownTeam.shortName, undefined);
@@ -2532,10 +2531,10 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(new Set(rows.map(p => p.rowId)).size, data.maxOrderRows);
     assert.equal(addOwnReserve(rows), rows);
     const edited = rules.updateLineup(first, "own", rows);
-    const remembered = rememberStartingOrder(edited, initial);
-    assert.ok(remembered);
+    assert.deepEqual(newGameWithStarters(), data.initialState);
+    assert.equal(saveStartingOrder(edited), true);
     assert.equal(files.size, 1);
-    assert.ok(!remembered.includes("相手の名前"));
+    assert.ok(!files.get("aiscore.startingOrder.v1").includes("相手の名前"));
     const second = newGameWithStarters();
     assert.equal(second.ownTeam.name, "若葉クラブ");
     assert.equal(second.ownTeam.battingSide, "top");
@@ -2548,14 +2547,22 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.deepEqual(second.scoreLog, []);
     const sub = rules.selectBenchBatter(second, second.ownOrder[9].rowId);
     assert.equal(sub.ownOrder[0].name, "青木");
-    assert.equal(rememberStartingOrder(sub, remembered), remembered);
+    assert.equal(saveStartingOrder(sub), false);
     const played = rules.applyPitch(second, "ball");
     const swapped = rules.updateLineup(played, "own", rules.exchangePlayers(played.ownOrder, 0, 9));
-    assert.equal(rememberStartingOrder(swapped, remembered), remembered);
+    assert.equal(saveStartingOrder(swapped), false);
     assert.deepEqual(newGameWithStarters(), second);
     full = true;
-    assert.equal(rememberStartingOrder(first, remembered), null);
+    assert.equal(saveStartingOrder(first), false);
     assert.deepEqual(newGameWithStarters(), second);
+    full = false;
+    const revised = structuredClone(second);
+    revised.ownOrder[0].name = "佐藤";
+    assert.deepEqual(newGameWithStarters(), second);
+    assert.equal(saveStartingOrder(revised), true);
+    assert.equal(newGameWithStarters().ownOrder[0].name, "佐藤");
+    assert.equal(saveStartingOrder({ ...first, ownOrder: [] }), false);
+    assert.equal(newGameWithStarters().ownOrder[0].name, "佐藤");
     const key = files.keys().next().value;
     for (const invalid of ["{", "{}", JSON.stringify({ name:"x", rows: rows.slice(0,8) }),
       JSON.stringify({ name:"x", rows: [...rows.slice(1), rows[1]] })]) {
@@ -3512,7 +3519,8 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.equal(hint({ homeRun: true, awaitingPickup: true }), "");
   assert.equal(hint({ cover: "force", first: hit }), "誰がベースに入った？");
   assert.equal(hint({ cover: "tag", first: hit, baseCalls: [out] }), "誰がタッチにいった？");
-  assert.equal(hint({ last: { ...second, advanceReason: "steal" } }), "送球はあった？　どの塁へ？");
+  assert.equal(hint({ last: { ...second, advanceReason: "steal" } }), "誰がタッチにいった？");
+  assert.equal(hint({ last: second }), "送球はあった？　どの塁へ？");
   const fielderAction = "どの塁でプレーした？　中継なら誰？";
   for (const label of ["7", "8", "9"]) {
     const outfielder = { ...hit, label };
