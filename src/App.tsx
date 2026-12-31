@@ -102,7 +102,7 @@ import {
 } from "./scoreRules";
 
 type DialogMode = "batter" | "pitcher" | null;
-const pinchBaseNames = { first: "一塁", second: "二塁", third: "三塁" } as const;
+const baseNames = { first: "一塁", second: "二塁", third: "三塁" } as const;
 type PendingFieldError = { nodeId: string; homeRunnerId?: string };
 type PendingFieldOut = ScoreCellPendingOut & { nodeId: string };
 type PitchAdvanceType = Extract<PitchType, "ball" | "dead">;
@@ -328,8 +328,8 @@ export function App() {
     !plateActionsLocked && !pitchAdvanceRequest && !fieldSelection && !contactStarted;
   const showTieBreak = showGameSet && !practicing && canStartTieBreak(state);
 
-  // Both a swipe and the chevron reveal the same control. Keep it below the
-  // input area without shrinking the field on short or landscape screens.
+  // Only the chevron scrolls the score view. Keep the offscreen controls
+  // out of the tab order until the scroll animation has revealed them.
   useLayoutEffect(() => {
     const button = gameSetButton.current;
     if (!button) {
@@ -1070,7 +1070,7 @@ export function App() {
     if (next === state) return;
     const label = (p: RunnerState) => p.name || formatJerseyNumber(p.jerseyNumber) || "未登録";
     closeDialog();
-    requestConfirm(`${runner.battingOrder}番の${label(runner)}に代わって、${label(next.game.runners[base]!)}が${pinchBaseNames[base]}の代走として出場します。交代しますか？`, () => {
+    requestConfirm(`${runner.battingOrder}番の${label(runner)}に代わって、${label(next.game.runners[base]!)}が${baseNames[base]}の代走として出場します。交代しますか？`, () => {
       captureInputSnapshot(state);
       playSnapshotTaken.current = false;
       if (!next.plate.confirmedPlayCount && !next.plate.pitches.length)
@@ -1143,6 +1143,8 @@ export function App() {
     outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson,
     forceRegistration ? "register" : dialogMode, selected?.index, !!confirmDialog, gameSetVisible) : null;
   const reviewHit = lesson === "saveHit";
+  // Keep the offscreen row out of the layout until the lesson teaches the chevron.
+  const hideEndRow = practicing && lesson !== "scrollToEnd" && lesson !== "gameSet" && lesson !== "confirmGameSet";
   const practiceWildPitch = lesson === "memo" || lesson === "saveWildPitch";
   const retryHit = (reviewHit || lesson === "double" || lesson === "buntThrow" || lesson === "throw" || lesson === "unassisted") &&
     (pendingFieldOuts.some(out => out.flyOut) || pendingFieldErrors.length > 0);
@@ -1390,16 +1392,16 @@ export function App() {
                     </button>
                   )}
                   {showGameSet && <>
-                    <button type="button" className="game-set-more" aria-controls="end-game-row"
+                    <button type="button" className="game-set-more" aria-controls="end-game-row" inert={hideEndRow}
                       aria-label={gameSetVisible ? "スコア入力に戻る" : showTieBreak
-                        ? "下にスクロールしてタイブレークとゲームセットを表示" : "下にスクロールしてゲームセットを表示"}
+                        ? "タイブレークとゲームセットを表示" : "ゲームセットを表示"}
                       aria-expanded={gameSetVisible} onClick={scrollGameControls}>
                       <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true">
                         <path d="M5 3l7 6 7-6M5 10l7 6 7-6" fill="none" stroke="currentColor" strokeWidth="2"
                           strokeLinecap="round" strokeLinejoin="round"/>
                       </svg>
                     </button>
-                    <div className="game-set-row" id="end-game-row">
+                    <div className="game-set-row" id="end-game-row" hidden={hideEndRow} inert={!gameSetVisible}>
                       {showTieBreak && <button className="tie-break-button" type="button" onClick={requestTieBreak}>タイブレーク</button>}
                       <button className="game-set-button" type="button" ref={gameSetButton} onClick={requestGameSet}>ゲームセット</button>
                     </div>
@@ -2164,15 +2166,14 @@ function ScoreMatrixMarksLayer({
                 {mark.timing && <TimingTicks number={mark.timing} {...pitchLayout.pitchTiming(pitchIndex, mark.timing)} />}
               </g>;
             })}
-            {marks.filter(m => m.kind === "timing").map((mark, index, between) => {
+            {marks.filter(m => m.kind === "timing").map((mark, index) => {
               const before = mark.pitchIndex ?? 0;
-              const { x, y } = pitchLayout.between(before);
-              const group = between.filter(m => m.pitchIndex === mark.pitchIndex);
+              const { x, y } = pitchLayout.between(before, mark.timing);
               const shared = before > 0 && pitching?.some(c => c.afterPitch === before);
               const space = columnCount === 1 ? 246 : 112;
-              const width = space * (shared ? .5 : 1) / group.length;
+              const width = space * (shared ? .5 : 1);
               return <TimingTicks key={index} number={mark.timing ?? 1}
-                x={x + (shared ? space/4 : 0) + (group.indexOf(mark) - (group.length - 1) / 2) * width}
+                x={x + (shared ? space/4 : 0)}
                 y={y} width={width * .85} height={Math.min(64, yGap * .47)} />;
             })}
           </g>
@@ -2394,7 +2395,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v197</small>
+      <small className="app-version">v198</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2722,7 +2723,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
         {pinch && <p>{pinch}</p>}
         {pitching && <p>{pitcherChangeText(pitching)}</p>}
         {play && <strong>{play}</strong>}
-        {pinchRuns.map(({ base, label }, i) => <p key={i}>{pinchBaseNames[base]}で代走の{label}に交代しました。</p>)}
+        {pinchRuns.map(({ base, label }, i) => <p key={i}>{baseNames[base]}で代走の{label}に交代しました。</p>)}
         {moves.length > 0 && <p>{moves.join("")}</p>}
         {finish && <p className="play-finish">{finish}</p>}
         {entry.memo && <p className="play-memo">メモ　{entry.memo}</p>}
@@ -3058,7 +3059,7 @@ function RunnerScoreStrip({
               <span>{slot.label}</span>
               {runnerLabel && (onPinchRun && cell.currentBase === slot.key ?
                 <button type="button" className="pinch-run-select"
-                  aria-label={`${pinchBaseNames[slot.key]} ${runnerLabel}の代走を選択`}
+                  aria-label={`${baseNames[slot.key]} ${runnerLabel}の代走を選択`}
                   onClick={() => onPinchRun(slot.key)}><b>{runnerLabel}</b></button> : <b>{runnerLabel}</b>)}
             </div>
             {cell.loggedEntry ? (
@@ -3098,20 +3099,27 @@ function PitchCauseButtons({onSelect}: {onSelect: (cause: "PB" | "WP") => void})
   </>;
 }
 
-type FieldChoice = { nodeId: string; positions: string[] };
+type PickoffReceiver = "4" | "6";
+type FieldChoice = {
+  nodeId: string;
+  positions: string[];
+  pickoffDecision?: "out" | "error";
+  pickoffReceiver?: PickoffReceiver;
+};
 
 // Keep the follow-up at the original call. No error is committed until
 // a side is selected, and a tap outside simply returns to the verdict.
-function CallChoice({choice, close, onError, onPitch}: {
+function CallChoice({choice, close, onError, onPitch, onReceiver}: {
   choice: FieldChoice; close: () => void;
   onError: (side: "throw-error" | "error") => void;
   onPitch: (cause: "PB" | "WP") => void;
+  onReceiver: (position: PickoffReceiver) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const { positions } = choice;
   const sender = positions[positions.length - 2];
   const receiver = positions[positions.length - 1];
-  const title = sender ? "どっちのエラー？" : "捕逸？　暴投？";
+  const title = choice.pickoffDecision ? "二塁に入ったのは？" : sender ? "どっちのエラー？" : "捕逸？　暴投？";
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -3135,7 +3143,10 @@ function CallChoice({choice, close, onError, onPitch}: {
     onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <button className="choice-back" type="button" onClick={close} aria-label="判定に戻る">{title}</button>
     <div className="play-decision-actions">
-      {sender ? <>
+      {choice.pickoffDecision ? <>
+        <button type="button" data-pickoff-receiver="4" aria-label="4 セカンド" onClick={() => onReceiver("4")}>4 二</button>
+        <button type="button" data-pickoff-receiver="6" aria-label="6 ショート" onClick={() => onReceiver("6")}>6 遊</button>
+      </> : sender ? <>
         <button type="button" data-error-side="throw" onClick={() => onError("throw-error")}>{sender} 送球</button>
         <button type="button" data-error-side="catch" onClick={() => onError("error")}>{receiver} 捕球</button>
       </> : <PitchCauseButtons onSelect={onPitch}/>}
@@ -3248,6 +3259,7 @@ function FieldStage({
     decision?: FieldDecision;
     decisionEnabled?: boolean;
     pickoff?: boolean;
+    pickoffReceiver?: PickoffReceiver;
     advanceReason?: AdvanceReason;
     // Freeze the error at the time of the call, before any relay to the next bag.
     throwErrorLabel?: string;
@@ -4359,21 +4371,12 @@ function FieldStage({
   }
 
   function getDecisionBubbleSize(node: FieldPlayNode) {
-    if (isHomeRunDecisionNode(node)) {
-      return { width: 116, height: 46 };
-    }
-    if (isFoulCatchNode(node)) return { width: 84, height: 48 };
-    if (isInitialHitDecisionNode(node)) return { width: 120, height: 48 };
-    // Keep the center fielder reachable between two simultaneous calls.
-    const stageWidth = stageRef.current?.clientWidth || 390;
-    if (node.kind === "base" && fieldArtBox) {
-      // Leave room for the middle infielders, even on short screens.
-      const middle = FIELD_IMAGE_POINTS["position-4"].x / FIELD_IMAGE_WIDTH - .5;
-      const sideWidth = stageWidth / 2 - fieldArtBox.width * middle - 26;
-      return { width: Math.max(103, Math.min(114, Math.floor(sideWidth))), height: 43 };
-    }
-    const available = Math.max(138, Math.floor(stageWidth / 2) - 23);
-    return { width: Math.min(144, available), height: 48 };
+    // Reserve only the space needed for the actions shown by renderDecisionButtons.
+    const height = 42;
+    if (isHomeRunDecisionNode(node)) return { width: 82, height };
+    if (isFoulCatchNode(node)) return { width: 54, height };
+    if (isInitialHitDecisionNode(node) || node.advanceReason === "error") return { width: 86, height };
+    return { width: 105, height };
   }
 
   function getDecisionBubbleEntries() {
@@ -5593,8 +5596,9 @@ function FieldStage({
     // A confirmed earlier pitch is no longer in the catcher's hands.
     const returning = node.runnerSource === destination && !previousPosition;
     const fieldingPosition = liveCountPending ? "2" : returning ? "1" : previousPosition?.label;
-    const coveringPosition =
-      previousPosition?.label && previousPosition.label !== fieldingPosition
+    const coveringPosition = node.pickoff && destination === "second"
+      ? node.pickoffReceiver
+      : previousPosition?.label && previousPosition.label !== fieldingPosition
         ? previousPosition.label
         : getForceOutCoveringPosition(destination, fieldingPosition);
 
@@ -5643,7 +5647,7 @@ function FieldStage({
   function chooseBaseError(node: FieldPlayNode) {
     const positions = errorPositions(node);
     if (positions.length >= 2 && positions[positions.length - 2] !== positions[positions.length - 1]) {
-      setCallChoice({ nodeId: node.id, positions });
+      setCallChoice({ nodeId: node.id, positions, pickoffReceiver: node.pickoffReceiver });
     } else {
       chooseDecision(node.id, "error", formatBasePlay(positions, getJudgementDestination(node), "error") || "E");
     }
@@ -5661,8 +5665,7 @@ function FieldStage({
       const relay = fieldPlay.nodes.slice(fieldPlay.nodes.findIndex(n => n.id === start.id) + 1)
         .filter(n => n.kind === "position").map(n => n.label);
       if (pickoffError && relay.length === 1 && relay[0] === "2" && node.key === "base-home") {
-        // The bag tap already identifies the covering fielder (e.g. 3 at first).
-        relay.unshift(getForceOutCoveringPosition(getBaseDestinationFromKey(pickoffError.key)));
+        relay.unshift(pickoffError.pickoffReceiver ?? getForceOutCoveringPosition(getBaseDestinationFromKey(pickoffError.key)));
       }
       return formatBasePlay(relay, getJudgementDestination(node), "tag") || "T.O";
     }
@@ -5981,9 +5984,10 @@ function FieldStage({
     }
   }
 
-  function chooseDecision(nodeId: string, decision: FieldDecision, errorLabel?: string) {
+  function chooseDecision(nodeId: string, decision: FieldDecision, errorLabel?: string, pickoffReceiver?: PickoffReceiver) {
     const decidedNode = fieldPlay.nodes.find((node) => node.id === nodeId);
-    if (!decidedNode || (decidedNode.decision === decision && decidedNode.throwErrorLabel === errorLabel)) return;
+    if (!decidedNode || (decidedNode.decision === decision && decidedNode.throwErrorLabel === errorLabel &&
+        decidedNode.pickoffReceiver === pickoffReceiver)) return;
     const isInitialHitErrorDecision = decision === "error" && Boolean(decidedNode && isInitialHitDecisionNode(decidedNode));
     const isHomeRunDecision = decision === "home-run" && Boolean(decidedNode && isHomeRunDecisionNode(decidedNode));
     if (decidedNode?.kind !== "base" && decision !== "fly-out" && !isInitialHitErrorDecision && !isHomeRunDecision) return;
@@ -6053,6 +6057,7 @@ function FieldStage({
               ...node,
               decision,
               throwErrorLabel: errorLabel,
+              pickoffReceiver,
               runnerSource: resolvedRunnerSource,
               runnerId: resolvedRunnerId,
               ...(currentSnappedDecisionPoint ? { displayPoint: currentSnappedDecisionPoint, showPositionTrail: true } : {})
@@ -6099,7 +6104,7 @@ function FieldStage({
       onFieldOutDecision({
         nodeId: decidedNode.id,
         source: resolvedRunnerSource,
-        resultLabel: getFieldOutResultLabel({ ...decidedNode, runnerSource: resolvedRunnerSource }),
+        resultLabel: getFieldOutResultLabel({ ...decidedNode, runnerSource: resolvedRunnerSource, pickoffReceiver }),
         runnerId: resolvedRunnerId,
         destination: decidedNode.kind === "base" ? getBaseDestinationFromKey(decidedNode.key) : undefined,
         flyOut: false,
@@ -6385,6 +6390,13 @@ function FieldStage({
     if (!callChoice || callChoice.nodeId !== id) return null;
     return <CallChoice choice={callChoice} close={() => setCallChoice(null)}
         onPitch={cause => { onDroppedCause(cause); setCallChoice(null); }}
+        onReceiver={receiver => {
+          const node = fieldPlay.nodes.find(n => n.id === id);
+          setCallChoice(null);
+          if (!node) return;
+          if (callChoice.pickoffDecision === "out") chooseDecision(id, "out", undefined, receiver);
+          else chooseBaseError({ ...node, pickoffReceiver: receiver, throwErrorLabel: undefined });
+        }}
         onError={side => {
           const {nodeId, positions} = callChoice;
           setCallChoice(null);
@@ -6393,7 +6405,7 @@ function FieldStage({
             return;
           }
           const node = fieldPlay.nodes.find(n => n.id === nodeId);
-          if (node) chooseDecision(nodeId, "error", formatBasePlay(positions, getJudgementDestination(node), side));
+          if (node) chooseDecision(nodeId, "error", formatBasePlay(positions, getJudgementDestination(node), side), callChoice.pickoffReceiver);
         }}/>;
   }
 
@@ -6413,7 +6425,10 @@ function FieldStage({
     const out = battedBall ? "fly-out" : "out";
     const safe = !node.decision || node.decision === "safe";
     function select(decision: FieldDecision) {
-      if (battedBall && node.decision === decision) clearBattedBallDecision(node);
+      if (node.pickoff && node.key === "base-second" && (decision === "out" || decision === "error")) {
+        setCallChoice({ nodeId: node.id, positions: [], pickoffDecision: decision });
+      } else if (decision === "error" && !battedBall) chooseBaseError(node);
+      else if (battedBall && node.decision === decision) clearBattedBallDecision(node);
       else chooseDecision(node.id, decision);
     }
     return (
@@ -6425,7 +6440,7 @@ function FieldStage({
           onClick={() => select(out)}>アウト</button>
         {!foul && node.advanceReason !== "error" && <button type="button" aria-pressed={node.decision === "error"}
           className={node.decision === "error" ? "selected error-text" : "error-text"}
-          onClick={() => battedBall ? select("error") : chooseBaseError(node)}>エラー</button>}
+          onClick={() => select("error")}>エラー</button>}
       </>
     );
   }
@@ -6909,9 +6924,12 @@ function FieldStage({
       <div className="field-bubble-layer">
         {decisionBubbles.map(({ node, point, shift, zIndex }) => {
           const verdict = bubbleVerdict(node);
+          // Keep the original runner label for any subsequent play on the same runner.
+          const base = node.pickoff ? getBaseDestinationFromKey(node.key) : null;
+          const subject = base && base !== "home" ? baseNames[base] + "牽制" : node.subject;
           return (
             <div
-              className={`play-decision-bubble${isHomeRunDecisionNode(node) ? " compact-bubble home-run-bubble" : ""}${node.decision ? ` is-${node.decision}` : ""}`}
+              className={`play-decision-bubble${isHomeRunDecisionNode(node) ? " home-run-bubble" : ""}${node.decision ? ` is-${node.decision}` : ""}`}
               key={node.id}
               data-play-key={node.key}
               data-previous={!practicing && node.id !== fieldPlay.activeNodeId && (hasActiveBubble || node.decision) ? true : undefined}
@@ -6929,7 +6947,7 @@ function FieldStage({
               }
             >
               {renderCallChoice(node.id)}
-              <div className="play-decision-subject">{node.subject}{verdict && isHomeRunDecisionNode(node) && <strong>{verdict}</strong>}</div>
+              <div className="play-decision-subject">{subject}{verdict && isHomeRunDecisionNode(node) && <strong>{verdict}</strong>}</div>
               <div className="play-decision-actions">
                 {renderDecisionButtons(node)}
               </div>
@@ -7040,7 +7058,7 @@ function PlayerDialog({
       <div className="batter-dialog-backdrop" onClick={closeDialog} />
       <section className="batter-dialog-panel" data-practice-jersey={practiceJersey} aria-label="選手変更">
         <header>
-          <strong>{mode === "pitcher" ? "ピッチャー交代" : pinchBase ? (pendingBench ? "代走の背番号登録" : pinchBaseNames[pinchBase] + "の代走を選択") : pendingBench ? "代打の背番号登録" : showRegistration ? "背番号登録" : "バッター変更"}</strong>
+          <strong>{mode === "pitcher" ? "ピッチャー交代" : pinchBase ? (pendingBench ? "代走の背番号登録" : baseNames[pinchBase] + "の代走を選択") : pendingBench ? "代打の背番号登録" : showRegistration ? "背番号登録" : "バッター変更"}</strong>
           <button type="button" onClick={closeDialog} aria-label="close dialog">
             {"\u00d7"}
           </button>

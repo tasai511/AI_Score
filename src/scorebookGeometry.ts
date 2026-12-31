@@ -9,10 +9,22 @@ export function layoutPitches(total: number, marks: ScoreCellMark[]) {
   const rowCount = Math.max(6, Math.ceil(total / columnCount));
   // The right column fills up before the left column starts.
   const usedRows = Math.min(total, rowCount);
-  const gapRows = new Set(marks.filter(m => m.kind === "timing")
-    .map(m => ((m.pitchIndex ?? 0) - 1) % rowCount));
+  // Separate plays in the same gap (e.g. a steal then a pickoff before
+  // pitch one) read top to bottom. Columns share the larger row height.
+  const events = new Map<number, number[]>();
+  const gapRows = new Map<number, number>();
+  for (const mark of marks) {
+    if (mark.kind !== "timing") continue;
+    const after = mark.pitchIndex ?? 0;
+    const group = events.get(after) ?? [];
+    group.push(mark.timing ?? 1);
+    events.set(after, group);
+    const row = (after - 1) % rowCount;
+    gapRows.set(row, Math.max(gapRows.get(row) ?? 0, group.length));
+  }
   const extra = 0.75;
-  const rows = Math.max(6, usedRows + gapRows.size * extra);
+  const extraRows = [...gapRows.values()].reduce((sum, n) => sum + n, 0);
+  const rows = Math.max(6, usedRows + extraRows * extra);
   const top = rows <= 6 ? 165 : 145;
   const bottom = rows <= 6 ? 845 : 913;
   const yGap = Math.min(136, (bottom - top) / (rows - 1));
@@ -24,7 +36,7 @@ export function layoutPitches(total: number, marks: ScoreCellMark[]) {
   function pitch(index: number) {
     const row = index % rowCount;
     let offset = row;
-    for (const gap of gapRows) if (gap < row) offset += extra;
+    for (const [gap, count] of gapRows) if (gap < row) offset += count * extra;
     // Every symbol stays on its column axis. Reserve a right margin for
     // timing marks even when only one pitch in the column has a prime.
     const x = columnCount === 1 ? 180 : 232 - Math.floor(index / rowCount) * 150;
@@ -40,10 +52,13 @@ export function layoutPitches(total: number, marks: ScoreCellMark[]) {
       height: Math.min(columnCount === 1 ? 64 : 54, yGap * .47) };
   }
 
-  function between(afterPitch: number) {
+  function between(afterPitch: number, timing?: number) {
     const { x, y } = pitch(Math.max(0, afterPitch - 1));
-    const distance = gapRows.has((afterPitch - 1) % rowCount) ? 1 + extra : 1;
-    return { x, y: y + (afterPitch ? 1 : -1) * distance * yGap / 2 };
+    const count = gapRows.get((afterPitch - 1) % rowCount) ?? 0;
+    const center = y + (afterPitch ? 1 : -1) * (1 + count * extra) * yGap / 2;
+    const group = events.get(afterPitch);
+    const offset = timing !== undefined && group ? group.indexOf(timing) - (group.length - 1) / 2 : 0;
+    return { x, y: center + offset * extra * yGap };
   }
 
   function batterChange(afterPitch: number) {

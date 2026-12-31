@@ -3166,6 +3166,21 @@ assert.ok((await readFile("src/App.tsx", "utf8")).includes('className="app-versi
   const pitch = (text, n) => ["pitch", text, n, undefined];
   const between = (index, n) => ["timing", "", n, index];
   const single = makeWalkGame(1).state;
+  // A steal and a later pickoff can both precede the first pitch.
+  const stolen = confirmPlateAppearance(advanceRunner(single, "first", "steal"));
+  for (const thrower of ["1", "2"]) for (const receiver of ["4", "6"]) {
+    const start = thrower === "1" ? stolen : applyPitch(stolen, "ball");
+    const label = rules.formatBasePlay([thrower, receiver], "second", "tag");
+    const retired = applyFieldOut(start, "second", label, "second", false, true);
+    assert.deepEqual(links(retired.scoreLog[0].marks), [
+      ["note", "S", 1, undefined], ["fielderOut", thrower + "-" + receiver + " T.O", 2, undefined]
+    ]);
+    const expected = thrower === "1" ? [between(0, 1), between(0, 2)] : [pitch("●", 2), between(0, 1)];
+    assert.deepEqual(links(buildCurrentScoreCellMarks(retired)), expected);
+    const recorded = confirmPlateAppearance(retired);
+    assert.deepEqual(links(buildCurrentScoreCellMarks(recorded)), expected);
+    assert.equal(recorded.plate.pitches.length, thrower === "1" ? 0 : 1);
+  }
   const strike = confirmPlateAppearance(applyPitch(single, "strike"));
   const steal = advanceRunner(applyPitch(strike, "ball"), "first", "steal");
   assert.deepEqual(links(steal.scoreLog[0].marks), [["note", "S", 1, undefined]]);
@@ -3250,9 +3265,26 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.equal(plain.pitch(1).y - plain.pitch(0).y, 136);
   const single = geometry.layoutPitches(1, [tick(1)]);
   const next = geometry.layoutPitches(2, [tick(1), tick(1, 3)]);
-  assert.deepEqual(single.between(1), next.between(1));
+  assert.deepEqual(single.between(1), next.between(1, 2));
   assert.equal(next.between(1).y, (next.pitch(0).y + next.pitch(1).y) / 2);
   assert.equal(next.symbolScale, plain.symbolScale);
+
+  // Keep separate actions on one vertical axis even before pitch one,
+  // at the two-column wrap, and after the final pitch.
+  for (const count of [0, 1, 2, 6, 7, 12, 13, 20]) {
+    const gaps = Array.from({ length: count + 1 }, (_, i) => i);
+    const layout = geometry.layoutPitches(count, gaps.flatMap(i => [tick(i, 3*i+1), tick(i, 3*i+2), tick(i, 3*i+3)]));
+    const half = Math.min(64, layout.yGap * .47) / 2;
+    const radius = 33 * layout.symbolScale;
+    for (const i of gaps) {
+      const [a,b,c] = [1,2,3].map(n => layout.between(i, 3*i+n));
+      assert.ok(a.x === b.x && b.x === c.x);
+      assert.ok(a.y + half < b.y - half && b.y + half < c.y - half);
+      assert.ok(a.y - half > 20 && c.y + half < 1005);
+      if (i) assert.ok(a.y - half > layout.pitch(i - 1).y + radius);
+      if (i < count && c.x === layout.pitch(i).x) assert.ok(c.y + half < layout.pitch(i).y - radius);
+    }
+  }
 
   for (const count of [0, 1, 2, 6, 7, 12, 13, 20]) {
     const indices = Array.from({ length: count + 1 }, (_, i) => i);
@@ -3840,7 +3872,18 @@ console.log("Mid-plate pinch hitter checks passed");
     currentOpponentPitcherJerseyNumber:"71"});
   ready.opponentOrder[0].jerseyNumber = "71";
   ready.opponentOrder[1].jerseyNumber = "72";
-  assert(!rules.canStartTieBreak(rules.applyPitch(ready, "ball")));
+  assert(rules.canStartTieBreak(ready));
+  for (const pitch of ["ball","looking","swinging","foul"]) {
+    const recorded = rules.confirmPlateAppearance(rules.applyPitch(ready, pitch));
+    assert(!rules.canStartTieBreak(recorded));
+    assert.equal(rules.startTieBreak(recorded), recorded);
+  }
+  // Even without a pitch count, an existing record in this half blocks TR.
+  const logged = strikeout(ready).scoreLog;
+  assert(logged.length);
+  assert(!rules.canStartTieBreak({...ready, scoreLog:logged}));
+  assert(rules.canStartTieBreak({...ready, scoreLog:logged, game:{...ready.game,inning:8}}));
+  assert(!rules.canStartTieBreak({...ready,plate:{...ready.plate,steps:[{pitch:0,between:true}]}}));
   assert(!rules.canStartTieBreak({...ready,game:{...ready.game,half:"裏"}}));
   assert(!rules.canStartTieBreak({...ready,game:{...ready.game,gameEnded:true}}));
   assert(!rules.canStartTieBreak(strikeout(ready)));

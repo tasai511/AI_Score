@@ -2369,7 +2369,8 @@ function noPlayYet({ game, plate }: AppState) {
 export function canStartTieBreak(state: AppState) {
   const { game } = state;
   return game.gameStarted && !game.gameEnded && !game.tieBreakInning && game.half === "表" &&
-    !game.inningPlateIndex && noPlayYet(state) && !Object.values(game.runners).some(Boolean);
+    !game.inningPlateIndex && noPlayYet(state) && !state.plate.steps?.length && !Object.values(game.runners).some(Boolean) &&
+    !state.scoreLog.some(entry => entry.inning === game.inning && entry.teamKey === getBattingTeamKey(state));
 }
 
 // Reserve the two slots immediately before the leadoff batter. This keeps the

@@ -10,7 +10,7 @@ const sheet = '.score-paper[aria-hidden="false"]';
 export const practiceMemo = "2球目は暴投。バックネットまで転がり、三塁への送球なし";
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination | BatterBox];
 const intro = {
-  order: ['[data-tab="order"]', "試合前は「オーダー」", "打順や守備位置を決めます。まだ決まっていなければ、試合が始まってからでも入力できます。"],
+  order: ['[data-tab="order"]', "試合前は「オーダー」", "打順や守備位置を入力します。試合開始後にわかったら「スタメンを訂正」を使います。"],
   score: ['[data-tab="score"]', "試合中は「スコア入力」", "投球や打球、ランナーの動きを見たままタップして記録します。"],
   output: ['[data-tab="output"]', "試合後は「スコア出力」", "スコアを確認します。マスをタップするとプレーの解説が読めて、そこから修正もできます。"]
 } satisfies Record<TabKey, Instruction>;
@@ -21,13 +21,13 @@ const steps = {
   reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
   opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
   order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は打席が来たときに入力できます。背番号がわかったときに設定すればいいです。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
-  playBall: [".play-ball-button", "試合を始めよう", "「プレイボール」をタップしましょう。開始後は両チームとも打順が固定され、守備の変更や選手交代はスコアに残ります。打順の間違いは「スタメンを訂正」で直せます。"],
+  playBall: [".play-ball-button", "試合を始めよう", "「プレイボール」で両チームの打順が固定され、守備変更や交代が記録されます。最初の打順や守備位置の間違いは「スタメンを訂正」で直せます。"],
   strike: [".pitch-buttons .looking", "最初の1球", "1番バッターはバットを振らずにストライク。下の「見逃し」をタップしましょう。"],
   saveStrike: [confirm, "1球ずつ確定", "初球で1ストライクです。「確定」をタップしましょう。間違えたときは「キャンセル」で戻せます。"],
   foul: [".foul-zone-left", "三塁側へファウル", "2球目を打って、打球が三塁線の外に落ちました。三塁線の外側にあるサークルをタップしましょう。"],
   saveFoul: [confirm, "これで2ストライク", "誰も捕らずにファウルになりました。これで2ストライクです。「確定」をタップしましょう。"],
   center: [".pos-center", "センターの正面にヒット", "3球目はセンターの手前でワンバウンド。守備の選手の正面に飛んだら、その選手の帽子をタップします。今回は「8」です。"],
-  saveHit: [confirm, "センター前ヒットで一塁へ", "ワンバウンドで拾ったので、打球の吹き出しはどちらも選びません。ランナーが一塁に着いたら「確定」をタップしましょう。"],
+  saveHit: [confirm, "センター前ヒットで一塁へ", "ランナーが一塁に着いたら「確定」をタップしましょう。"],
   ball: [".pitch-buttons .ball", "投球と同時にスタート", "2番への初球、ピッチャーが投げると同時に一塁ランナーが走りました。投球はボール。まず「ボール」をタップしましょう。"],
   steal: [".runner-button.runner-first", "二塁へ走らせよう", "まだ確定しません。一塁のランナーを指で押さえ、二塁ベースまで動かして離します。", "second"],
   reason: ['[data-advance="steal"]', "進んだ理由を選択", "ピッチャーが投げた瞬間に走り出したので「盗塁」をタップします。"],
@@ -78,7 +78,7 @@ const steps = {
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の「アウト」をタップしましょう。ライナーを捕ったときも同じです。"],
   saveFly: [confirm, "レフトフライで2アウト", "代打の選手はアウト。ランナーは二塁に残りました。「確定」をタップしましょう。"],
   pickoff: [".base-second", "ピッチャーが二塁へ牽制", "次の投球の前に、ピッチャーが二塁に投げました。ランナーを動かさず、白い二塁ベースをタップしましょう。"],
-  pickoffOut: ['[data-play-key="base-second"] .danger-text', "二塁に戻る前にタッチ！", "代走の選手が二塁に戻りきれませんでした。二塁走者の吹き出しで「アウト」をタップしましょう。"],
+  pickoffOut: ['[data-play-key="base-second"] .danger-text', "二塁に戻る前にタッチ！", "「二塁牽制」で「アウト」をタップ。今回はセカンドがタッチしたので「4 二」を選びましょう。"],
   savePickoff: [confirm, "牽制アウトで3アウト", "「確定」で牽制アウトを記録しましょう。ランナーが無事に戻り、何も起きなかった牽制は入力しなくて大丈夫です。"],
   gap: [".hit-zone.gap-left", "2回表、三遊間にヒット", "4番のゴロがサードとショートの間を抜けました。「5」と「6」の間の矢印をタップしましょう。"],
   saveGap: [confirm, "4番が一塁に出ました", "送球はありません。打球が抜けた場所を選んだら、そのまま「確定」をタップしましょう。"],
@@ -88,7 +88,7 @@ const steps = {
   buntCover: [".base-first", "ファーストが一塁を踏む", "ボールを受けたファーストが一塁を踏みました。白い一塁ベースをタップしましょう。"],
   buntOut: [retire, "バッターは一塁でアウト", "一塁ランナーは二塁に進みました。打者走者の吹き出しで「アウト」をタップしましょう。"],
   saveBunt: [confirm, "送りバント成功！", "ランナーは二塁へ、バッターは一塁でアウト。四角で囲んだ「5-3」が犠打の印です。「確定」をタップしましょう。"],
-  scrollToEnd: [".game-set-more", "試合が終わったら", "「ゲームセット」は画面の下にあります。上にスワイプするか、右下の二重矢印をタップしましょう。"],
+  scrollToEnd: [".game-set-more", "試合が終わったら", "右下の二重矢印をタップして「ゲームセット」を表示しましょう。"],
   gameSet: [".game-set-button", "試合を終えよう", "練習試合はここで終了です。「ゲームセット」をタップすると確認画面が開きます。"],
   confirmGameSet: [".confirm-ok", "試合終了を確定しよう", "終了後は新しいプレーを入力できません。確認画面の「試合を終了」をタップしましょう。"],
   output: [".view-results-button", "試合終了！", "「スコア出力を見る」をタップしましょう。試合終了後も、記録した打席はスコア出力から修正できます。"],
@@ -224,11 +224,11 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (el !== target || centerTarget) {
         target = el;
         if (step === "pdf") window.scrollTo({ top: 0, behavior: "instant" });
-        else if (el && (centerTarget || el !== document.activeElement) && !el.closest(".main-tabs, .is-dragging")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:step === "scrollToEnd" ? "nearest" : "center", inline:sheetTarget ? "end" : "nearest", behavior:"instant"});
+        else if (el && (centerTarget || el !== document.activeElement) && !el.closest(".main-tabs, .is-dragging, .score-view")) {
+          el.scrollIntoView({block:"center", inline:sheetTarget ? "end" : "nearest", behavior:"instant"});
+        }
       }
       centerTarget = false;
-      // On short phones the field scrolls to the active control. Keep updated cells in view.
-      if (scoreView) scoreView.style.setProperty("--lesson-score-offset", scoreView.scrollTop + "px");
       // Once the double is input, only the confirmation is available.
       const panel = el?.closest<HTMLElement>(".play-decision-bubble") ??
         (step === "saveDouble" ? null : scoreView?.querySelector<HTMLElement>(step === "pickup" ? ".home-run-bubble" : ".play-decision-bubble[data-call]")) ?? null;
@@ -287,8 +287,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
             ? document.querySelector(el.closest(".field-stage") ? ".score-view .player-row" : ".score-view .field-stage")?.getBoundingClientRect()
             : null;
           const coach = box.current;
-          coach.style.width = splitEntry ? `min(350px, ${space}px - var(--side-inset) - 20px)`
-            : other ? Math.min(350, other.width - 16) + "px" : "";
+          coach.style.width = splitEntry ? `min(320px, ${space}px - var(--side-inset) - 20px)`
+            : other ? Math.min(320, other.width - 16) + "px" : "";
           coach.style.left = splitEntry ? (rightColumn ? r.right + 10 : space - coach.offsetWidth - 10) + dx + "px"
             : other ? other.left + (other.width - coach.offsetWidth) / 2 + dx + "px" : "";
           coach.style.right = other ? "auto" : "";
@@ -451,11 +451,10 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       } else guard(e);
     };
     place();
-    // The score screen locks the body after mounting. Check its inner
-    // scroller again once the mobile browser has applied that layout.
+    // Recheck after the mobile browser has applied the tab layout.
     const settle = requestAnimationFrame(() => {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
-      if (el && (el.closest(".score-view") || step === "selectLeft" || sheetTarget)) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:step === "scrollToEnd" ? "nearest" : "center", inline:"nearest", behavior:"instant"});
+      if (el && (step === "selectLeft" || sheetTarget)) el.scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
       place();
     });
     const observer = new MutationObserver(update);
@@ -476,7 +475,6 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     for (const name of ["click","pointerdown","focusin"]) window.addEventListener(name,guard,true);
     return () => {
       clearCall();
-      scoreView?.style.removeProperty("--lesson-score-offset");
       cancelAnimationFrame(settle);
       observer.disconnect();
       resize.disconnect();
