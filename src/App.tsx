@@ -289,7 +289,7 @@ export function App() {
   const [preAtBatSnapshots, setPreAtBatSnapshots] = useState<StateSnapshot[]>([]);
   const preAtBatSnapshotRef = useRef<StateSnapshot>(stripScoreLog(initialState));
   const openingOrders = useRef<GameRecord["openingOrders"]>(undefined);
-  const [confirmDialog, setConfirmDialog] = useState<{ message: string; confirmLabel?: string; onConfirm: () => void; lineup?: { team: TeamKey; rows: Player[] } } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{ message: string; confirmLabel?: string; onConfirm: () => void } | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("score");
   const [outputTeamKey, setOutputTeamKey] = useState<TeamKey | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
@@ -787,17 +787,12 @@ export function App() {
   }
 
   function reorder(teamKey: TeamKey, fromRowId: string, to: number) {
+    if (state.game.gameStarted || state.game.gameEnded) return;
     if (practicing && (teamKey !== "own" || fromRowId !== initialState.ownOrder[1].rowId)) return;
     const rows = teamKey === "own" ? state.ownOrder : state.opponentOrder;
     const from = rows.findIndex(p => p.rowId === fromRowId);
     if (from < 0 || from >= 9 || to < 0 || to >= 9 || from === to) return;
-    const apply = () => updateTeamOrder(teamKey, current => moveRow(current,from,to));
-    if (state.game.gameStarted) setConfirmDialog({
-      message: `${from+1}番の選手を${to+1}番に移動し、交代として記録しますか？　試合開始時の打順を直す場合は「スタメンを訂正」を使ってください。`,
-      lineup: { team: teamKey, rows: moveRow(rows,from,to) },
-      onConfirm: apply
-    });
-    else apply();
+    updateTeamOrder(teamKey, current => moveRow(current,from,to));
   }
 
   function requestPitchInput(type: PitchType, origin: PitchInputOrigin = "button") {
@@ -1259,9 +1254,7 @@ export function App() {
       <main className={`phone-shell${activeTab === "score" ? " score-shell" : ""}`} aria-label="ドリームスコア 試合入力画面">
         {activeTab === "order" && (
           <OrderView
-            state={confirmDialog?.lineup ? {
-              ...state, [confirmDialog.lineup.team === "own" ? "ownOrder" : "opponentOrder"]: confirmDialog.lineup.rows
-            } : state}
+            state={state}
             dragging={dragging}
             rememberOrder={!practicing && currentGameId !== sampleId && !state.game.gameStarted}
             orderSaveFailed={orderSaveFailed}
@@ -1276,7 +1269,7 @@ export function App() {
             selected={selected}
             selectOrderRow={selectOrderRow}
             setDragging={value => { setSelected(null); setDragging(value); }}
-            reorder={reorder}
+            reorder={state.game.gameStarted || state.game.gameEnded ? undefined : reorder}
             updateOrderValue={updateOrderValue}
             setState={setState}
           />
@@ -1491,6 +1484,7 @@ export function App() {
 type OrderActions = {
   selected: {team: TeamKey; index: number} | null;
   selectOrderRow: (team: TeamKey, index: number, position?: string) => void;
+  reorder?: (teamKey: TeamKey, fromRowId: string, to: number) => void;
 };
 
 type StarterCorrection = {
@@ -1519,7 +1513,6 @@ function OrderView({
   ownPositionDuplicates: Set<string>;
   opponentPositionDuplicates: Set<string>;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
-  reorder: (teamKey: TeamKey, fromRowId: string, to: number) => void;
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
   setState: Dispatch<SetStateAction<AppState>>;
 }) {
@@ -1724,7 +1717,6 @@ function OrderList({
   duplicates: Set<string>;
   dragging: { teamKey: TeamKey; rowId: string } | null;
   setDragging: (dragging: { teamKey: TeamKey; rowId: string } | null) => void;
-  reorder: (teamKey: TeamKey, fromRowId: string, to: number) => void;
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: keyof Player, value: string) => void;
 }) {
   const duplicateNumbers = getDuplicateValues(rows, "jerseyNumber");
@@ -1752,7 +1744,7 @@ function OrderList({
   }, [dragging, teamKey, setDragging]);
 
   function startDrag(event: PointerEvent<HTMLElement>, from: number) {
-    if (!event.isPrimary || event.button !== 0 || gesture.current) return;
+    if (!reorder || !event.isPrimary || event.button !== 0 || gesture.current) return;
     const list = event.currentTarget.closest<HTMLElement>(".order-list");
     if (!list) return;
     event.preventDefault();
@@ -1782,7 +1774,7 @@ function OrderList({
     gesture.current = null;
     setPreview(null);
     setDragging(null);
-    if (!cancel) reorder(teamKey, drag.id, drop.to);
+    if (!cancel) reorder?.(teamKey, drag.id, drop.to);
   }
 
   function slotFor(index: number) {
@@ -1799,8 +1791,8 @@ function OrderList({
       {duplicateNumbers.size > 0 && <p className="order-error" role="alert">
         背番号 {[...duplicateNumbers].join("・")} が重複しています
       </p>}
-      <div className="order-instructions">出場選手<span>{readOnly ? "試合終了" : "打順は上下にスライド　守備はタップ"}</span></div>
-    <div className="order-list" inert={readOnly}
+      <div className="order-instructions">出場選手<span>{readOnly ? "試合終了" : reorder ? "打順は上下にスライド　守備はタップ" : "守備の変更は守備欄をタップ"}</span></div>
+    <div className="order-list" inert={readOnly} data-fixed={!reorder || undefined}
       onPointerMove={event => {
         const position = dragPosition(event);
         if (position) setPreview(position);
@@ -1810,7 +1802,7 @@ function OrderList({
       onLostPointerCapture={event => { if (event.target === event.currentTarget) finishDrag(event, true); }}
     >
       <div className="order-row order-header">
-        <span></span>
+        {reorder && <span></span>}
         <span>打順</span>
         <span>守備</span>
         <span>打席</span>
@@ -1842,15 +1834,15 @@ function OrderList({
                 {active ? "選択中" : swapLabel}
               </button>
             ) : <>
-            <button
+            {reorder && <button
               type="button"
               className="order-drag-handle"
               aria-label="drag to reorder"
               draggable={false}
               onPointerDown={event => startDrag(event,index)}
-            />
+            />}
             <span className="order-readonly order-batting"
-              onPointerDown={event => startDrag(event,index)}>{slot + 1}</span>
+              onPointerDown={reorder ? event => startDrag(event,index) : undefined}>{slot + 1}</span>
             <button type="button" className={`order-input order-position${duplicates.has(positionNumber) ? " is-invalid" : ""}`}
               aria-label={`${slot+1}番 ${position || "守備未設定"}`} aria-pressed={active}
               onClick={() => selectOrderRow(teamKey,index)}>
@@ -2402,7 +2394,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v196</small>
+      <small className="app-version">v197</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}

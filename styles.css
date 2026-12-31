@@ -267,7 +267,11 @@ input {
   padding-inline: 4px;
 }
 
-.order-drag-handle, .order-row .order-batting {
+.order-list[data-fixed] :is(.order-header > span:first-child, .order-batting) {
+  grid-column: 1 / 3;
+}
+
+.order-drag-handle, .order-list:not([data-fixed]) .order-batting {
   touch-action: none;
   -webkit-touch-callout: none;
   -webkit-user-select: none;
@@ -3285,7 +3289,7 @@ html:has(.starter-dialog[open]) { overflow: hidden; }
   border-radius: 5px 5px 0 0;
   font-weight: 700;
 }
-.order-header span:not(:nth-child(5)) { text-align: center; }
+.order-header span:not(:nth-last-child(2)) { text-align: center; }
 .order-row .order-readonly { color: var(--paper-ink); font-weight: 700; }
 .order-row .order-batting {
   font: 700 16px/1 Arial, sans-serif;
