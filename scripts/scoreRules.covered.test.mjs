@@ -3736,3 +3736,93 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.deepEqual(defended.lineupChanges.map(c=>[c.before.positionNumber,c.after.positionNumber]), [["5","6"],["6","5"]]);
   assert.equal(defended.lineupChanges[0].after.jerseyNumber,"54");
 }
+
+// A substitute inherits the current count. Confirmed plays without a pitch
+// don't move the marker, and replay changes the batter only at that boundary.
+{
+  const { startCorrection, mergeCorrection, restoreCorrectionPinchHitter } = await importTypeScript("src/correction.ts");
+  const { isGameRecord } = await importTypeScript("src/validateGameRecord.ts");
+  const pitch = (s, type) => rules.confirmPlateAppearance(rules.applyPitch(s,type));
+  for (const side of ["top","bottom"]) {
+    const start = clone(data.initialState);
+    start.ownTeam.battingSide = side;
+    start.game.gameStarted = true;
+    const order = side === "top" ? "ownOrder" : "opponentOrder";
+    const starter = start[order][0], sub = start[order][9];
+    const replace = state => rules.selectBenchBatter(state,sub.rowId,"27");
+    const before = pitch(pitch(start,"ball"),"looking");
+    assert.equal(replace(rules.confirmPlateAppearance(before)).plate.pinchHit.afterPitch,2);
+    const changed = replace(before);
+    assert.equal(changed.plate.pinchHit.afterPitch,2);
+    assert.deepEqual([changed.game.balls,changed.game.strikes],[1,1]);
+    assert.equal(rules.selectBenchBatter(changed,starter.rowId).plate.pinchHit,undefined);
+    const record = state => ({state,preAtBatSnapshots:state.scoreLog.length ? [snapshotState(start)] : [],
+      currentAtBatStartSnapshot:snapshotState(state.scoreLog.length ? state : start)});
+    assert.ok(isGameRecord(JSON.parse(JSON.stringify(record(changed)))));
+    const contact = pitch(changed,"foul");
+    const logged = confirmLoggedPlate(rules.applyHomeRun({ ...contact, plate:rules.addDelivery(contact) }));
+    const [entry] = logged.scoreLog;
+    assert.equal(entry.pinchHitAfterPitch,2);
+    assert.equal(entry.pitchOwners.length,4);
+    assert.equal(entry.jerseyNumber,sub.jerseyNumber || "27");
+    assert.equal(entry.pinchHitFor.jerseyNumber,starter.jerseyNumber);
+    assert.equal(logged.plate.pinchHit,undefined);
+    const saved = record(logged);
+    assert.ok(isGameRecord(JSON.parse(JSON.stringify(saved))));
+    const old = clone(saved);
+    delete old.state.scoreLog[0].pinchHitAfterPitch;
+    assert.ok(isGameRecord(old));
+    const edit = startCorrection(saved,0);
+    const restore = s => restoreCorrectionPinchHitter(s,logged,saved.preAtBatSnapshots);
+    const first = restore(pitch(edit.state,"ball"));
+    assert.equal(rules.getCurrentBatter(first).rowId,starter.rowId);
+    const second = restore(pitch(first,"looking"));
+    assert.equal(rules.getCurrentBatter(second).rowId,sub.rowId);
+    assert.equal(second.plate.pinchHit.afterPitch,2);
+    const cancel = rules.selectBenchBatter(second,starter.rowId);
+    assert.equal(restore(rules.confirmPlateAppearance(cancel)).plate.pinchHit,undefined);
+    for (const [s,expected] of [[first,2],[second,2],[restore(pitch(replace(first),"looking")),1]]) {
+      const fix = mergeCorrection(saved,s,[],snapshotState(edit.state),0);
+      assert(!fix.conflict,fix.conflict);
+      assert.equal(fix.record.state.scoreLog[0].pinchHitAfterPitch,expected);
+      assert.equal(fix.record.preAtBatSnapshots[0][order][0].rowId,starter.rowId);
+    }
+  }
+  const ordinary = geometry.layoutPitches(3,[]);
+  assert.equal(ordinary.batterChange(0).y,54);
+  assert.equal(ordinary.batterChange(2).y,ordinary.between(2).y);
+  const timed = geometry.layoutPitches(4,[{kind:"timing", pitchIndex:2}]);
+  assert.equal(timed.batterChange(2).y,timed.between(2).y);
+  const wrap = geometry.layoutPitches(8,[]);
+  assert(wrap.batterChange(5).x > wrap.batterChange(6).x);
+  assert(wrap.batterChange(6).y < wrap.pitch(6).y);
+  assert.equal(wrap.batterChange(7).y,wrap.between(7).y);
+}
+
+// Rule 9.15(b): only a strikeout after inheriting two strikes transfers the
+// batting appearance. Running credit always stays with the actual runner.
+{
+  const start = clone(data.initialState);
+  const sub = types => rules.selectBenchBatter(applyPitches(start,types),start.ownOrder[9].rowId);
+  const check = (result, expected) => {
+    const e = rules.buildScoreLogEntry(result);
+    const split = [e.pinchHitFor,e].map(p => {
+      const s = rules.playerBattingTotals([e],p);
+      return [s?.appearances ?? 0,s?.atBats ?? 0,s?.strikeouts ?? 0,s?.hits ?? 0,s?.walks ?? 0,s?.runs ?? 0];
+    });
+    assert.deepEqual(split,expected);
+    return e;
+  };
+  const zero = [0,0,0,0,0,0], k = [1,1,1,0,0,0];
+  const two = sub(["foul","ball","looking","foul"]);
+  check(rules.applyPitch(two,"swinging"),[k,zero]);
+  check(applyPitches(sub(["looking"]),["foul","looking"]),[zero,k]);
+  check(rules.applyHomeRun(two),[zero,[1,1,0,1,0,1]]);
+  check(applyPitches(two,["ball","ball","ball"]),[zero,[1,0,0,0,1,0]]);
+  const dropped = rules.advanceRunner(two,"batter","dropped-third-strike");
+  const cell = check(dropped,[k,zero]);
+  cell.marks.push({kind:"score", text:"", area:"center"});
+  assert.equal(rules.playerBattingTotals([cell],cell).runs,1);
+  assert.equal(rules.playerBattingTotals([cell],cell.pinchHitFor).runs,0);
+}
+console.log("Mid-plate pinch hitter checks passed");

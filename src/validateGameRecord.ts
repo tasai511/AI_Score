@@ -90,7 +90,7 @@ const history = {
 };
 const plate = shape<PlateAppearance>({
   ...history, pitches: list(text), result: text, outNumber: count, confirmedPlayCount: optional(count),
-  pinchHit: optional(shape({ original: player, incomingId: text })), batterScored: flag,
+  pinchHit: optional(shape({ original: player, incomingId: text, afterPitch: optional(count) })), batterScored: flag,
   scoringRunners: optional(list(runner)), runnerOutKeys: optional(list(text)), homeRunLocation: optional(text),
   outfieldError: optional(shape({ position: optional(text), location: text, bases: count })), retiredBatter: optional(shape({ runner, destination })),
   bunt: flag, leadSafeFielder: optional(text), flyOut: flag, flyThrow: flag
@@ -103,7 +103,7 @@ const mark = shape<ScoreCellMark>({
   bunt: flag, sacrificeBunt: flag, grounder: flag, flyThrow: flag, pickoff: flag, arrow: flag
 });
 const entry = shape<ScoreLogEntry>({
-  ...batter, ...history, runnerId: optional(text), pinchHitFor: optional(shape(batter)),
+  ...batter, ...history, runnerId: optional(text), pinchHitFor: optional(shape(batter)), pinchHitAfterPitch: optional(count),
   teamKey, battingOrder, inning, inningPlateIndex, hitType, marks: list(mark), showInningEndSlash: bool
 });
 const snapshot: Fields<StateSnapshot> = {

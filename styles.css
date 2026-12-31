@@ -842,20 +842,6 @@ thead .output-col-inning {
   overflow: visible;
 }
 
-.batter-change-wave {
-  position: absolute;
-  z-index: 1;
-  left: 0;
-  top: 0;
-  width: 4.35%;
-  height: 100%;
-  pointer-events: none;
-  fill: none;
-  stroke: #db352c;
-  stroke-width: 22;
-  stroke-linecap: round;
-}
-
 .matrix-paper-template {
   position: absolute;
   inset: 0;

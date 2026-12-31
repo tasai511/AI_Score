@@ -22,7 +22,7 @@ import type {
   TabKey,
   TeamKey
 } from "./types";
-import { startCorrection, mergeCorrection, restoreCorrectionLineup } from "./correction";
+import { startCorrection, mergeCorrection, restoreCorrectionLineup, restoreCorrectionPinchHitter } from "./correction";
 import { fieldHint } from "./fieldHints";
 import { fieldZones, ZoneIcon, BallAtPoint, PitchFlight, ContactFlight, ThrowFlight, HIT_START_MS, type HitZone } from "./FieldMarks";
 import { downloadSheets } from "./scorePdf";
@@ -41,7 +41,7 @@ import type { ScoreMarkArea, ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameRecord, GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
-  addDelivery, explainAtBat, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
+  addDelivery, explainAtBat, battingTotals, chargeStrikeoutToPreviousBatter, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
   isBattingInterference,
   runnerAdvanceReasons,
@@ -753,7 +753,9 @@ export function App() {
       const base = pinchRunnerBase(state, team, slot + 1);
       if (base) return requestPinchRunner(base, rows[incoming].rowId);
       const label = (p: Player) => p.name || formatJerseyNumber(p.jerseyNumber) || "未登録";
-      requestConfirm(`${slot+1}番の${label(rows[slot])}に代わって、${label(rows[incoming])}が出場します。交代しますか？`, change);
+      const midPlate = team === battingTeamKey && slot + 1 === state.game.battingOrder && state.plate.pitches.length > 0;
+      requestConfirm(`${slot+1}番の${label(rows[slot])}に代わって、${label(rows[incoming])}が出場します。交代しますか？`,
+        midPlate ? () => substituteBatter(rows[incoming].rowId) : change);
     } else change();
   }
 
@@ -986,6 +988,10 @@ export function App() {
       promptedBatterKeys: endsAtBat ? [] : withFieldOuts.promptedBatterKeys
     };
 
+    const session = correctionRef.current;
+    if (session && !endsAtBat) {
+      nextState = restoreCorrectionPinchHitter(nextState, session.returnState, session.originalSnapshots);
+    }
     if (finish && !endsAtBat) {
       finishCorrection(nextState);
       return;
@@ -996,7 +1002,6 @@ export function App() {
         finishCorrection(nextState, [...preAtBatSnapshots, startSnapshot]);
         return;
       }
-      const session = correctionRef.current;
       if (session) nextState = restoreCorrectionLineup(nextState, session.returnState, session.originalSnapshots);
       setPreAtBatSnapshots((current) => [...current, startSnapshot]);
       preAtBatSnapshotRef.current = stripScoreLog(nextState);
@@ -1056,6 +1061,10 @@ export function App() {
   }
 
   function substituteBatter(rowId: string, jerseyNumber?: string) {
+    if (!needsPlateConfirm && state.plate.pitches.length) {
+      captureInputSnapshot(state);
+      playSnapshotTaken.current = false;
+    }
     setState(current => {
       const next = selectBenchBatter(current, rowId, jerseyNumber);
       if (next === current || getCurrentBatter(next)?.jerseyNumber) return next;
@@ -1253,7 +1262,9 @@ export function App() {
                     </button>
                     <div className="batter-row">
                       <img className="batter-icon" src={batterAsset(ownBatting)} alt="" />
-                      <button className="player-copy batter-select battery-row" type="button" onClick={() => setDialogMode("batter")}>
+                      <button className="player-copy batter-select battery-row" type="button"
+                        disabled={endsPlate(state) || contactStarted || !!pitchAdvanceRequest || pendingFieldOuts.some(out => out.source === "batter")}
+                        onClick={() => setDialogMode("batter")}>
                         <p>バッター</p>
                         <strong>
                           <span className="player-name-text">{batterText}</span>
@@ -2170,6 +2181,7 @@ function PinchRunMark({ base }: { base: BaseKey }) {
 
 function ScoreMatrixGraphic({
   marks,
+  batterChangeAfterPitch,
   hitType = "",
   className = "",
   showInningEndSlash = false,
@@ -2183,6 +2195,7 @@ function ScoreMatrixGraphic({
   paper = false
 }: {
   marks: ScoreCellMark[];
+  batterChangeAfterPitch?: number;
   hitType?: HitType;
   className?: string;
   showInningEndSlash?: boolean;
@@ -2230,6 +2243,8 @@ function ScoreMatrixGraphic({
             />
           </g>
         )}
+        {batterChangeAfterPitch !== undefined && <BatterChangeWave afterPitch={batterChangeAfterPitch}
+          {...pitchLayout.batterChange(batterChangeAfterPitch)} />}
         <ScoreMatrixMarksLayer marks={marks} doublePlay={doublePlay} leftDP={leftDP} pitching={pitching} hitType={recordedHit} showInningEndSlash={showInningEndSlash} pitchLayout={pitchLayout} />
         {pinchRuns && [...new Set(pinchRuns.map(run => run.base))].map(base => <PinchRunMark key={base} base={base} />)}
       </svg>
@@ -2350,7 +2365,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v194</small>
+      <small className="app-version">v195</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2619,6 +2634,15 @@ function ScoreOutputView(props: SheetProps & { onPdfError?: (error: string) => v
   </section>;
 }
 
+function pinchHitText(entry: ScoreLogEntry) {
+  if (!entry.pinchHitFor || !entry.pinchHitAfterPitch) return "";
+  const name = (p: BatterRecord) => p.playerName || formatJerseyNumber(p.jerseyNumber);
+  const before = name(entry.pinchHitFor);
+  const after = name(entry);
+  return `${entry.pinchHitAfterPitch}球目のあと、${before ? before + "に代わって" : ""}代打${after ? "の" + after : ""}が出ました。` +
+    (chargeStrikeoutToPreviousBatter(entry) ? "2ストライクからの交代なので、打数と三振は交代前のバッターに付きます。" : "");
+}
+
 function pitcherChangeText(changes?: PitcherChange[]) {
   return changes?.map(({ afterPitch, label }) =>
     `${afterPitch ? afterPitch + "球目の後" : "この打席の前"}に、投手が${label}に交代しました。`
@@ -2634,6 +2658,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const { play, moves, finish } = explainAtBat(entry, rbi, records);
+  const pinch = pinchHitText(entry);
   useLayoutEffect(() => {
     const dialog = ref.current!;
     const place = () => {
@@ -2665,6 +2690,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
         {entry.pitchOwners && (entry.pitchOwners.length > 0 || entry.intentionalWalkPitcher !== undefined) &&
           <span>　{entry.pitchOwners.length}球</span>}</header>
       <div className="play-body">
+        {pinch && <p>{pinch}</p>}
         {pitching && <p>{pitcherChangeText(pitching)}</p>}
         {play && <strong>{play}</strong>}
         {pinchRuns.map(({ base, label }, i) => <p key={i}>{pinchBaseNames[base]}で代走の{label}に交代しました。</p>)}
@@ -2818,6 +2844,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                               className={found.entry.showInningEndSlash ? "output-cell-button inning-end" : "output-cell-button"}
                               aria-label={`${battingOrder}番 ${inning}回 ${column + 1}巡目の打席の解説`}
                               aria-description={[
+                                pinchHitText(found.entry),
                                 pitcherChangeText(pitching),
                                 linkedOuts === "TP" ? "三重殺 " + prefs.tp : linkedOuts === "DP" ? "併殺 " + prefs.dp : "",
                                 found.entry.hitType === "two-base" ? "二塁打" : found.entry.hitType === "three-base" ? "三塁打" : ""
@@ -2826,8 +2853,8 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
                               aria-haspopup="dialog"
                               onClick={event => setSelected({ anchor: event.currentTarget, index: found.index })}
                             >
-                              {changed && <BatterChangeWave />}
                               <ScoreMatrixGraphic
+                                batterChangeAfterPitch={changed ? found.entry.pinchHitAfterPitch ?? 0 : undefined}
                                 pitching={pitching}
                                 pinchRuns={getPinchRuns(state, getScoreLogKey(found.entry))}
                                 doublePlay={dp}
@@ -2891,6 +2918,7 @@ function ScoreCell({
     <article className="score-cell" aria-label="current score cell">
       <ScoreMatrixGraphic
         marks={marks}
+        batterChangeAfterPitch={state.plate.pinchHit ? state.plate.pinchHit.afterPitch ?? 0 : undefined}
         hitType={hitType}
         className="score-matrix-current"
         showInningEndSlash={showInningEndSlash}
@@ -3006,6 +3034,7 @@ function RunnerScoreStrip({
             {cell.loggedEntry ? (
               <ScoreMatrixGraphic
                 marks={loggedMarks ?? cell.loggedEntry.marks}
+                batterChangeAfterPitch={cell.loggedEntry.pinchHitFor ? cell.loggedEntry.pinchHitAfterPitch ?? 0 : undefined}
                 pinchRuns={pinchRuns}
                 hitType={cell.loggedEntry.hitType}
                 showInningEndSlash={cell.loggedEntry.showInningEndSlash}

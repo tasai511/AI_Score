@@ -180,7 +180,8 @@ export interface PlateAppearance {
   calledStrikeout?: boolean;
   /** Defensive jersey per delivery. Empty strings mark unidentified pitchers. */
   pitchOwners?: string[];
-  pinchHit?: { original: Player; incomingId: string };
+  /** Count deliveries, not confirmed plays (a pickoff adds no pitch). */
+  pinchHit?: { original: Player; incomingId: string; afterPitch?: number };
   /** Number of confirmed inputs in this still-in-progress plate appearance. */
   confirmedPlayCount?: number;
   pitches: string[];
@@ -216,6 +217,8 @@ export interface ScoreLogEntry {
   pitchOwners?: string[];
   /** Explicit bench selection only. Older games have no substitution metadata. */
   pinchHitFor?: BatterRecord;
+  /** Completed pitches before the substitution. Unknown in older records. */
+  pinchHitAfterPitch?: number;
   /** Identity of the runner when this logged plate appearance receives a later advance. */
   runnerId?: string;
   teamKey: TeamKey;

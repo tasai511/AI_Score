@@ -3,7 +3,7 @@ import type { GameRecord, StateSnapshot } from "./persistence";
 import {
   advanceReasonLabels, buildRunnerScoreCellMarks, buildScoreLogEntry, getBattingTeamKey, getCurrentBatterRunner, settleEarnedRuns,
   getCurrentScoreLogKey, getLatestScoreLogEntries, buildCurrentScoreCellMarks, nextTiming, savedPitchTimings,
-  getScoreLogKey, isStrikeout, outSymbols, recountScoresFromLog, refreshScoreLogWithRunners
+  getScoreLogKey, isStrikeout, outSymbols, recountScoresFromLog, refreshScoreLogWithRunners, selectBenchBatter
 } from "./scoreRules";
 
 const bases = ["first", "second", "third"] as const;
@@ -62,6 +62,46 @@ function roster(s: StateSnapshot, team: TeamKey) {
     rows.map(p => [p.rowId, p.jerseyNumber, p.name, p.positionNumber, p.batterBox])]);
 }
 
+// A reserve can be assigned a number when entering the game. Look it up
+// after the substitution, but bring back just this player, not later changes.
+function applySavedPinchHitter(state: AppState, entry: ScoreLogEntry, after: StateSnapshot): AppState {
+  const key = entry.teamKey === "own" ? "ownOrder" : "opponentOrder";
+  const rows = state[key];
+  const matches = (p: typeof rows[number]) => entry.unregisteredId ? p.rowId === entry.unregisteredId :
+    entry.jerseyNumber ? p.jerseyNumber === entry.jerseyNumber : p.name === entry.playerName;
+  const incoming = after[key].find(matches) ?? rows.slice(9).find(matches);
+  if (!incoming) return state;
+  if (!rows.some(p => p.rowId === incoming.rowId)) {
+    state = { ...state, [key]: [...rows, { ...incoming, battingOrder: "", positionNumber: "" }] };
+  }
+  return selectBenchBatter(state, incoming.rowId, entry.jerseyNumber);
+}
+
+// A mid-plate substitution belongs between two deliveries. A pickoff, steal,
+// or another runner-only confirmation at the same pitch must not repeat it.
+export function restoreCorrectionPinchHitter(next: AppState, saved: AppState, starts: StateSnapshot[]) {
+  const { pitches, steps, pinchHit } = next.plate;
+  if (pinchHit || !pitches.length || (steps && steps[steps.length - 2]?.pitch === pitches.length)) return next;
+  const cells = getLatestScoreLogEntries(saved.scoreLog);
+  const i = next.scoreLog.length;
+  const cell = cells[i];
+  const entry = cell?.entry ?? (saved.plate.pinchHit ? buildScoreLogEntry(saved) : undefined);
+  if (!entry?.pinchHitFor || !entry.pinchHitAfterPitch || entry.pinchHitAfterPitch !== pitches.length ||
+      getScoreLogKey(entry) !== getCurrentScoreLogKey(next)) return next;
+  const start = starts[cell?.index];
+  const key = entry.teamKey === "own" ? "ownOrder" : "opponentOrder";
+  const slot = entry.battingOrder - 1;
+  if (start && start[key][slot].rowId !== next[key][slot].rowId) return next;
+  return applySavedPinchHitter(next, entry, starts[cells[i + 1]?.index] ?? saved);
+}
+
+// Compare a replay with the lineup *after* a recorded mid-plate handover.
+// The actual start snapshot must keep the original hitter for rewind.
+function afterPinchHitter(start: StateSnapshot, entry: ScoreLogEntry | undefined, after: StateSnapshot) {
+  return entry?.pinchHitAfterPitch && entry.pinchHitFor
+    ? applySavedPinchHitter({ ...start, scoreLog: [] }, entry, after) : start;
+}
+
 // A replay can replace the batting card while retaining a later substitution.
 // Only apply handovers already present in this snapshot, never a future one.
 function withPinchRunners(runners: AppState["game"]["runners"], changes: AppState["lineupChanges"]) {
@@ -83,8 +123,9 @@ function withPinchRunners(runners: AppState["game"]["runners"], changes: AppStat
 export function restoreCorrectionLineup(next: AppState, saved: AppState, starts: StateSnapshot[]) {
   const cells = getLatestScoreLogEntries(saved.scoreLog);
   const i = next.scoreLog.length;
-  const before = starts[cells[i - 1]?.index], after = starts[cells[i]?.index];
-  if (!before || !after || getCurrentScoreLogKey(next) !== getCurrentScoreLogKey(after)) return next;
+  const start = starts[cells[i - 1]?.index], after = starts[cells[i]?.index];
+  if (!start || !after || getCurrentScoreLogKey(next) !== getCurrentScoreLogKey(after)) return next;
+  const before = afterPinchHitter(start, cells[i - 1].entry, after);
   if (cells[i].entry.memo) next = { ...next, plate: { ...next.plate, memo: cells[i].entry.memo } };
   const restore = (["own", "opponent"] as const).filter(team =>
     roster(before, team) === roster(next, team) && roster(before, team) !== roster(after, team));
@@ -108,7 +149,7 @@ export function restoreCorrectionLineup(next: AppState, saved: AppState, starts:
 }
 
 function correctionLineup(
-  original: GameRecord, edited: AppState, cells: { index: number }[],
+  original: GameRecord, edited: AppState, cells: { index: number; entry: ScoreLogEntry }[],
   firstEditIndex: number, inProgress: boolean
 ): { live: AppState } | { conflict: string } {
   const live = original.state;
@@ -118,9 +159,14 @@ function correctionLineup(
   // before saving, its pre-pitch substitution may already have been restored.
   const count = edited.scoreLog.length;
   const index = edited.plate.confirmedPlayCount ? count : count - 1;
-  const last = original.preAtBatSnapshots[cells[index]?.index] ??
+  const start = original.preAtBatSnapshots[cells[index]?.index] ??
     (edited.plate.confirmedPlayCount && inProgress ? original.currentAtBatStartSnapshot : first);
-  const next = original.preAtBatSnapshots[cells[count]?.index];
+  const entry = cells[index]?.entry ?? (live.plate.pinchHit ? buildScoreLogEntry(live) : undefined);
+  const after = original.preAtBatSnapshots[cells[index + 1]?.index] ?? live;
+  const last = edited.plate.confirmedPlayCount && !edited.plate.pinchHit &&
+    edited.plate.pitches.length < (entry?.pinchHitAfterPitch ?? 0)
+    ? start : afterPinchHitter(start, entry, after);
+  const next = !edited.plate.confirmedPlayCount && original.preAtBatSnapshots[cells[count]?.index];
   const touched = (["own", "opponent"] as const).filter(team => {
     const value = roster(edited, team);
     return value !== roster(last, team) && (!next || value !== roster(next, team));
@@ -253,6 +299,10 @@ function matchPrefix(start: StateSnapshot, saved: ScoreLogEntry, edited: AppStat
       edited.plate.pitches.forEach((text,j) => { pitches[j].text = text; });
       if (edited.plate.memo) entry.memo = edited.plate.memo;
       else delete entry.memo;
+      if (edited.plate.pinchHit && entry.pinchHitFor) {
+        if (edited.plate.pinchHit.afterPitch !== undefined) entry.pinchHitAfterPitch = edited.plate.pinchHit.afterPitch;
+        else delete entry.pinchHitAfterPitch;
+      }
       entry.steps = [...(edited.plate.steps ?? []), ...steps.slice(i)];
       return { boundary, entry, consumed: i };
     }
@@ -440,6 +490,7 @@ export function mergeCorrection(original: GameRecord, edited: AppState, starts: 
     const active = patched[patched.length - 1].plate;
     if (edited.plate.memo) active.memo = edited.plate.memo;
     else delete active.memo;
+    if (edited.plate.pinchHit && active.pinchHit) active.pinchHit = structuredClone(edited.plate.pinchHit);
     active.steps = structuredClone(currentSteps);
     active.confirmedPlayCount = currentSteps.length;
     active.pitches.splice(0, edited.plate.pitches.length, ...edited.plate.pitches);

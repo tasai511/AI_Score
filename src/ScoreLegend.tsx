@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
-import { BatterChangeWave } from "./ScoreInk";
 import { useMarks } from "./preferences";
 import { limitsFor, topicsFor, type ExampleCell, type Key } from "./scoreLegendData";
 import type { ScoreCellMark } from "./types";
@@ -114,9 +113,8 @@ function LegendDialog({ Matrix, Symbol, onClose }: Graphics & { onClose: () => v
             {examples.map(([title, detail, ...cells]) =>
               <div className="legend-item" key={title}>
                 <div className="legend-key" aria-hidden="true">
-                  {cells.map(({batterChange, ...cell}, j) => <div key={j}>
+                  {cells.map((cell, j) => <div key={j}>
                     <Matrix {...cell} paper />
-                    {batterChange && <BatterChangeWave/>}
                   </div>)}
                 </div>
                 <div><strong>{title}</strong><p>{detail}</p></div>
@@ -138,7 +136,7 @@ function LegendDialog({ Matrix, Symbol, onClose }: Graphics & { onClose: () => v
           <dl>{limits.map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}</dl>
           <h4>打席メモに残すプレー</h4>
           <p>守備妨害などでアウトになったら、結果は通常のアウトとして記録し、理由をメモに残せます。</p>
-          <p>臨時代走で元の選手が試合に残る場合や、インフィールドフライ、アピールアウトなど、専用の記号がないプレーにも使えます。</p>
+          <p>インフィールドフライやアピールアウトなど、専用の記号がないプレーにも使えます。</p>
           <div className="legend-note">
             <strong>補足欄の例</strong>
             <p className="legend-memo-example">4回表②: 一塁走者の川崎に打球が当たり、守備妨害でアウト</p>

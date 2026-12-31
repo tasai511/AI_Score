@@ -46,7 +46,17 @@ export function layoutPitches(total: number, marks: ScoreCellMark[]) {
     return { x, y: y + (afterPitch ? 1 : -1) * distance * yGap / 2 };
   }
 
-  return { columnCount, yGap, symbolScale, pitch, pitchTiming, between };
+  function batterChange(afterPitch: number) {
+    // Long counts wrap from the right pitch column to the left. Start the
+    // wave beside the incoming batter's first pitch, including at the wrap.
+    const after = Math.min(total, Math.max(0, afterPitch));
+    const narrow = columnCount > 1;
+    const x = narrow ? (after > 0 && after < rowCount ? 161 : 16) : 30;
+    const y = !after || (narrow && after === rowCount) ? 54 : between(after).y;
+    return { x, y, narrow };
+  }
+
+  return { columnCount, yGap, symbolScale, pitch, pitchTiming, between, batterChange };
 }
 
 // A later play connects only the corners the runner passed through.

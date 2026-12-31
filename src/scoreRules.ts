@@ -894,7 +894,8 @@ export function selectBenchBatter(state: AppState, incomingId: string, jerseyNum
   // Register the chosen bench row and swap it into the lineup atomically.
   const registered = registerBenchJersey(rows, bench, jerseyNumber);
   const next = updateLineup(state, team, exchangePlayers(registered, slot, bench), false);
-  const pinchHit = original.rowId === incomingId ? undefined : { original, incomingId };
+  const pinchHit = original.rowId === incomingId ? undefined
+    : { original, incomingId, afterPitch: state.plate.pitches.length };
   return { ...next, plate: { ...next.plate, pinchHit } };
 }
 
@@ -1049,7 +1050,8 @@ export function buildScoreLogEntry(
     showInningEndSlash: endsInning,
     ...batterRecord(batter),
     ...(state.plate.pinchHit && state.plate.pinchHit.incomingId === batter?.rowId
-      ? { positionNumber: "", pinchHitFor: batterRecord(state.plate.pinchHit.original) } : {})
+      ? { positionNumber: "", pinchHitFor: batterRecord(state.plate.pinchHit.original),
+          pinchHitAfterPitch: state.plate.pinchHit.afterPitch } : {})
   };
 }
 
@@ -2619,6 +2621,18 @@ export function sameBatter(a: BatterRecord, b: BatterRecord) {
   return batterKey(a) === batterKey(b);
 }
 
+// Rule 9.15(b): the batter who left with two strikes gets a subsequent
+// strikeout, but not any other result or the substitute's baserunning.
+export function chargeStrikeoutToPreviousBatter(entry: ScoreLogEntry) {
+  const after = entry.pinchHitAfterPitch;
+  if (!entry.pinchHitFor || !after || after < 2) return false;
+  const before = entry.marks.filter(m => m.kind === "pitch").slice(0, after);
+  const strikes = before.filter(m => m.text === pitchSymbolMap.looking ||
+    m.text === pitchSymbolMap.swinging || m.text === pitchSymbolMap.foul);
+  return strikes.length >= 2 && entry.marks.some(m =>
+    (m.kind === "result" || m.kind === "fielderOut") && (isStrikeout(m.text) || m.text === "振逃" || m.text === "K 2-3"));
+}
+
 /** Transfer only the running stats earned after each handover. Successive
  * substitutions in one cell pass later credits on to the next runner. */
 export function playerBattingTotals(entries: ScoreLogEntry[], player: BatterRecord,
@@ -2626,6 +2640,15 @@ export function playerBattingTotals(entries: ScoreLogEntry[], player: BatterReco
   const own = entries.filter(entry => sameBatter(entry, player));
   const stats = battingTotals(own, credits);
   let played = own.length > 0;
+  for (const entry of entries) {
+    if (!entry.pinchHitFor || !chargeStrikeoutToPreviousBatter(entry)) continue;
+    const delta = Number(sameBatter(entry.pinchHitFor, player)) - Number(sameBatter(entry, player));
+    if (!delta) continue;
+    played = true;
+    stats.appearances += delta;
+    stats.atBats += delta;
+    stats.strikeouts += delta;
+  }
   for (const change of changes) {
     if (!change.pinchRun) continue;
     const { base, scoreLogKey } = change.pinchRun;

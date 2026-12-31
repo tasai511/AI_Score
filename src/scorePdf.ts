@@ -210,8 +210,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
         const top = y;
         marks.push(() => {
           for (const svg of td.querySelectorAll("svg")) {
-            const wave = svg.classList.contains("batter-change-wave");
-            drawSvg(ctx, svg, x, top, wave ? 60 * unitWidth : w, boxHeight);
+            drawSvg(ctx, svg, x, top, w, boxHeight);
           }
         });
       }

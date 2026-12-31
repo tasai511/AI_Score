@@ -10,7 +10,7 @@ export type ExampleCell = {
   doublePlay?: DoublePlayPart;
   pitching?: PitcherChange[];
   pinchRuns?: { base: BaseKey; label: string }[];
-  batterChange?: boolean;
+  batterChangeAfterPitch?: number;
 };
 export type Key = [label: string, meaning: string, glyph?: ScoreCellMark | "line" | "arrow" | "curve" | "wave" | "inning"];
 type Example = [title: string, detail: string, first: ExampleCell, ...others: ExampleCell[]];
@@ -278,7 +278,7 @@ export function topicsFor(m: Marks): Topic[] {
     keys: [
       ["#", "背番号。守備欄の数字は守備位置"],
       ["左右", "右打ち・左打ちなど、打席に立つ側"],
-      [m.ph, "守備欄では代打。マスの左端に赤い縦の波線"],
+      [m.ph, "代打。交代したところから投球欄に赤い縦の波線"],
       [m.pr, `代走。交代した塁に赤い波線と ${m.pr}`],
       ["赤い横波線", "ピッチャー交代", "wave"],
       ["6回 1/3", "6回の1アウトで守備に入った。2/3 は2アウト"],
@@ -286,8 +286,10 @@ export function topicsFor(m: Marks): Topic[] {
       ["回の訂正", "同じ回に打順が一巡。書き直した数字が実際の回"]
     ],
     examples: [
-      ["代打がレフトフライ", `マスの左端の赤い波線から先が代打の選手の記録です。守備欄の ${m.ph} は代打を表します。`,
-        { marks: [retired("7"), out("II")], batterChange:true }],
+      ["打席の途中で代打", "ボール、見逃しのあとに代打が出て、ファウル、レフトフライ。赤い縦波線は2球目と3球目の間から始まります。",
+        { marks: [pitch("●"), pitch("✕"), pitch("△"), retired("7"), out("II")], batterChangeAfterPitch:2 }],
+      ["最初から代打", `初球から代打が打席に立つと、マスの左上から赤い縦波線が入ります。守備欄の ${m.ph} は代打の印です。`,
+        { marks: [pitch("●"), pitch("✕"), pitch("△"), retired("7"), out("II")], batterChangeAfterPitch:0 }],
       ["二塁打のあとに代走", `二塁のところに ${m.pr}。二塁打は交代前の選手に、その後の盗塁や得点は代走の選手に付きます。`,
         { marks: [hit("8", true)], hitType:"two-base", pinchRuns:[{base:"second", label:"#12"}] }],
       ["打席の途中でピッチャー交代", "2球目と3球目の間の赤い波線が交代の時点です。打席の最初から交代したときはマスの上に波線が入ります。",
@@ -295,7 +297,8 @@ export function topicsFor(m: Marks): Topic[] {
       ["3アウトでチェンジ", "空振り三振で3アウト目。最後の打席の右下に二重斜線が付きます。",
         { marks: [retired("SK"), out("III")], showInningEndSlash:true }]
     ],
-    notes: ["守備位置が変わったときは、守備欄の数字を左から順に読みます。投手交代の波線は相手チームの打席に付きます。"]
+    notes: ["2ストライクから代打が三振すると、打数と三振は交代前のバッターに付きます。ヒットや四球は代打の記録です。",
+      "守備位置が変わったときは、守備欄の数字を左から順に読みます。投手交代の波線は相手チームの打席に付きます。"]
   }
 ];
 
@@ -303,6 +306,7 @@ export function topicsFor(m: Marks): Topic[] {
 export function limitsFor(m: Marks) {
   return [
   ["ライナー", "ライナーを捕ったときも、打球の「アウト」を選びます。ライナー専用の記号はなく、フライアウトと同じ記号で記録します。"],
+  ["臨時代走", "臨時代走は入力せず、元の選手のまま記録します。元の選手が守備に戻れず交代するときは、その時点で選手交代を入力してください。"],
   ["外野手のエラー", "外野手の失策で、打った選手が同じプレーで二塁以上に進むと、少なくとも単打が付きます。普通に捕れるフライの落球でも同じです。"],
   ["野手選択", `内野ゴロやバントで先のランナーを狙い、エラーなしで両者がセーフなら、一塁に投げればアウトにできたとみなし、サードなら ${m.choice} と記録します。`],
   ["重盗・三重盗", `同じプレーで2人または3人が盗塁で1つずつ進み、アウトもエラーもない場合に ${m.ds}・${m.ts} が付きます。`],

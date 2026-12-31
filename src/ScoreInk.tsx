@@ -35,8 +35,14 @@ export function ScoreInk({text,size,x=0,y=0,width,outline=0,color="#111",classNa
   </g>;
 }
 
-export function BatterChangeWave() {
-  return <svg className="batter-change-wave" viewBox="0 0 60 1025" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M 30 54 q -34 30 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60 t 0 60" />
-  </svg>;
+export function BatterChangeWave({ afterPitch, x, y, narrow }: {
+  afterPitch: number; x: number; y: number; narrow: boolean;
+}) {
+  const segments = Math.max(2, Math.round((970 - y) / 60));
+  const step = (970 - y) / segments;
+  const start = `M ${x} ${y} q ${narrow ? -15 : -34} ${step / 2} 0 ${step}`;
+  return <g className="batter-change-wave" data-after-pitch={afterPitch}
+    fill="none" stroke="#db352c" strokeWidth={narrow ? 13 : 22} strokeLinecap="round">
+    <path d={start + ` t 0 ${step}`.repeat(segments - 1)} />
+  </g>;
 }
