@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { DefenseDraft, DefenseMove } from "./defense";
-import { DefenseArrows, changedPositions } from "./DefenseArrows";
+import { DefenseArrows, defenseOrigins } from "./DefenseArrows";
 import { formatJerseyNumber } from "./scoreRules";
 import type { Player } from "./types";
 import "./defense-editor.css";
@@ -53,7 +53,7 @@ export function DefenseEditor({
     add({ position: selected, rowId, jerseyNumber, name });
   }
 
-  const changed = changedPositions(changes);
+  const origins = useMemo(() => defenseOrigins(changes), [changes]);
   // Use the open cell in a short list. Keep registration outside scrollable lists.
   const inGrid = !!blank && available.length <= 5 && available.length % 2 === 1;
   const addReserve = blank ? <button type="button" className="defense-add" onClick={() => {
@@ -64,17 +64,20 @@ export function DefenseEditor({
     <div className="defense-ground">
       <div className="defense-plot">
         <img className="defense-turf" src="assets/school-field.svg" alt="" />
-        <DefenseArrows changes={changes} points={points} />
+        <DefenseArrows origins={origins} points={points} />
         {positions.map(position => {
           const {x, y} = points["position-" + position];
           const player = fielders[position];
           const name = playerName(player);
+          const incoming = origins[position] === "";
+          const changed = (origins[position] ?? position) !== position;
           return <button type="button" key={position} className="defense-fielder"
-            data-defense-position={position} data-changed={changed.has(position) || undefined}
-            aria-pressed={selected === position} aria-label={label(position)}
+            data-defense-position={position} data-changed={changed || undefined}
+            aria-pressed={selected === position} aria-label={label(position) + (incoming ? "　控えから出場" : "")}
             style={{left: x / 1254 * 100 + "%", top: y / 1380 * 100 + "%"}}
             onClick={() => choose(position)}>
             <span className="defense-cap" style={{backgroundImage: cap}}>{position}</span>
+            {incoming && <span className="defense-in" aria-hidden="true">IN</span>}
             {!name && player && <span className="defense-label">未登録</span>}
             {name && <span className="defense-label">
               {formatJerseyNumber(player?.jerseyNumber)}

@@ -107,6 +107,25 @@
   pointer-events: none;
 }
 
+.defense-in {
+  position: absolute;
+  top: 16%;
+  left: 73%;
+  padding: .15em .38em;
+  border: 1.5px solid white;
+  border-radius: 999px;
+  background: var(--defense-color);
+  color: white;
+  font: 900 clamp(10px, 2.6cqh, 13px)/1 Arial, sans-serif;
+  pointer-events: none;
+}
+
+/* Keep first and second base clear. */
+.defense-fielder:is([data-defense-position="3"], [data-defense-position="6"]) .defense-in {
+  left: auto;
+  right: 73%;
+}
+
 .defense-fielder[aria-pressed="true"] {
   background: #ffdc78;
   box-shadow: 0 0 0 2px white, 0 0 0 4px #ffbf33;
