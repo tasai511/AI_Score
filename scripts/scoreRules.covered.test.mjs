@@ -23,7 +23,8 @@ async function importTypeScript(path) {
 const data = await importTypeScript("src/data.ts");
 const rules = await importTypeScript("src/scoreRules.ts");
 const fieldEditor = await importTypeScript("src/defense.ts");
-const { correctOrderAt } = await importTypeScript("src/orderCorrection.ts");
+const { defenseRevisions, restoreCorrectionDefense } = await importTypeScript("src/defenseRevision.ts");
+const { correctOrderAt, reviseDefense } = await importTypeScript("src/orderCorrection.ts");
 const geometry = await importTypeScript("src/scorebookGeometry.ts");
 const { separateThrow } = await importTypeScript("src/fieldGeometry.ts");
 
@@ -4020,6 +4021,41 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   const back = defense(single(swap), 4, 5);
   const saved = game(strikeout(back), start, pivot, swap, back);
   saved.state.game.gameEnded = true;
+  // Replace only the selected defensive change. Never record this as an
+  // additional switch or move a mid-plate pitcher back to the first pitch.
+  const pristine = clone(saved);
+  const [firstArm, secondArm] = defenseRevisions(saved, 1);
+  assert.deepEqual([firstArm.pitch, secondArm.pitch], [0,1]);
+  assert.deepEqual([firstArm,secondArm].map(r => [r.before.opponentOrder[0].jerseyNumber,
+    r.after.opponentOrder[0].jerseyNumber]), [["21","30"],["30","32"]]);
+  const newArm = frame => fieldEditor.previewDefense(frame.before, [{position:"1",rowId:"row-31"}]).next;
+  const replaced = reviseDefense(saved, 1, firstArm, newArm(firstArm));
+  assert.equal(replaced.conflict, undefined);
+  assert.deepEqual(replaced.record.state.scoreLog[1].pitchOwners, ["31","32","32","32"]);
+  assert.deepEqual(replaced.record.state.scoreLog[0], saved.state.scoreLog[0]);
+  assert.equal(replaced.record.state.lineupChanges.length, saved.state.lineupChanges.length);
+  assert.deepEqual(replaced.record.state.lineupChanges.slice(0,2).map(c=>[c.before.jerseyNumber,c.after.jerseyNumber]),
+    [["21","31"],["31","32"]]);
+  assert.deepEqual(replaced.record.state.orderCorrections, saved.state.orderCorrections);
+  assert.deepEqual(replaced.record.openingOrders, saved.openingOrders);
+  assert.deepEqual(parseGameFile(JSON.stringify({format:"dream-score",version:1,record:replaced.record})).state.lineupChanges,
+    replaced.record.state.lineupChanges);
+  const later = reviseDefense(saved, 1, secondArm, newArm(secondArm)).record;
+  assert.equal(later.state.game.gameEnded, true);
+  assert.deepEqual(later.preAtBatSnapshots[1], saved.preAtBatSnapshots[1]);
+  assert.deepEqual(later.state.scoreLog[1].pitchOwners, ["30","31","31","31"]);
+  assert.deepEqual(later.state.scoreLog[2].pitchOwners, ["31"]);
+  assert.equal(restoreCorrectionDefense(ball(startCorrection(later,1).state),later).game.currentOpponentPitcherJerseyNumber,"31");
+  const removed = reviseDefense(saved, 1, firstArm, firstArm.before).record;
+  assert.deepEqual(removed.state.scoreLog[1].pitchOwners, ["21","32","32","32"]);
+  assert.equal(removed.state.lineupChanges.length, saved.state.lineupChanges.length-1);
+  const [vacant, last] = defenseRevisions(removed,1);
+  assert.equal(vacant.original.length,0);
+  assert.deepEqual(reviseDefense(removed, 1, vacant, newArm(vacant)).record.state.scoreLog,
+    replaced.record.state.scoreLog);
+  assert.deepEqual(reviseDefense(removed, 1, last, last.before).record.state.scoreLog[1].pitchOwners, ["21","21","21","21"]);
+  assert.deepEqual(saved,pristine);
+
   const corrected = rules.exchangePlayers(rules.exchangePlayers(pivot.opponentOrder,0,10),4,6);
   const fixed = correctOrderAt(saved, "opponent", corrected, 1).record;
   assert.equal(fixed.state.game.gameEnded, true);
@@ -4612,6 +4648,21 @@ console.log("Mid-plate pinch hitter checks passed");
   assert.deepEqual([count.steals,count.appearances],[1,0]);
   const change = s => rules.updateLineup(s,"opponent",rules.changePitcher(s.opponentOrder,1));
   assert.equal(rules.pitchingTotals(homer(change(start)),"own").rows.get("72").runs,3);
+  // A change made before declaring TR belongs to the first editable cell.
+  const assigned = { ...ready, opponentOrder:rules.assignPosition(ready.opponentOrder,0,"1") };
+  const tr = rules.startTieBreak(change(assigned));
+  const trState = homer(tr);
+  const withSwitch = { state:trState, preAtBatSnapshots:[tr,tr,tr].map(snapshotState),
+    currentAtBatStartSnapshot:snapshotState(trState) };
+  const [revision] = defenseRevisions(withSwitch,2);
+  assert(revision.original.length);
+  const noSwitch = reviseDefense(withSwitch,2,revision,revision.before).record;
+  assert.deepEqual(noSwitch.state.scoreLog.slice(0,2).map(e=>e.tieBreakPitcher),["71","71"]);
+  assert.deepEqual(noSwitch.state.scoreLog[2].pitchOwners,["71"]);
+  for (const frame of noSwitch.preAtBatSnapshots) {
+    assert.equal(frame.game.currentOpponentPitcherJerseyNumber,"71");
+    assert.equal(frame.lineupChanges?.length ?? 0,0);
+  }
   const firstPitch = rules.confirmPlateAppearance(rules.applyPitch(start,"ball"));
   const relief = rules.pitchingTotals(homer(change(firstPitch)),"own");
   assert.equal(relief.rows.get("71").runs,2);
@@ -4897,3 +4948,53 @@ console.log("Tie-break placement, scoring, replay and game transfer checks passe
   }
 }
 console.log("Compound play scoring, reversals and runner identity checks passed");
+
+// Starter corrections replay actual changes, even when opponents were identified
+// after a swap and a second pitcher came in during the same at-bat.
+{
+  const { getStarters, correctStarters, registerOpponentPlayer } = await importTypeScript("src/starterCorrection.ts");
+  const start = clone(data.initialState);
+  start.game.gameStarted = true;
+  const openingOrders = { ownOrder:start.ownOrder, opponentOrder:start.opponentOrder };
+  const strike = s => rules.confirmPlateAppearance(rules.applyPitch(s,"looking"));
+  const one = strike(start);
+  const swap = fieldEditor.previewDefense(one,[{position:"1",swap:"5"}]).next;
+  const live = { state:strike(swap), openingOrders, preAtBatSnapshots:[], currentAtBatStartSnapshot:snapshotState(start) };
+  const first = registerOpponentPlayer(live,"opponent-1","41","5",[one,swap]);
+  const second = registerOpponentPlayer(first.record,"opponent-5","51","1",first.history);
+  assert.deepEqual(second.record.state.plate.pitchOwners,["41","51"]);
+  const sub = fieldEditor.previewDefense(second.record.state,[{position:"1",rowId:"opponent-10",jerseyNumber:"90"}]).next;
+  const final = confirmLoggedPlate(rules.applyPitch(sub,"looking"));
+  final.game.gameEnded = true;
+  const game = { ...second.record, state:final, preAtBatSnapshots:[second.record.currentAtBatStartSnapshot],
+    currentAtBatStartSnapshot:snapshotState(final) };
+  const rows = getStarters(game,"opponent");
+  assert.deepEqual([rows[0].positionNumber,rows[4].positionNumber],["1","5"]);
+  rows[2] = { ...rows[2], positionNumber:"6", jerseyNumber:"31" };
+  const revised = correctStarters(game,"opponent",rules.exchangePlayers(rows,0,2),second.history);
+  assert.equal(revised.conflict,undefined);
+  assert.deepEqual(game.state.scoreLog[0].pitchOwners,["41","51","90"]);
+  assert.deepEqual(revised.record.state.scoreLog[0].pitchOwners,["31","51","90"]);
+  assert.deepEqual(revised.history.map(s=>s.game.currentOpponentPitcherJerseyNumber),["31","51"]);
+  assert.deepEqual(revised.record.state.lineupChanges.map(c=>[c.defense.pitch,c.before.jerseyNumber,c.after.jerseyNumber]),
+    [[1,"51","51"],[1,"41","41"],[2,"51","90"]]);
+  assert.deepEqual(revised.record.state.lineupChanges.map(c=>[c.before.positionNumber,c.after.positionNumber]),
+    [["5","1"],["6","5"],["1","1"]]);
+  assert.equal(revised.record.preAtBatSnapshots[0].game.currentOpponentPitcherJerseyNumber,"31");
+  assert.equal(revised.record.state.game.currentOpponentPitcherJerseyNumber,"90");
+  assert.ok(revised.record.state.game.gameEnded);
+
+  // A swap back to the original position is an explicit assignment. A pinch
+  // hitter, by contrast, inherits the position attached to the corrected slot.
+  const defense = clone(start);
+  defense.ownTeam.battingSide = "bottom";
+  const back = rules.updateLineup(defense,"own",rules.exchangePlayers(defense.ownOrder,4,5));
+  const returned = rules.updateLineup(back,"own",rules.exchangePlayers(back.ownOrder,4,5));
+  const record = state => ({ state, openingOrders, preAtBatSnapshots:[], currentAtBatStartSnapshot:snapshotState(state) });
+  const restored = correctStarters(record(returned),"own",rules.exchangePlayers(start.ownOrder,4,6));
+  assert.deepEqual(restored.record.state.ownOrder.slice(4,7).map(p=>p.positionNumber),["5","4","7"]);
+  const pinch = rules.selectBenchBatter(start,start.ownOrder[9].rowId);
+  const corrected = correctStarters(record(pinch),"own",rules.exchangePlayers(start.ownOrder,0,2));
+  assert.equal(corrected.record.state.ownOrder[0].positionNumber,"1");
+  assert.equal(corrected.record.state.plate.pinchHit.original.positionNumber,"1");
+}

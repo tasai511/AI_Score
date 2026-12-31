@@ -38,8 +38,9 @@ import { initialState, maxOrderRows } from "./data";
 import {
   addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder
 } from "./startingOrder";
-import { correctOrderAt } from "./orderCorrection";
-import { editPlayerInfo, opponentRegistration, registerOpponentPlayer, type PlayerInfoField } from "./starterCorrection";
+import { reviseDefense } from "./orderCorrection";
+import { defenseRevisions, restoreCorrectionDefense, type DefenseRevision } from "./defenseRevision";
+import { correctStarters, getStarters, editPlayerInfo, opponentRegistration, registerOpponentPlayer, type PlayerInfoField } from "./starterCorrection";
 import { buildBatterAdvancePathD, buildLaterAdvancePathD, correctionGuide, SCORE_MATRIX_HIT_PATHS, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
 import type { ScoreMarkArea, ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameRecord, GameSummary, StateSnapshot } from "./persistence";
@@ -333,8 +334,10 @@ export function App() {
   const [correctionConflict, setCorrectionConflict] = useState("");
   const [correctionActive, setCorrectionActive] = useState(false);
   const correctionRef = useRef<CorrectionSession | null>(null);
-  const orderPicker = useRef<HTMLDialogElement>(null);
-  const [correctionTeam, setCorrectionTeam] = useState<TeamKey | null>(null);
+  const [defenseEdit, setDefenseEdit] = useState<{
+    options: DefenseRevision[]; index: number; error?: string;
+  } | null>(null);
+  const revision = defenseEdit?.options[defenseEdit.index];
 
   const gamePhase = correctionActive ? "live" : state.game.gameEnded ? "ended" : state.game.gameStarted ? "live" : "ready";
   const canScore = gamePhase === "live";
@@ -400,47 +403,23 @@ export function App() {
   }
 
   const session = correctionRef.current;
-  const orderStaged = session && session.working !== session.original;
+  const defenseStaged = session && session.working !== session.original;
   const editCell = session && getLatestScoreLogEntries(session.working.state.scoreLog)[state.scoreLog.length];
-  const orderAtPlate = editCell && getScoreLogKey(editCell.entry) === getCurrentScoreLogKey(state) &&
+  const canEditDefense = editCell && getScoreLogKey(editCell.entry) === getCurrentScoreLogKey(state) &&
     !editCell.entry.tieBreakBase && !state.plate.pitches.length && !state.plate.confirmedPlayCount;
-  const plateLabel = state.game.inning + "回" + state.game.half + "・" + state.game.battingOrder + "番";
   const starterCorrection: StarterCorrection | undefined =
-    !currentGameId || practicing || !state.game.gameStarted || needsPlateConfirm || pitchAdvanceRequest ||
-    (correctionActive && (!orderAtPlate || contactStarted || fieldSelection || plateActionsLocked))
+    !currentGameId || practicing || !state.game.gameStarted || needsPlateConfirm || pitchAdvanceRequest || correctionActive
       ? undefined : {
-        description: session
-          ? plateLabel + "の打席から訂正します。その後の選手交代は残ります。"
-          : "現在のオーダーを訂正します。過去の打席は「スコア出力」のマスから「修正」を開いてください。",
-        get: team => team === "own" ? state.ownOrder : state.opponentOrder,
+        description: "試合開始時の打順・守備位置を直します。途中の交代はそのまま反映されます。",
+        get: team => getStarters(currentRecord(), team),
         apply(team, rows) {
-          const source = session?.working ?? currentRecord();
-          const result = correctOrderAt(source, team, rows, editCell?.index);
+          const result = correctStarters(currentRecord(), team, rows, historyStackRef.current);
           if ("conflict" in result) return result.conflict;
-          if (result.record === source) return;
-          if (session && editCell) {
-            // Keep the original intact until the user confirms the whole edit.
-            // Runners, outs and scores can already differ after a preceding play.
-            const frame = result.record.preAtBatSnapshots[editCell.index];
-            const next: AppState = { ...state, ownOrder: frame.ownOrder, opponentOrder: frame.opponentOrder,
-              orderCorrections: frame.orderCorrections, lineupChanges: frame.lineupChanges,
-              plate: { ...state.plate, pinchHit: frame.plate.pinchHit },
-              game: { ...state.game,
-                currentBatterJerseyNumber: frame.game.currentBatterJerseyNumber,
-                currentOpponentBatterJerseyNumber: frame.game.currentOpponentBatterJerseyNumber,
-                currentPitcherJerseyNumber: frame.game.currentPitcherJerseyNumber,
-                currentOpponentPitcherJerseyNumber: frame.game.currentOpponentPitcherJerseyNumber } };
-            session.working = result.record;
-            preAtBatSnapshotRef.current = stripScoreLog(next);
-            setState(next);
-            return;
-          }
           if (!saveGame(currentGameId, result.record)) return "訂正を保存できません。端末の空き容量と設定を確認してください。";
           justLoaded.current = true;
-          applyRosterEdit({ record: result.record, history: historyStackRef.current });
+          applyRosterEdit(result);
           setSaveFailed(false);
           setGameIndex(loadGameIndex());
-          return undefined;
         }
       };
 
@@ -563,7 +542,7 @@ export function App() {
   }
 
   function leaveGame() {
-    setDefense(null);
+    closeDefense();
     resetTransientInputState();
     clearPitchHistory();
     closeDialog();
@@ -632,9 +611,9 @@ export function App() {
     const session = correctionRef.current;
     if (!session) return;
     if (edited) {
-      const orderOnly = session.working !== session.original &&
+      const defenseOnly = session.working !== session.original &&
         edited.scoreLog.length === session.startIndex && !edited.plate.confirmedPlayCount;
-      const result = orderOnly ? { record: session.working } : mergeCorrection(session.working,
+      const result = defenseOnly ? { record: session.working } : mergeCorrection(session.working,
         edited, starts, edited.plate.confirmedPlayCount ? preAtBatSnapshotRef.current : undefined, session.startIndex);
       if ("conflict" in result) {
         setCorrectionConflict(result.conflict);
@@ -655,7 +634,7 @@ export function App() {
       preAtBatSnapshotRef.current = session.original.currentAtBatStartSnapshot;
     }
     setCorrectionConflict("");
-    setCorrectionTeam(null);
+    closeDefense();
     correctionRef.current = null;
     setCorrectionActive(false);
     closeDialog();
@@ -1069,6 +1048,7 @@ export function App() {
     const session = correctionRef.current;
     if (session && !endsAtBat) {
       nextState = restoreCorrectionPinchHitter(nextState, session.working.state, session.working.preAtBatSnapshots);
+      nextState = restoreCorrectionDefense(nextState, session.working);
     }
     if (finish && !endsAtBat) {
       finishCorrection(nextState);
@@ -1227,13 +1207,57 @@ export function App() {
   const activePitcher = pitcherNumber(fieldView);
   const pitchCount = useMemo(() => pitchingTotals(state, finalPlate?.teamKey ?? battingTeamKey, correctionActive).rows.get(activePitcher)?.total ?? 0,
     [state, finalPlate, battingTeamKey, activePitcher, correctionActive]);
-  const pitcherText = ownBatting
+  const preview = defense && previewDefense(revision?.before ?? state, defense.changes);
+  const pitcherText = preview ? formatPlayerLabel(preview.fielders["1"]) || "?" : ownBatting
     ? formatPlayerLabel(opponentPitcher, state.game.currentOpponentPitcherJerseyNumber) || "?"
     : formatPlayerLabel(currentPitcher, state.game.currentPitcherJerseyNumber) || "?";
 
-  const preview = defense && previewDefense(state, defense.changes);
+  const canChangeDefense = correctionActive ? !!canEditDefense && !needsPlateConfirm &&
+    !pitchAdvanceRequest && !plateActionsLocked && !contactStarted && !fieldSelection : betweenPlays;
+
+  function openDefense() {
+    if (!canChangeDefense) return;
+    if (session && editCell) {
+      const options = defenseRevisions(session.working, editCell.index);
+      if (!options.length) return;
+      setDefenseEdit({ options, index: Math.max(0, options.findIndex(o => o.original.length > 0)) });
+    }
+    setDefense({ selected: "", changes: [] });
+  }
+
+  function closeDefense() {
+    setDefense(null);
+    setDefenseEdit(null);
+  }
+
+  function stageDefense(replacement: AppState) {
+    if (!session || !editCell || !defenseEdit || !revision) return;
+    const result = reviseDefense(session.working, editCell.index, revision, replacement);
+    if ("conflict" in result) {
+      setDefenseEdit({ ...defenseEdit, error: result.conflict });
+      return;
+    }
+    // Keep earlier re-entered plays intact. Only the outer confirmation saves the edit.
+    const frame = result.record.preAtBatSnapshots[editCell.index];
+    const next: AppState = { ...state, lineupChanges: frame.lineupChanges,
+      ...(ownBatting ? { opponentOrder: frame.opponentOrder } : { ownOrder: frame.ownOrder }),
+      game: { ...state.game, ...(ownBatting ? {
+        currentOpponentPitcherJerseyNumber: frame.game.currentOpponentPitcherJerseyNumber,
+        currentOpponentBatterJerseyNumber: frame.game.currentOpponentBatterJerseyNumber
+      } : {
+        currentPitcherJerseyNumber: frame.game.currentPitcherJerseyNumber,
+        currentBatterJerseyNumber: frame.game.currentBatterJerseyNumber
+      }) } };
+    session.working = result.record;
+    preAtBatSnapshotRef.current = stripScoreLog(next);
+    setState(next);
+    closeDefense();
+  }
+
   function confirmDefense() {
-    if (!betweenPlays || !preview || preview.next === state || defense?.selected) return;
+    if (!canChangeDefense || !preview || preview.error || !defense?.changes.length || defense.selected) return;
+    if (revision) return stageDefense(preview.next);
+    if (preview.next === state) return;
     captureInputSnapshot(state);
     playSnapshotTaken.current = false;
     if (!state.plate.confirmedPlayCount && !state.plate.pitches.length)
@@ -1310,14 +1334,12 @@ export function App() {
   return (
     <>
       {correctionActive ? (
-        <nav className="main-tabs correction-tabs" aria-label="打席の修正">
+        <nav className="main-tabs correction-tabs" inert={!!defense} aria-label="打席の修正">
           <button type="button" onClick={() => requestConfirm("今回の修正をすべて取り消しますか？", () => finishCorrection())}>取消</button>
-          <strong aria-live="polite">{orderStaged && !stagedCount ? "訂正中" : "修正中・" + stagedCount + "打席"}</strong>
-          <button type="button" className="correction-order" disabled={!starterCorrection} aria-haspopup="dialog"
-            onClick={() => orderPicker.current?.showModal()}>オーダー訂正</button>
+          <strong aria-live="polite">{defenseStaged && !stagedCount ? "守備交代を修正中" : "修正中・" + stagedCount + "打席"}</strong>
           <button type="button" className="correction-save"
             disabled={contactPending || plateActionsLocked || Boolean(pitchAdvanceRequest) || (!needsPlateConfirm &&
-              (Boolean(fieldSelection) || (!orderStaged && !stagedCount && !state.plate.confirmedPlayCount)))}
+              (Boolean(fieldSelection) || (!defenseStaged && !stagedCount && !state.plate.confirmedPlayCount)))}
             onClick={() => needsPlateConfirm ? handleConfirmPlate(true) : finishCorrection(state)}>確定</button>
         </nav>
       ) : (
@@ -1361,23 +1383,6 @@ export function App() {
       )}
 
       <main className={`phone-shell${activeTab === "score" ? " score-shell" : ""}`} aria-label="ドリームスコア 試合入力画面">
-        {correctionActive && <dialog className="starter-dialog order-picker" ref={orderPicker} aria-labelledby="order-picker-heading">
-          <header>
-            <h2 id="order-picker-heading">オーダー訂正</h2>
-            <p>{plateLabel}の打席から訂正します。</p>
-          </header>
-          <footer>
-            {(["own", "opponent"] as const).map(team =>
-              <button type="button" key={team} data-team={team}
-                onClick={() => { orderPicker.current?.close(); setCorrectionTeam(team); }}>
-                {team === "own" ? "自チーム" : "相手チーム"}
-              </button>)}
-            <button type="button" className="order-picker-close" onClick={() => orderPicker.current?.close()}>キャンセル</button>
-          </footer>
-        </dialog>}
-        {correctionTeam && starterCorrection && <StarterDialog team={correctionTeam} correction={starterCorrection}
-          onClose={() => setCorrectionTeam(null)} />}
-
         {activeTab === "order" && (
           <OrderView
             state={state}
@@ -1414,10 +1419,10 @@ export function App() {
                           <span className="edit-cue" aria-hidden="true" />
                         </b>
                       </button>
-                      {canScore && !correctionActive &&
+                      {canScore &&
                         <button type="button" className="defense-toggle"
-                          disabled={!betweenPlays || !!dialogMode || !!confirmDialog || !!defense}
-                          onClick={() => setDefense({ selected:"", changes:[] })}>守備交代</button>}
+                          disabled={!canChangeDefense || !!dialogMode || !!confirmDialog || !!defense}
+                          onClick={openDefense}>守備交代</button>}
                     </div>
                     <div className="batter-row">
                       <img className="batter-icon" src={batterAsset(ownBatting)} alt="" />
@@ -1445,7 +1450,19 @@ export function App() {
               <DefenseEditor draft={defense} fielders={preview.fielders} reserves={preview.reserves}
                 points={FIELD_IMAGE_POINTS} positionName={positionName}
                 cap={ownBatting ? 'var(--opponent-cap, url("assets/cap-blue.svg"))' : 'var(--own-cap, url("assets/cap-red.svg"))'}
-                error={preview.error} onChange={setDefense} onCancel={() => setDefense(null)} onConfirm={confirmDefense} />
+                revision={defenseEdit && revision ? {
+                  times: defenseEdit.options.map(o => o.pitch), index: defenseEdit.index,
+                  onSelect(index) {
+                    setDefenseEdit({ options: defenseEdit.options, index });
+                    setDefense({ selected: "", changes: [] });
+                  },
+                  onRemove: revision.original.length ? () => requestConfirm("この時点の守備交代を削除しますか？",
+                    () => stageDefense(revision.before)) : undefined
+                } : undefined}
+                error={preview.error || defenseEdit?.error} onChange={draft => {
+                  if (defenseEdit?.error) setDefenseEdit({ ...defenseEdit, error: undefined });
+                  setDefense(draft);
+                }} onCancel={closeDefense} onConfirm={confirmDefense} />
             ) : <>
             <FieldStage
               readOnly={!canScore || !!confirmDialog}
@@ -1661,11 +1678,11 @@ function OrderView({
       <>
         <button type="button" className="starter-edit" aria-haspopup="dialog" aria-describedby={`starter-note-${team}`}
           onClick={() => { setDragging(null); setEditingTeam(team); }}>
-          <Pencil/>オーダー訂正
+          <Pencil/>スタメン訂正
         </button>
         <p className="starter-note" id={`starter-note-${team}`}>
           名前・背番号・打席はいつでも変更できます。<br/>
-          今の打順・守備位置は「オーダー訂正」で直せます。
+          先発の打順・守備位置は「スタメン訂正」で直せます。
         </p>
       </>
     );
@@ -1809,7 +1826,7 @@ function StarterDialog({ team, correction, onClose }: {
 
   return <dialog ref={dialog} className="starter-dialog" aria-labelledby="starter-heading" onCancel={onClose}>
     <header>
-      <h2 id="starter-heading">{team === "own" ? "自チーム" : "相手チーム"}のオーダー訂正</h2>
+      <h2 id="starter-heading">{team === "own" ? "自チーム" : "相手チーム"}のスタメン訂正</h2>
       <p>{correction.description}</p>
     </header>
     <div className="order-team starter-content">
@@ -2567,7 +2584,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v214</small>
+      <small className="app-version">v215</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}

@@ -1,4 +1,5 @@
 import { pendingFielders } from "./defense";
+import type { DefenseRevision } from "./defenseRevision";
 import type { GameRecord, StateSnapshot } from "./persistence";
 import { assignPosition, batterRecord, getBattingTeamKey, getScoreLogKey } from "./scoreRules";
 import type { AppState, OrderCorrection, Player, RunnerState, ScoreLogEntry, TeamKey } from "./types";
@@ -11,17 +12,29 @@ const samePlayer = (a?: Player, b?: Player) => a === b || (a?.rowId === b?.rowId
 const slotRow = (p: Player, i: number, positionNumber = p.positionNumber): Player =>
   ({ ...p, battingOrder: i < 9 ? String(i + 1) : "", positionNumber: i < 9 ? positionNumber : "" });
 
-// An omitted index means "now", including changes since the last completed plate.
+type Result = { record: GameRecord } | { conflict: string };
+
+// Keep a real substitution in the history. It replaces just the events at
+// this pitch; it is neither a new starter nor a silent lineup correction.
+export function reviseDefense(record: GameRecord, index: number, revision: DefenseRevision,
+  replacement: AppState): Result {
+  const batting = getBattingTeamKey(revision.before);
+  const team = batting === "own" ? "opponent" : "own";
+  const rows = team === "own" ? replacement.ownOrder : replacement.opponentOrder;
+  return correctOrderAt(record, team, rows, index, { ...revision, replacement });
+}
+
 // An index is a raw scoreLog index, *not* a batting order or inning number.
-export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[], index?: number):
-  { record: GameRecord } | { conflict: string } {
+export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[], index?: number,
+  defense?: DefenseRevision & { replacement: AppState }): Result {
   const { state, preAtBatSnapshots: starts } = record;
   const at = index ?? state.scoreLog.length;
-  const anchor = index === undefined ? state : starts[index];
+  const start = index === undefined ? state : starts[index];
+  const anchor = defense?.after ?? start;
   const own = team === "own", key = own ? "ownOrder" : "opponentOrder";
   const pitcherKey = own ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber";
   const batterKey = own ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber";
-  if (!anchor || (index !== undefined && (!state.scoreLog[index] || state.scoreLog[index].tieBreakBase))) {
+  if (!start || (index !== undefined && (!state.scoreLog[index] || state.scoreLog[index].tieBreakBase))) {
     return { conflict: "この打席のオーダーが見つかりません。" };
   }
   const base = anchor[key];
@@ -32,9 +45,9 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
     return { conflict: "選手、背番号、守備位置の重複を確認してください。" };
   }
   const draft = rows.map((p, i) => slotRow(p, i));
-  if (draft.length === base.length && draft.every((p, i) => samePlayer(p, base[i]))) return { record };
+  if (!defense && draft.length === base.length && draft.every((p, i) => samePlayer(p, base[i]))) return { record };
 
-  const pitch = anchor.plate.pitchOwners?.length ?? anchor.plate.pitches.length;
+  const pitch = defense?.pitch ?? anchor.plate.pitchOwners?.length ?? anchor.plate.pitches.length;
   const marker: OrderCorrection = {
     at, team, pitch,
     slots: active(draft).flatMap((p, i) => p.rowId !== base[i].rowId ||
@@ -42,12 +55,12 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
     pitcher: pitcher(base)?.rowId !== pitcher(draft)?.rowId ||
       pitcher(base)?.jerseyNumber !== pitcher(draft)?.jerseyNumber
   };
-  const firstChange = anchor.lineupChanges?.length ?? 0;
+  const changes = [...((defense?.replacement ?? anchor).lineupChanges ?? [])];
+  const firstChange = changes.length;
   const firstEdit = anchor.orderCorrections?.length ?? 0;
   const sourceKeys = new Map(state.scoreLog.map((e, i) => [getScoreLogKey(e), i]));
-  const changes = [...(anchor.lineupChanges ?? [])];
   const pendingSlots = new Map<string, number>();
-  for (const id of pendingFielders(anchor, team).keys()) pendingSlots.set(id, 0);
+  for (const id of pendingFielders({lineupChanges:changes}, team).keys()) pendingSlots.set(id, 0);
   const corrected = starts.slice();
   let previous = anchor;
   let order = draft;
@@ -68,7 +81,9 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
         jerseyNumber: prev && prev.jerseyNumber !== next.jerseyNumber ? next.jerseyNumber : person.jerseyNumber,
         batterBox: prev && prev.batterBox !== next.batterBox ? next.batterBox : person.batterBox });
     }
-    const suffix = (frame.lineupChanges ?? []).slice(changes.length);
+    // The old and new changes can have different lengths (a swap is two
+    // entries, a reserve is one). Read with the old cursor, write to the new.
+    const suffix = (frame.lineupChanges ?? []).slice(previous.lineupChanges?.length ?? 0);
     const occupants = active(before).map(p => people.get(p.rowId)!);
     const positions = active(before).map(p => p.positionNumber);
     for (let c of suffix) {
@@ -126,7 +141,7 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
 
   function project(frame: StateSnapshot, i: number): StateSnapshot {
     const previousOrder = order, prior = previous[key];
-    if (frame !== anchor) advance(frame);
+    if (frame !== start) advance(frame);
     if (conflict) return frame;
     const pending = [...pendingFielders({ lineupChanges: changes }, team).values()];
     if (pending.some(p => active(order).some(row => row.rowId === p.playerRowId ||
@@ -140,6 +155,12 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
     game[batterKey] = order[slot - 1]?.jerseyNumber ?? "";
     const arm = pitcher(order);
     if (arm || pitcher(frame[key])) game[pitcherKey] = arm?.jerseyNumber ?? "";
+    if (defense && !arm) {
+      const pendingArm = pending.find(p => p.positionNumber === "1");
+      if (pendingArm) game[pitcherKey] = pendingArm.jerseyNumber;
+      else if (frame.game[pitcherKey] === anchor.game[pitcherKey])
+        game[pitcherKey] = defense.replacement.game[pitcherKey];
+    }
     const plate = { ...frame.plate };
     if (batting && plate.pinchHit) {
       const ph = plate.pinchHit;
@@ -171,8 +192,8 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
     if (plate.retiredBatter) plate.retiredBatter = { ...plate.retiredBatter, runner: runner(plate.retiredBatter.runner) };
     const edits = frame.orderCorrections ?? [];
     return { ...frame, [key]: order, game, plate,
-      ...(frame.lineupChanges && { lineupChanges: changes.slice() }),
-      orderCorrections: [...edits.slice(0, firstEdit), marker, ...edits.slice(firstEdit)] };
+      ...((frame.lineupChanges || changes.length) && { lineupChanges: changes.slice() }),
+      ...(!defense && { orderCorrections: [...edits.slice(0, firstEdit), marker, ...edits.slice(firstEdit)] }) };
   }
 
   const count = state.scoreLog.length;
@@ -180,10 +201,21 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
   const live = index === undefined;
   const fresh = !pitch && !anchor.plate.confirmedPlayCount && !anchor.plate.result;
   if (!live) {
-    for (let i = at; i < count; ++i) {
+    // For a mid-plate change the pre-pitch snapshot must stay unchanged.
+    for (let i = at + (defense && pitch > 0 ? 1 : 0); i < count; ++i) {
       if (!starts[i]) return { conflict: "訂正に必要な打席の記録がありません。" };
       corrected[i] = project(starts[i], i);
       if (conflict) return { conflict };
+    }
+    // A change just before a manual tie-break is edited on its first real
+    // batter. Keep the two automatic runner snapshots in sync as well.
+    if (defense && !pitch && defense.original.some(c => c.at < at)) {
+      const frame = corrected[at];
+      for (let i = at - 1; i >= 0 && state.scoreLog[i].tieBreakBase; --i) {
+        const tr = corrected[i];
+        corrected[i] = { ...tr, [key]: frame[key], lineupChanges: frame.lineupChanges,
+          game: { ...tr.game, [pitcherKey]: frame.game[pitcherKey], [batterKey]: frame.game[batterKey] } };
+      }
     }
   }
   const current = live ? record.currentAtBatStartSnapshot : project(record.currentAtBatStartSnapshot, count);
@@ -218,6 +250,7 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
     const change = relief.filter(c => c.at === i && c.defense && c.defense.pitch > 0 &&
       c.defense.pitch <= delivery).pop();
     if (change) return change.after.jerseyNumber;
+    if (defense && i === at) return defense.replacement.game[pitcherKey];
     const was = pitcher(old[key])?.jerseyNumber ?? old.game[pitcherKey];
     // A later correction made between pitches may already have taken effect.
     if (original === was) return pitcher(frame[key])?.jerseyNumber ?? frame.game[pitcherKey];
@@ -242,7 +275,7 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
         outPitcher: owner(m.outPitcher, out?.at ?? i, out?.pitch ?? Math.max(0, (e.pitchOwners?.length ?? 0) - 1)) }) };
   });
   if (!live && getBattingTeamKey(next) !== team) Object.assign(next.plate, deliveries(next.plate, count));
-  const opening = at === 0 && fresh && !anchor.plate.pinchHit && !firstChange;
+  const opening = !defense && at === 0 && fresh && !anchor.plate.pinchHit && !firstChange;
   const openingOrders = record.openingOrders ?? { ownOrder: anchor.ownOrder, opponentOrder: anchor.opponentOrder };
   return { record: { ...record,
     ...(opening && { openingOrders: { ...openingOrders, [key]: draft } }),

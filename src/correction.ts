@@ -1,5 +1,6 @@
 import type { AppState, BaseKey, PlateStep, RunnerState, ScoreCellMark, ScoreLogEntry, TeamKey } from "./types";
 import type { GameRecord, StateSnapshot } from "./persistence";
+import { afterDefense } from "./defenseRevision";
 import {
   advanceReasonLabels, buildRunnerScoreCellMarks, buildScoreLogEntry, getBattingTeamKey, getCurrentBatterRunner, settleEarnedRuns,
   getCurrentScoreLogKey, getLatestScoreLogEntries, buildCurrentScoreCellMarks, nextTiming, savedPitchTimings,
@@ -129,7 +130,7 @@ export function restoreCorrectionLineup(next: AppState, saved: AppState, starts:
   const i = next.scoreLog.length;
   const start = starts[cells[i - 1]?.index], after = starts[cells[i]?.index];
   if (!start || !after || getCurrentScoreLogKey(next) !== getCurrentScoreLogKey(after)) return next;
-  const before = afterPinchHitter(start, cells[i - 1].entry, after);
+  const before = afterDefense(afterPinchHitter(start, cells[i - 1].entry, after), saved, cells[i - 1].index);
   if (cells[i].entry.memo) next = { ...next, plate: { ...next.plate, memo: cells[i].entry.memo } };
   if (after.orderCorrections) next = { ...next, orderCorrections: after.orderCorrections };
   const restore = (["own", "opponent"] as const).filter(team =>
@@ -195,9 +196,11 @@ function correctionLineup(
     (edited.plate.confirmedPlayCount && inProgress ? original.currentAtBatStartSnapshot : first);
   const entry = cells[index]?.entry ?? (live.plate.pinchHit ? buildScoreLogEntry(live) : undefined);
   const after = original.preAtBatSnapshots[cells[index + 1]?.index] ?? live;
-  const last = edited.plate.confirmedPlayCount && !edited.plate.pinchHit &&
+  const batting = edited.plate.confirmedPlayCount && !edited.plate.pinchHit &&
     edited.plate.pitches.length < (entry?.pinchHitAfterPitch ?? 0)
     ? start : afterPinchHitter(start, entry, after);
+  const last = afterDefense(batting, live, cells[index]?.index ?? live.scoreLog.length,
+    edited.plate.confirmedPlayCount ? edited.plate.pitches.length : Infinity);
   const next = !edited.plate.confirmedPlayCount && original.preAtBatSnapshots[cells[count]?.index];
   const touched = (["own", "opponent"] as const).filter(team => {
     const value = roster(edited, team);

@@ -16,6 +16,12 @@ interface DefenseEditorProps {
   onCancel: () => void;
   onConfirm: () => void;
   error?: string;
+  revision?: {
+    times: number[];
+    index: number;
+    onSelect: (index: number) => void;
+    onRemove?: () => void;
+  };
 }
 
 function playerName(player?: Player) {
@@ -25,7 +31,7 @@ function playerName(player?: Player) {
 const positions = ["1","2","3","4","5","6","7","8","9"];
 
 export function DefenseEditor({
-  draft, fielders, reserves, cap, points, positionName, onChange, onCancel, onConfirm, error
+  draft, fielders, reserves, cap, points, positionName, onChange, onCancel, onConfirm, error, revision
 }: DefenseEditorProps) {
   const { selected, changes } = draft;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -89,6 +95,17 @@ export function DefenseEditor({
     </div>
 
     <div className="defense-controls">
+      {revision && <div className="defense-revision">
+        {revision.times.length > 1 ? <select aria-label="交代のタイミング" value={revision.index}
+          onChange={e => revision.onSelect(Number(e.target.value))}>
+          {revision.times.map((pitch, i) =>
+            <option key={pitch} value={i}>{pitch ? pitch + "球目の後" : "初球前"}</option>)}
+        </select> : <strong>初球前</strong>}
+        {revision.onRemove ? <>
+          <span>交代前から選び直し</span>
+          <button type="button" onClick={revision.onRemove}>交代を削除</button>
+        </> : <span>守備交代を追加</span>}
+      </div>}
       <div className="defense-instruction" aria-live="polite">
         <strong>{selected ? label(selected) : "守備交代"}</strong>
         <span>{selected ? "交代相手を選びます" : changes.length ? "続けて変更できます" : "入れ替える帽子を2つ選びます"}</span>
