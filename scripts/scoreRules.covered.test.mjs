@@ -2339,7 +2339,33 @@ for (const slot of [0, 2]) {
   assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
   assert.equal(s.plate.memo, undefined);
 }
-// The lesson uses the same gap twice: a single, then a single with a relay home.
+// Practice starts the second inning after a double, then teaches a relay and a bunt.
+{
+  const { practiceState, preparePracticeRelay } = await importTypeScript("src/sample.ts");
+  let start = practiceState();
+  for (let i = 0; i < 6; i++) start = confirmLoggedPlate(rules.applyFieldOut(start, "batter", "6-3", "first"));
+  const ready = preparePracticeRelay(start);
+  assert.deepEqual([ready.game.inning, ready.game.half, ready.game.outs, ready.game.battingOrder], [2, "表", 0, 5]);
+  assert.deepEqual(ready.scoreLog.slice(0, 6), start.scoreLog);
+  const fourth = ready.game.runners.second;
+  assert.equal(fourth.battingOrder, 4);
+  assert.equal(ready.scoreLog[6].hitType, "two-base");
+  assert.equal(ready.scoreLog[6].pitchOwners.length, 1);
+
+  const hit = rules.advanceRunner({ ...ready, plate: rules.addDelivery(ready) }, "batter", "hit", "5・6");
+  const run = rules.moveRunnerToDestination(hit, "second", "home", "hit");
+  const tag = rules.formatBasePlay(["7", "6", "2"], "home", "tag");
+  const relay = confirmLoggedPlate(rules.applyHomeRunnerOut(run, "second", tag, fourth.id));
+  assert.deepEqual([relay.game.outs, relay.game.ownScore, relay.game.runners.first.battingOrder], [1, 0, 5]);
+  assert.ok(relay.scoreLog[6].marks.some(m => m.area === "home" && m.text === "7-6-2 T.O"));
+  assert.equal(relay.scoreLog[7].hitType, "single");
+
+  const bunt = rules.advanceRunner({ ...relay, plate: { ...rules.addDelivery(relay), bunt: true } }, "batter", "hit", "5");
+  const end = confirmLoggedPlate(rules.applyFieldOut(bunt, "batter", "5-3", "first"));
+  assert.deepEqual([end.game.outs, end.game.ownScore, end.game.runners.second.id], [2, 0, relay.game.runners.first.id]);
+  assert.ok(end.scoreLog[8].marks.some(m => m.text === "5-3" && m.sacrificeBunt));
+}
+// A bunt followed by a relay home on a second hit to the same gap.
 {
   const { advanceRunner, addDelivery, applyFieldOut, moveRunnerToDestination, applyHomeRunnerOut } = rules;
   const single = state => advanceRunner({ ...state, plate: addDelivery(state) }, "batter", "hit", "5・6");
@@ -3697,7 +3723,7 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.equal(hint({ homeRun: true, awaitingPickup: true }), "");
   assert.equal(hint({ cover: "force", first: hit }), "誰がベースに入った？");
   assert.equal(hint({ cover: "tag", first: hit, baseCalls: [out] }), "誰がタッチにいった？");
-  assert.equal(hint({ last: { ...second, advanceReason: "steal" } }), "誰がタッチにいった？");
+  assert.equal(hint({ last: { ...second, advanceReason: "steal" } }), "アウトやエラーなら誰が受けた？");
   assert.equal(hint({ last: second }), "送球はあった？　どの塁へ？");
   const fielderAction = "どの塁でプレーした？　中継なら誰？";
   for (const label of ["7", "8", "9"]) {

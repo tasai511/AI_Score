@@ -73,7 +73,7 @@ export function fieldHint(c: HintContext): string {
     return base ? base + "はアウト？　エラー？" : "アウト？　エラー？";
   }
   if (last?.decision === "error" && last.kind === "base") return "エラーでどこまで進んだ？";
-  if (last?.kind === "base" && !last.decision && last.advanceReason === "steal") return "誰がタッチにいった？";
+  if (last?.kind === "base" && !last.decision && last.advanceReason === "steal") return "アウトやエラーなら誰が受けた？";
   if (last?.advanceReason === "runner-interference") return "";
   if (last?.kind === "base" && !last.decision && last.advanceReason) return "送球はあった？　どの塁へ？";
   if (c.baseCalls.length) return "ほかに送球や進塁はあった？";

@@ -31,7 +31,7 @@ import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./Gam
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
-import { practiceId, practiceMemo, practiceState, sampleId } from "./sample";
+import { practiceId, practiceMemo, practiceState, preparePracticeRelay, sampleId } from "./sample";
 import { initialState, maxOrderRows } from "./data";
 import {
   addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder
@@ -1050,6 +1050,10 @@ export function App() {
         return;
       }
       if (session) nextState = restoreCorrectionLineup(nextState, session.returnState, session.originalSnapshots);
+      if (practicing && state.game.inning === 1 && nextState.game.inning === 2) {
+        starts.push(stripScoreLog(nextState));
+        nextState = preparePracticeRelay(nextState);
+      }
       setPreAtBatSnapshots(starts);
       preAtBatSnapshotRef.current = stripScoreLog(nextState);
     }
@@ -1482,7 +1486,7 @@ export function App() {
           : lesson === "runnerWP" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
-          ["saveHit","throw","unassisted","double","saveGap","relayPickup"].includes(lesson) && !state.game.runners.first)} />}
+          ["saveHit","throw","unassisted","double","relayPickup"].includes(lesson) && !state.game.runners.first)} />}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
           <div className="confirm-panel">
@@ -2417,7 +2421,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v207</small>
+      <small className="app-version">v208</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
