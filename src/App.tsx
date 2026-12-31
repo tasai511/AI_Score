@@ -1,5 +1,5 @@
 import { DefenseEditor } from "./DefenseEditor";
-import { availableBench, pendingFielders, previewDefense, type DefenseDraft } from "./defense";
+import { availableBench, pendingFielders, previewDefense, observeUnlinkedOpponentPitcher, type DefenseDraft } from "./defense";
 ﻿import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SettingsButton, TeamColorDialog } from "./Settings";
 import { useMarks } from "./preferences";
@@ -1169,7 +1169,14 @@ export function App() {
       }
       if (!player || state.opponentOrder.indexOf(player) >= 9) {
         // The batting slot cannot be inferred from a pitcher's number.
-        setState(s => ({ ...s, game: { ...s.game, currentOpponentPitcherJerseyNumber: number } }));
+        const next = observeUnlinkedOpponentPitcher(state, number);
+        if (next !== state && (next.lineupChanges?.length ?? 0) > (state.lineupChanges?.length ?? 0)) {
+          captureInputSnapshot(state);
+          playSnapshotTaken.current = false;
+          if (!state.plate.confirmedPlayCount && !state.plate.pitches.length)
+            preAtBatSnapshotRef.current = stripScoreLog(next);
+        }
+        setState(next);
         closeDialog();
         return;
       }
@@ -2584,7 +2591,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v215</small>
+      <small className="app-version">v216</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}

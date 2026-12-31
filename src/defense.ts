@@ -111,3 +111,15 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
   if (moves.length && !changed && !error) error = "守備位置が元に戻っています。";
   return { fielders, reserves:choices(), error, next:changed && !error && state.game.gameStarted && !state.game.gameEnded ? next : state };
 }
+
+// Record a new pitcher without guessing their batting slot. The first
+// observation is registration; a subsequent different number is a substitution.
+export function observeUnlinkedOpponentPitcher(state:AppState,number:string):AppState {
+  const previous=state.game.currentOpponentPitcherJerseyNumber;
+  if(!previous || previous===number || !state.game.gameStarted || state.game.gameEnded)
+    return {...state,game:{...state.game,currentOpponentPitcherJerseyNumber:number}};
+  const choices=previewDefense(state,[]).reserves;
+  const reserve=choices.find(p=>p.jerseyNumber===number)??choices.find(p=>!p.jerseyNumber&&!p.name);
+  if(!reserve)return state;
+  return previewDefense(state,[{position:"1",rowId:reserve.rowId,jerseyNumber:number}]).next;
+}
