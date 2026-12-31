@@ -50,7 +50,9 @@ export const markGroups = [
     item("caught","盗塁失敗","ST","CS","Cs"),
     item("ds","重盗","DS","D・S"),
     item("ts","三重盗","TS","T・S"),
-    item("passed","捕逸・暴投","PB","WP","P","PB・WP"),
+    // WP now belongs to wild pitches only. readMarks resets the former
+    // combined WP and PB・WP preferences to PB while keeping a custom P.
+    item("passed","捕逸","PB","P"),
     item("balk","ボーク","BK","bk"),
     item("obstruction","走塁妨害","OB","OBS"),
     item("order","進塁させた打順","（1）～（9）","a ～ i"),

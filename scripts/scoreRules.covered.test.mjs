@@ -608,6 +608,8 @@ function makeWalkGame(count, startOrder = 1) {
   assert.deepEqual(choices(rules.confirmPlateAppearance(steal), "second", "third"), ordinary);
   const pb = rules.advanceRunner(pitched, "first", "passed-ball");
   assert.deepEqual(choices(pb, "second", "third"), ["passed-ball","error","runner-interference"]);
+  const wp = rules.advanceRunner(pitched, "first", "wild-pitch");
+  assert.deepEqual(choices(wp, "second", "third"), choices(pb, "second", "third"));
   const pbError = rules.applyThrowError(pb,"2-6E","second",pb.game.runners.second.id);
   assert.deepEqual(choices(pbError, "second", "third"), ["error"]);
   const lead = rules.advanceRunner(makeWalkGame(2).state, "second", "steal");
@@ -635,6 +637,41 @@ function makeWalkGame(count, startOrder = 1) {
   }
 }
 
+// Only the last throw is judged, even on a relay. Never assign an error to
+// a different position or convert the result into a hit or an out.
+{
+  for (const [positions, destination, thrown, missed] of [
+    [["6","3"], "first", "6E-3", "6-3E"], [["8","6","2"], "home", "8-6E-2", "8-6-2E"],
+    [["1","3"], "first", "1E-3", "1-3E"]
+  ]) {
+    assert.equal(rules.formatBasePlay(positions,destination,"throw-error"),thrown);
+    assert.equal(rules.formatBasePlay(positions,destination,"error"),missed);
+    for (const code of [thrown,missed]) {
+      assert.ok(rules.isErrorResult(code));
+      if (destination === "first") {
+        const s = rules.advanceRunner(makeWalkGame(0).state,"batter","hit",positions[0]);
+        const saved = confirmLoggedPlate(rules.applyThrowError(s,code));
+        const entry = saved.scoreLog[0];
+        assert.equal(entry.marks.find(m=>m.kind==="result").text,code);
+        assert.match(rules.explainAtBat(entry).play,code === thrown ? /悪送球/ : /ファーストの捕球エラー/);
+        assert.equal(rules.battingTotals(saved.scoreLog).hits,0);
+        assert.equal(saved.game.earnedRunState.outs,1);
+        assert.equal(saved.game.outs,0);
+      } else {
+        const start = makeWalkGame(3).state;
+        const home = rules.moveRunnerToDestination(start,"third","home","hit");
+        const saved = rules.applyThrowError(home,code,"home",start.game.runners.third.id);
+        const marks = geometry.scoreDisplayMarks(saved.scoreLog[0].marks);
+        assert.deepEqual(marks.filter(m=>m.kind==="note" && m.area==="home").map(m=>m.text),[code]);
+        assert.match(rules.explainAtBat(saved.scoreLog[0]).moves.at(-1),
+          code === thrown ? /ショート.*キャッチャー.*悪送球/ : /キャッチャーの捕球エラー/);
+      }
+    }
+  }
+  assert.equal(rules.formatBasePlay(["5"],"first","error"),"5E");
+  assert.ok(!rules.isErrorResult("6E-3E"));
+}
+
 // A pickoff error supplies a reason for a drag, even with only one runner.
 {
   const context = { livePitch: false, pickoff: true, errorAtBase: true };
@@ -649,6 +686,14 @@ function makeWalkGame(count, startOrder = 1) {
     assert.equal(held.game.ownScore, before.ownScore);
     assert.equal(held.game.outs, before.outs);
     assert.equal(held.game.battingOrder, before.battingOrder);
+  }
+  for (const label of ["1E-3","1-3E"]) {
+    const start = rules.applyPitch(makeWalkGame(1).state,"ball");
+    const error = rules.moveRunnerToDestination(start,"first","second","error",undefined,label);
+    const saved = rules.confirmPlateAppearance(error,true);
+    assert.equal(saved.plate.steps.at(-1).between,true);
+    assert.equal(saved.plate.steps.at(-1).moves[0].path[0].errorLabel,label);
+    assert.ok(saved.scoreLog[0].marks.some(m => m.area === "second" && m.text === label && m.timing === 1));
   }
   const loaded = rules.refreshScoreLogWithRunners(makeWalkGame(3).state);
   const { first, second, third } = loaded.game.runners;
@@ -710,18 +755,20 @@ function makeWalkGame(count, startOrder = 1) {
   }
 }
 
-// Passed balls and wild pitches share PB. A throw can change the provisional
-// call on any bag; the pitch and the runner keep one matching timing mark.
-{
+// The shared first choice branches to PB or WP. A subsequent throw can
+// change the provisional call, but only one mark links back to the pitch.
+for (const [reason, marker, word] of [["passed-ball", "P", /捕逸/], ["wild-pitch", "WP", /暴投/]]) {
   assert.equal(rules.advanceReasonLabels["passed-ball"], "捕逸・暴投");
   for (const [count, from, to, chain] of [[1,"first","second","2-6"], [2,"second","third","2-5"], [3,"third","home","2-1"]]) {
     const before = rules.applyPitch(makeWalkGame(count).state, "ball");
     const id = before.game.runners[from].id;
-    const safe = rules.moveRunnerToDestination(before, from, to, "passed-ball");
-    const error = rules.applyThrowError(safe, chain + "E", to, id);
+    const safe = rules.moveRunnerToDestination(before, from, to, reason);
+    assert.match(rules.explainAtBat(safe.scoreLog[0]).moves.at(-1),word);
+    const label = reason === "wild-pitch" ? chain.replace("-", "E-") : chain + "E";
+    const error = rules.applyThrowError(safe, label, to, id);
     const out = to === "home" ? rules.applyHomeRunnerOut(safe, from, chain + " T.O", id)
       : rules.applyFieldOut(safe, to, chain + " T.O", to, false, false);
-    for (const [play, code, outs] of [[safe,"P",0], [error,chain + "E",0], [out,chain + " T.O",1]]) {
+    for (const [play, code, outs] of [[safe,marker,0], [error,label,0], [out,chain + " T.O",1]]) {
       const saved = rules.confirmPlateAppearance(play);
       const marks = geometry.scoreDisplayMarks(saved.scoreLog[0].marks);
       const linked = marks.filter(m => m.timing);
@@ -732,14 +779,18 @@ function makeWalkGame(count, startOrder = 1) {
       assert.equal(saved.plate.steps[0].timing, 1);
       assert.equal(saved.plate.steps[0].pitch, 1);
       assert.equal(rules.battingTotals(saved.scoreLog).steals,0);
+      assert.equal(rules.battingTotals(saved.scoreLog).rbi,0);
+      if (to === "home" && !outs) {
+        assert.equal(rules.pitchingTotals(saved,"own").sum.earned, Number(play === safe && marker === "WP"));
+      }
     }
     if (to !== "home") {
       const extra = to === "second" ? "third" : "home";
-      const advanced = rules.moveRunnerToDestination(error, to, extra, "error", undefined, chain + "E");
+      const advanced = rules.moveRunnerToDestination(error, to, extra, "error", undefined, label);
       const saved = rules.confirmPlateAppearance(advanced);
       const marks = geometry.scoreDisplayMarks(saved.scoreLog[0].marks);
       assert.deepEqual(marks.filter(m => m.kind === "note" && (m.area === to || m.area === extra)).map(m => [m.text,m.area,m.timing]),
-        [["P",to,1],[chain+"E",extra,undefined]]);
+        [[marker,to,1],[label,extra,undefined]]);
       assert.equal(saved.game.ownScore, Number(extra === "home"));
     }
   }
@@ -753,11 +804,16 @@ function makeWalkGame(count, startOrder = 1) {
   const error = rules.setDroppedStrikeError(safe,true);
   const reset = rules.setDroppedStrikeError(error,false);
   const out = rules.applyFieldOut(error,"batter","2-3","first");
-  for (const [play, cause] of [[safe,"PB"], [error,"2-3E"], [reset,"PB"], [out,undefined]]) {
+  const wp = rules.setDroppedStrikeCause(safe,"WP");
+  const thrown = rules.setDroppedStrikeCause(wp,"2E-3");
+  for (const [play, cause, word] of [[safe,"PB",/捕逸/], [error,"2-3E",/捕球エラー/], [reset,"PB",/捕逸/],
+      [wp,"WP",/暴投/], [thrown,"2E-3",/悪送球/], [out,undefined,/アウト/]]) {
     const saved = JSON.parse(JSON.stringify(confirmLoggedPlate(play)));
     const card = saved.scoreLog[0];
     const mark = card.marks.find(m => m.text === "振逃" || m.text === "K 2-3");
     assert.equal(mark.droppedStrikeCause,cause);
+    assert.match(rules.explainAtBat(card).play,word);
+    assert.equal(saved.game.earnedRunState.outs, Number(cause !== "WP"));
     const lines = geometry.getScoreMarkVisual(mark).lines;
     assert.equal(Boolean(lines[0].reversedK),Boolean(cause));
     assert.equal(lines[1].text,cause || "2-3");
@@ -2154,22 +2210,22 @@ for (const slot of [0, 2]) {
   assert.match(explainRun(twice,0), /四球/);
   assert.match(explainRun(twice,9), /4番のバッターがライトの頭上を越えるホームラン/);
 }
-// In the lesson the first runner gets S and PB. The second batter's memo
+// In the lesson the first runner gets S and WP. The second batter's memo
 // explains the wild pitch and survives confirmation of that individual pitch.
 {
   const {advanceRunner, applyPitch, applyFieldOut, confirmPlateAppearance} = rules;
   let s = confirmLoggedPlate(advanceRunner(applyPitches(clone(data.initialState),["looking","foul"]), "batter","hit","8"));
   s = confirmPlateAppearance(advanceRunner(applyPitch(s,"ball"),"first","steal"));
-  s = advanceRunner(applyPitch(s,"ball"),"second","passed-ball");
-  s.plate.memo = "2球目は暴投で二塁ランナーが三塁へ";
+  s = advanceRunner(applyPitch(s,"ball"),"second","wild-pitch");
+  s.plate.memo = "2球目は暴投。バックネットまで転がり、三塁への送球なし";
   s = confirmPlateAppearance(s);
   assert.equal(s.plate.confirmedPlayCount, 2);
   s = confirmLoggedPlate(applyFieldOut(s,"batter","6-3","first"));
   const [runner, batter] = s.scoreLog;
   assert.ok(runner.marks.some(m => m.area === "second" && m.text === "S"));
-  assert.ok(runner.marks.some(m => m.area === "third" && m.text === "P"));
+  assert.ok(runner.marks.some(m => m.area === "third" && m.text === "WP"));
   assert.equal(rules.formatPlateMemo(runner,"表"), "");
-  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目は暴投で二塁ランナーが三塁へ");
+  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目は暴投。バックネットまで転がり、三塁への送球なし");
   assert.equal(s.plate.memo, undefined);
 }
 // A runner steals, advances on a throw, and scores on a separate 3A.
@@ -2256,6 +2312,11 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   try {
     assert.equal(storage.loadGameIndex().length,1);
     const game = storage.loadGame(sample.sampleId);
+    assert.equal(storage.loadGameIndex()[0].gameEnded, true);
+    assert.equal(game.state.game.gameEnded, true);
+    assert.equal(game.state.game.gameStarted, true);
+    assert(!game.preAtBatSnapshots.some(snapshot => snapshot.game.gameEnded));
+    assert(!sample.practiceState().game.gameEnded);
     const {state,preAtBatSnapshots} = game;
     const log = state.scoreLog;
     const roster = data.initialState.ownOrder;
@@ -2311,7 +2372,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.ok(!retired.marks.some(m => m.text === "6-4"));
     assert.ok(wildPitch.pinchHitFor);
     assert.match(wildPitch.memo, /暴投/);
-    assert.ok(log[log.indexOf(wildPitch) - 1].marks.some(m => m.area === "third" && m.text === "P"));
+    assert.ok(log[log.indexOf(wildPitch) - 1].marks.some(m => m.area === "third" && m.text === "WP"));
     assert.equal(rules.formatPlateMemo(wildPitch,"表"), "6回表①: " + wildPitch.memo);
     assert.ok(preAtBatSnapshots.every(s => !s.plate.memo));
     for (const team of ["own","opponent"]) {
@@ -2331,7 +2392,11 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     storage.saveGame(sample.sampleId,game);
     assert.equal(storage.loadGame(sample.sampleId).notes.memo,"追加した試合メモ");
     game.notes.memo = "手入力のメモ";
+    delete game.state.game.gameEnded; // A saved sample from before v194.
     storage.saveGame(sample.sampleId,game);
+    assert.equal(storage.loadGame(sample.sampleId).state.game.gameEnded, true);
+    assert.equal(storage.loadGameIndex().find(g => g.id === sample.sampleId).gameEnded, true);
+    assert(!storage.loadGameIndex().find(g => g.id === "real").gameEnded);
     assert.equal(storage.loadGame(sample.sampleId).notes.memo,game.notes.memo);
     storage.deleteGame(sample.sampleId);
     assert.equal(storage.loadGame(sample.sampleId),null);
@@ -2404,6 +2469,24 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.deepEqual(savedEnd.openingOrders, ended.openingOrders);
     assert.equal(savedEnd.state.game.gameEnded, true);
     assert.equal(storage.loadGame("live").state.game.gameEnded, undefined);
+
+    // Check both the confirmed marks and a pitch in the next plate.
+    for (const cause of ["PB","WP","2E-3","2-3E"]) {
+      const game = makeWalkGame(0);
+      game.notes = {};
+      const strike = applyPitches(game.state, ["looking","swinging","swinging"]);
+      const safe = rules.moveRunnerToDestination(strike,"batter","first","dropped-third-strike");
+      const reached = confirmLoggedPlate(rules.setDroppedStrikeCause(safe,cause));
+      game.preAtBatSnapshots.push(game.currentAtBatStartSnapshot);
+      game.currentAtBatStartSnapshot = snapshotState(reached);
+      const wp = rules.advanceRunner(rules.applyPitch(reached,"ball"),"first","wild-pitch");
+      game.state = rules.confirmPlateAppearance(rules.applyThrowError(wp,"2E-6","second",wp.game.runners.second.id));
+      assert.ok(storage.saveGame("dropped",game));
+      const copy = storage.loadGame(importGame(parseGameFile(exportGame("dropped").text)));
+      assert.deepEqual(copy,JSON.parse(JSON.stringify(game)));
+      assert.equal(copy.state.game.runners.second.scoreCard.droppedStrikeCause,cause);
+      assert.equal(copy.state.plate.steps[0].moves[0].path[0].errorLabel,"2E-6");
+    }
   } finally { delete globalThis.window; }
 }
 
@@ -2750,6 +2833,22 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   assert.match(adjust(home,1,s=>checkpoint(s,"ball")).conflict,/得点/);
   assert.deepEqual(summary(adjust(home,1,scoreEarly("passed-ball")).record),
     summary(sequence(asTriple,s=>hit(scoreEarly("passed-ball")(s),"8"))));
+  // A corrected WP counts in the earned-run reconstruction, but a PB does not.
+  const earlyRun = reason => sequence(asTriple,s=>plays.strikeout(scoreEarly(reason)(s)));
+  const dropped = cause => s => rules.setDroppedStrikeCause(
+    rules.moveRunnerToDestination(plays.strikeout(s),"batter","first","dropped-third-strike"),cause);
+  for (const [from,to] of [["wild-pitch","passed-ball"],["passed-ball","wild-pitch"]]) {
+    const fixed = adjust(earlyRun(from),1,scoreEarly(to)).record;
+    assert.deepEqual(summary(fixed),summary(earlyRun(to)));
+    assert.equal(rules.pitchingTotals(fixed.state,"own").sum.earned, Number(to === "wild-pitch"));
+  }
+  for (const cause of ["PB","WP","2-3E","2E-3"]) {
+    const previous = sequence(dropped(cause === "WP" ? "PB" : "WP"),plays.homer);
+    const fixed = revise(previous,0,dropped(cause)).record;
+    assert.deepEqual(summary(fixed),summary(sequence(dropped(cause),plays.homer)));
+    assert.equal(fixed.state.scoreLog[0].marks.find(m=>m.kind==="result").droppedStrikeCause,cause);
+    assert.equal(rules.pitchingTotals(fixed.state,"own").sum.earned, cause === "WP" ? 2 : 1);
+  }
   const pick = label => s => checkpoint(s,null,x=>rules.applyFieldOut(x,"first",label,"first"));
   const picked = sequence(plays.single,s=>hit(checkpoint(pick("1-3 T.O")(s),"ball"),"8"));
   assert.match(adjust(picked,1,s=>checkpoint(s,"ball")).conflict,/アウト/);
@@ -3476,7 +3575,11 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.deepEqual(pitches(original),["×","◎","●","△"]);
   assert.equal(displayCode("B",defaultMarks),"4B");
   assert.equal(displayCode("PB",defaultMarks),"PB");
-  assert.equal(displayCode("PB",readMarks({passed:"WP"})),"WP");
+  for (const passed of ["WP","PB・WP"]) {
+    const old = readStoredMarks({passed},marksVersion);
+    assert.equal(displayCode("PB",old),"PB");
+    assert.equal(displayCode("WP",old),"WP");
+  }
   // Older installations saved all marks even for a theme-only change.
   assert.deepEqual(readStoredMarks(original),defaultMarks);
   assert.deepEqual(readStoredMarks({...original,walk:"BB",passed:"P",dead:"HP"}),
@@ -3486,7 +3589,7 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.deepEqual(readStoredMarks(original,marksVersion),original);
   const alt = readMarks({...Object.fromEntries(items.map(i => [i.id,i.options[1]])),
     looking:"○", swingK:"K", walk:"BB", passed:"P"});
-  const checks = [["S","SB"],["ST","CS"],["PB","P"],["6-3E","6-E3"],["4E","E4"],["5FC","FC5"],
+  const checks = [["S","SB"],["ST","CS"],["PB","P"],["WP","WP"],["6E-3","E6-3"],["8-6E-2","8-E6-2"],["6-3E","6-E3"],["4E","E4"],["5FC","FC5"],
     ["TO","T.O"],["1-6TO","1-6T.O"],["3-1H","3-1D"],["3A","3U"],["3-1A","3-1A"],["(2)","b"],["9","9"]];
   for (const [from,to] of checks) assert.equal(displayCode(from,alt),to);
   assert.equal(pitchSymbol("✕",alt),"○");
@@ -3516,7 +3619,7 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.equal(draw("swingK",defaultMarks).lines[0].text,"SO");
   assert.equal(draw("swingK",defaultMarks).decoration,undefined);
   assert.equal(draw("walk",defaultMarks).lines[0].text,"4B");
-  assert.equal(draw("passed",readMarks({passed:"WP"})).lines[0].text,"WP");
+  assert.equal(draw("passed",readMarks({passed:"WP"})).lines[0].text,"PB");
   assert.equal(draw("calledK",alt).lines[0].reversedK,true);
   assert.equal(draw("swingK",alt).decoration,undefined);
   assert.equal(draw("single",alt).lines[0].text,"1B8");

@@ -163,7 +163,7 @@ function legacySteps(saved: ScoreLogEntry, start: StateSnapshot, entries: Map<st
   const count = Math.max(0, pitches.length - Number(endOnPitch));
   const steps: PlateStep[] = Array.from({length: count}, (_, i) => ({ pitch: i + 1 }));
   const prefix = "play:" + getScoreLogKey(saved) + ":";
-  const reasons = { S: "steal", DS: "steal", TS: "steal", P: "passed-ball",
+  const reasons = { S: "steal", DS: "steal", TS: "steal", P: "passed-ball", WP: "wild-pitch",
     BK: "balk", OB: "runner-interference" } as const;
   for (const key of occupants(start).keys()) {
     const marks = entries.get(key)?.marks ?? [];
@@ -541,6 +541,8 @@ function replayEarnedRuns(edited: AppState, future: StateSnapshot[], scoreLog: S
       if (!marks.some(m => m.kind === "score") ||
           (keyOf(runner) !== key && !String(home?.playGroup).startsWith("play:" + key + ":"))) continue;
       const scored = structuredClone(runner);
+      const dropped = marks.find(m => m.kind === "result" && m.droppedStrikeCause);
+      if (dropped) scored.scoreCard.droppedStrikeCause = dropped.droppedStrikeCause;
       for (const mark of marks) {
         const destination = mark.area;
         if (mark.kind !== "advance" || !destination || destination === "pitch" || destination === "result" ||
@@ -549,7 +551,7 @@ function replayEarnedRuns(edited: AppState, future: StateSnapshot[], scoreLog: S
         // An extra-base error is labeled once, at the final base only.
         const extraOnError = mark.nonHit && !mark.arrow && !note && keyOf(runner) === key && entries.get(key)?.hitType;
         scored.scoreAdvances.push({ destination, playGroup: mark.playGroup,
-          reason: note === "P" ? "passed-ball" : note.includes("E") || extraOnError ? "error" :
+          reason: note === "P" ? "passed-ball" : note === "WP" ? "wild-pitch" : note.includes("E") || extraOnError ? "error" :
             note === "OB" ? "runner-interference" : note === "IF" ? "catcher-interference" : "hit" });
       }
       state.plate.scoringRunners!.push(scored);

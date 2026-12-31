@@ -2958,18 +2958,18 @@ i.red {
 /* The field image and its anchors share the same bounds. Keep the printed
    bases in the artwork and leave each transparent target in place. */
 .score-shell .foul-zone-icon {
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: 36px;
   filter: none;
 }
 .score-shell .foul-zone-marker { opacity:.58; width:38px; height:38px; }
-.score-shell .foul-zone-icon path, .hit-zone.landing ellipse {
+.score-shell .foul-zone-icon ellipse, .hit-zone.landing ellipse {
   stroke:#327664;
   fill:#fff1cd80;
   stroke-width:1.06;
   stroke-opacity:.75;
 }
-.score-shell .foul-zone-marker.selected path { fill: #ffca54; }
+.score-shell .foul-zone-marker.selected ellipse { fill: #ffca54; }
 .score-shell .field-play-line {
   filter: drop-shadow(0 1px 1px #153f3c44);
 }
@@ -4374,9 +4374,9 @@ html:has(.score-legend[open]) { overflow: hidden; }
   opacity: .45;
 }
 
-/* Distinguish the end-of-game control from the solid Confirm button that
-   occupies this corner during a play. Leave a gutter between the actions. */
+/* Put Game Set in the score view's scroll overflow, below the fold. */
 .score-shell .plate-actions[data-game-set="true"] {
+  position: relative;
   grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 12px;
 }
@@ -4393,7 +4393,26 @@ html:has(.score-legend[open]) { overflow: hidden; }
   cursor: default;
   box-shadow: inset 0 0 0 1px var(--paper-ink);
 }
+.score-shell .plate-actions .game-set-more {
+  color: var(--paper-green);
+  background: transparent;
+  box-shadow: none;
+  touch-action: pan-y;
+}
+.game-set-more svg { opacity: .8; }
+.game-set-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.game-set-row {
+  position: absolute;
+  top: 100%;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: flex-end;
+  padding: calc(12px + env(safe-area-inset-bottom, 0px)) 0 14px;
+}
 .score-shell .plate-actions .game-set-button {
+  min-height: 42px;
+  width: calc(50% - 6px);
   color: var(--paper-ink);
   background: color-mix(in srgb, var(--paper-green) 9%, var(--paper-card));
 }
@@ -4492,3 +4511,35 @@ html:has(.game-file-dialog[open]) { overflow:hidden; }
   .game-file-dialog:has(.game-file-preview) { width:min(640px, 100vw - 2 * var(--side-inset) - 32px); }
   .game-file-content:has(.game-file-preview) { grid-template-columns:5fr 4fr; align-items:center; gap:16px; }
 }
+
+/* Follow-up choices stay next to the play, above the count and other calls. */
+.call-choice {
+  position: fixed;
+  inset: auto;
+  width: 160px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--paper-ink);
+  border: 1px solid var(--paper-ink);
+  border-radius: 8px;
+  box-shadow: 1px 2px var(--paper-ink);
+}
+.call-choice::backdrop { background: rgb(10 29 27 / 12%); }
+.choice-back {
+  display: block;
+  position: relative;
+  width: 100%;
+  padding: 5px 14px;
+  background: var(--paper-ink);
+  color: var(--paper);
+  font-size: 11px;
+  line-height: 1.3;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.choice-back::before { content: "‹"; position: absolute; left: 7px; font-size: 16px; line-height: 12px; }
+.score-shell .call-choice [data-error-side],
+.score-shell button[data-pitch-cause] { min-height: 33px; font-size: 12px; white-space: nowrap; }
+.score-shell .call-choice [data-error-side]:not(.selected) { color: #854409; }

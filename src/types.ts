@@ -7,6 +7,7 @@ export type BaseKey = "first" | "second" | "third";
 export type RunnerDestination = BaseKey | "home";
 export type RunnerSource = "batter" | BaseKey;
 export type BatterBox = "right" | "left";
+export type DroppedStrikeCause = "PB" | "WP" | "2-3E" | "2E-3";
 export type AdvanceReason =
   | "walk"
   | "intentional-walk"
@@ -16,6 +17,7 @@ export type AdvanceReason =
   | "error"
   | "steal"
   | "passed-ball"
+  | "wild-pitch"
   | "balk"
   | "runner-interference"
   | "fielder-choice"
@@ -66,7 +68,7 @@ export interface RunnerState {
     hitType: HitType;
     hitLocation?: string;
     /** Omitted on strikeouts recorded before cause selection was available. */
-    droppedStrikeCause?: "PB" | "2-3E";
+    droppedStrikeCause?: DroppedStrikeCause;
     /** Keep a confirmed infield grounder when the runner's cell is rebuilt. */
     grounder?: boolean;
     bunt?: boolean;
@@ -76,8 +78,8 @@ export interface RunnerState {
     destination: RunnerDestination;
     reason: AdvanceReason;
     errorLabel?: string;
-    /** A second drag can move the throw error one base beyond the passed ball. */
-    passedBallError?: boolean;
+    /** Restore the initial pitch on another drag. Older saves use true for PB. */
+    passedBallError?: boolean | "WP";
     laterPlay?: boolean;
     byBattingOrder?: number;
     playGroup?: ScorePlayGroup;
@@ -115,7 +117,7 @@ export type ScoreCellMark = {
   flyThrow?: boolean;
   /** A tag on a direct throw to an occupied base. Older saves lack this flag. */
   pickoff?: boolean;
-  droppedStrikeCause?: "PB" | "2-3E";
+  droppedStrikeCause?: DroppedStrikeCause;
   arrow?: boolean;
   playGroup?: ScorePlayGroup;
 };

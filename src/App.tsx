@@ -6,6 +6,7 @@ import { bindSingleTap } from "./singleTap";
 import type { CSSProperties, Dispatch, KeyboardEvent, PointerEvent, SetStateAction } from "react";
 import type {
   AdvanceReason,
+  DroppedStrikeCause,
   AppState,
   BaseKey,
   BatterRecord,
@@ -50,7 +51,8 @@ import {
   applyHomeRunnerOut,
   applyInitialFieldError,
   applyThrowError,
-  setDroppedStrikeError,
+  isPitchMisplay,
+  setDroppedStrikeCause,
   applyPitch,
   buildCurrentScoreCellMarks,
   buildHomeRunnerOutMarks,
@@ -311,7 +313,9 @@ export function App() {
   const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "opponent" | "order">("roster");
   const [advanceTipDone, setAdvanceTipDone] = useState(false);
   const [pdfLessonError, setPdfLessonError] = useState("");
-  const [outputLesson, setOutputLesson] = useState<OutputLesson>("runnerPB");
+  const gameSetButton = useRef<HTMLButtonElement>(null);
+  const [gameSetVisible, setGameSetVisible] = useState(false);
+  const [outputLesson, setOutputLesson] = useState<OutputLesson>("runnerWP");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionConflict, setCorrectionConflict] = useState("");
   const [correctionActive, setCorrectionActive] = useState(false);
@@ -319,8 +323,30 @@ export function App() {
 
   const gamePhase = correctionActive ? "live" : state.game.gameEnded ? "ended" : state.game.gameStarted ? "live" : "ready";
   const canScore = gamePhase === "live";
-  const showGameSet = canScore && !practicing && !correctionActive && !needsPlateConfirm &&
+  const showGameSet = canScore && !correctionActive && !needsPlateConfirm &&
     !plateActionsLocked && !pitchAdvanceRequest && !fieldSelection && !contactStarted;
+
+  // Both a swipe and the chevron reveal the same control. Keep it below the
+  // input area without shrinking the field on short or landscape screens.
+  useLayoutEffect(() => {
+    const button = gameSetButton.current;
+    if (!button) {
+      setGameSetVisible(false);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      setGameSetVisible(entry.intersectionRatio >= .95);
+    }, { root: button.closest(".score-view"), threshold: .95 });
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [showGameSet, activeTab]);
+
+  function scrollGameControls() {
+    const view = gameSetButton.current?.closest(".score-view");
+    if (!view) return;
+    view.scrollTo({ top: gameSetVisible ? 0 : view.scrollHeight,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
 
   function currentRecord(): GameRecord {
     return { state, notes, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current,
@@ -484,7 +510,7 @@ export function App() {
     setState(initialState);
     setShowIntro(false);
     setAdvanceTipDone(false);
-    setOutputLesson("runnerPB");
+    setOutputLesson("runnerWP");
     setPdfLessonError("");
     setNotes({});
     setPreAtBatSnapshots([]);
@@ -854,9 +880,6 @@ export function App() {
   }
 
   function clearFieldOutDecision(nodeId: string, decision?: "safe" | "error", homeRunnerId?: string, flyThrowFrom?: string) {
-    if (nodeId === DROPPED_STRIKE_CALL && decision) {
-      setState(current => setDroppedStrikeError(current, decision === "error"));
-    }
     setPendingFieldOuts((current) => current.filter((fieldOut) => fieldOut.nodeId !== nodeId)
       .map(out => out.nodeId === flyThrowFrom && out.flyOut ? { ...out, flyThrow: true } : out));
     if (decision) {
@@ -937,7 +960,7 @@ export function App() {
   // A BT needs a fielder, and provisional hits are not complete until the
   // forced advance animation has populated the runner scorecards.
   // Only lock actual contact. A cap can also receive a throw on a runner play.
-  const contactPending = Boolean(fieldSelection?.startsWith("bt-") ||
+  const contactPending = Boolean(fieldSelection === "pitch-cause" || fieldSelection?.startsWith("bt-") ||
     (contactStarted && !isCurrentBatterPlateAppearanceComplete(state) &&
      !pendingFieldOuts.some(out => out.source === "batter")));
   const pendingCorrection = correctionActive && needsPlateConfirm ? pendingPlateState() : null;
@@ -1079,7 +1102,7 @@ export function App() {
   const swapped = !dragging && state.ownOrder[0]?.rowId === initialState.ownOrder[1].rowId;
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts, fieldSelection,
     outputLesson, advanceTipDone, orderLesson === "swap" && swapped ? "reviewOrder" : orderLesson,
-    forceRegistration ? "register" : dialogMode, selected?.index, !!confirmDialog) : null;
+    forceRegistration ? "register" : dialogMode, selected?.index, !!confirmDialog, gameSetVisible) : null;
   const reviewHit = lesson === "saveHit";
   const practiceWildPitch = lesson === "memo" || lesson === "saveWildPitch";
   const retryHit = (reviewHit || lesson === "double" || lesson === "buntThrow" || lesson === "throw" || lesson === "unassisted") &&
@@ -1088,7 +1111,7 @@ export function App() {
   const lessonGuide = (() => {
     if (!lesson || showIntro || activeTab !== "score") return;
     if (practiceWildPitch || lesson === "saveSteal" || lesson === "savePickoff") return "runner";
-    if (retryFoulCatch || ["saveStrike", "foul", "saveFoul", "steal", "reason", "toThird", "passedBall", "catchFoul"].includes(lesson)) {
+    if (retryFoulCatch || ["saveStrike", "foul", "saveFoul", "steal", "reason", "toThird", "passedBall", "selectWP", "catchFoul"].includes(lesson)) {
       return state.plate.pitches.some(Boolean) ? "pitches" : undefined;
     }
     if (!needsPlateConfirm) return;
@@ -1275,6 +1298,10 @@ export function App() {
               onInitialFieldErrorDecision={handleInitialFieldErrorDecision}
               onThrowErrorDecision={handleThrowErrorDecision}
               onRestorePlay={play => setState(current => ({ ...play, plate: { ...play.plate, memo: current.plate.memo } }))}
+              onDroppedCause={cause => {
+                setState(current => setDroppedStrikeCause(current, cause));
+                clearFieldOutDecision(DROPPED_STRIKE_CALL, cause.includes("E") ? "error" : "safe");
+              }}
               onFieldDecisionCleared={clearFieldOutDecision}
               onLeadSafeFielder={(fielder) => setState(current => ({
                 ...current, plate: { ...current.plate, leadSafeFielder: fielder }
@@ -1323,7 +1350,19 @@ export function App() {
                       巻き戻し
                     </button>
                   )}
-                  {showGameSet && <button className="game-set-button" type="button" onClick={requestGameSet}>ゲームセット</button>}
+                  {showGameSet && <>
+                    <button type="button" className="game-set-more" aria-controls="end-game-row"
+                      aria-label={gameSetVisible ? "スコア入力に戻る" : "下にスクロールしてゲームセットを表示"}
+                      aria-expanded={gameSetVisible} onClick={scrollGameControls}>
+                      <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true">
+                        <path d="M5 3l7 6 7-6M5 10l7 6 7-6" fill="none" stroke="currentColor" strokeWidth="2"
+                          strokeLinecap="round" strokeLinejoin="round"/>
+                      </svg>
+                    </button>
+                    <div className="game-set-row" id="end-game-row">
+                      <button className="game-set-button" type="button" ref={gameSetButton} onClick={requestGameSet}>ゲームセット</button>
+                    </div>
+                  </>}
                   {needsPlateConfirm && (
                     <PlateMemo state={state} practicing={practiceWildPitch} onSave={memo => setState(current => ({
                       ...current, plate: { ...current.plate, memo }
@@ -1380,7 +1419,7 @@ export function App() {
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "advanceTip" ? () => setAdvanceTipDone(true)
-          : lesson === "runnerPB" ? () => setOutputLesson("note")
+          : lesson === "runnerWP" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
           ["saveHit","throw","unassisted","pickup","double","saveGap"].includes(lesson) && !state.game.runners.first)} />}
@@ -2311,7 +2350,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v193</small>
+      <small className="app-version">v194</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2435,7 +2474,6 @@ interface SheetProps {
 
 function PlateMemo({state, practicing, onSave}: {state:AppState; practicing:boolean; onSave:(memo:string) => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const {passed} = useMarks();
   const input = useRef<HTMLTextAreaElement>(null);
   const [hasText, setHasText] = useState(false);
   return <>
@@ -2453,7 +2491,7 @@ function PlateMemo({state, practicing, onSave}: {state:AppState; practicing:bool
         <label htmlFor="plate-note" id="plate-memo-title">
           {state.game.inning}回{state.game.half}　{state.game.battingOrder}番の打席メモ
         </label>
-        {practicing && <p id="memo-guide" tabIndex={-1}>「{passed}」だけでは分からない暴投の内容を補足します。このまま「保存」をタップしましょう。</p>}
+        {practicing && <p id="memo-guide" tabIndex={-1}>「WP」だけでは分からない送球の有無を補足します。このまま「保存」をタップしましょう。</p>}
         <textarea id="plate-note" ref={input} rows={practicing ? 3 : 4}
           aria-describedby={practicing ? "memo-guide" : undefined}
           onChange={practicing ? e => setHasText(Boolean(e.currentTarget.value.trim())) : undefined}
@@ -2993,6 +3031,59 @@ function RunnerScoreStrip({
   );
 }
 
+function PitchCauseButtons({onSelect}: {onSelect: (cause: "PB" | "WP") => void}) {
+  const {passed} = useMarks();
+  return <>
+    <button type="button" data-pitch-cause="PB" onClick={() => onSelect("PB")}>{passed} 捕逸</button>
+    <button type="button" data-pitch-cause="WP" onClick={() => onSelect("WP")}>WP 暴投</button>
+  </>;
+}
+
+type FieldChoice = { nodeId: string; positions: string[] };
+
+// Keep the follow-up at the original call. No error is committed until
+// a side is selected, and a tap outside simply returns to the verdict.
+function CallChoice({choice, close, onError, onPitch}: {
+  choice: FieldChoice; close: () => void;
+  onError: (side: "throw-error" | "error") => void;
+  onPitch: (cause: "PB" | "WP") => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const { positions } = choice;
+  const sender = positions[positions.length - 2];
+  const receiver = positions[positions.length - 1];
+  const title = sender ? "どっちのエラー？" : "捕逸？　暴投？";
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  // The bubble is repositioned when the score sheet rotates or resizes.
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    function position() {
+      const rect = dialog.parentElement!.getBoundingClientRect();
+      const fit = (center: number, size: number, limit: number) =>
+        Math.max(6, Math.min(limit - size - 6, center - size / 2)) + "px";
+      dialog.style.left = fit(rect.x + rect.width / 2, dialog.offsetWidth, window.innerWidth);
+      dialog.style.top = fit(rect.y + rect.height / 2, dialog.offsetHeight, window.innerHeight);
+    }
+    position();
+    window.addEventListener("resize", position);
+    return () => window.removeEventListener("resize", position);
+  });
+  return <dialog ref={ref} className="call-choice" aria-label={title}
+    onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
+    <button className="choice-back" type="button" onClick={close} aria-label="判定に戻る">{title}</button>
+    <div className="play-decision-actions">
+      {sender ? <>
+        <button type="button" data-error-side="throw" onClick={() => onError("throw-error")}>{sender} 送球</button>
+        <button type="button" data-error-side="catch" onClick={() => onError("error")}>{receiver} 捕球</button>
+      </> : <PitchCauseButtons onSelect={onPitch}/>}
+    </div>
+  </dialog>;
+}
+
 function FieldStage({
   readOnly,
   practicing,
@@ -3019,6 +3110,7 @@ function FieldStage({
   onInitialFieldErrorDecision,
   onThrowErrorDecision,
   onRestorePlay,
+  onDroppedCause,
   onFieldDecisionCleared,
   onLeadSafeFielder,
   onBatterBoxChange,
@@ -3060,6 +3152,7 @@ function FieldStage({
   onInitialFieldErrorDecision: (fieldingPosition: string, hitLocation?: string) => void;
   onThrowErrorDecision: (resultLabel: string, destination: RunnerDestination, runnerId?: string) => void;
   onRestorePlay: (snapshot: AppState) => void;
+  onDroppedCause: (cause: DroppedStrikeCause) => void;
   onFieldDecisionCleared: (nodeId: string, decision?: "safe" | "error", homeRunnerId?: string, flyThrowFrom?: string) => void;
   onLeadSafeFielder: (fielder?: string) => void;
   onBatterBoxChange: (box: BatterBox) => void;
@@ -3070,7 +3163,6 @@ function FieldStage({
   onPlateActionLockChange: (locked: boolean) => void;
   setFieldSelection: Dispatch<SetStateAction<string | null>>;
 }) {
-  const {foul} = useMarks();
   type FieldDecision = "fly-out" | "out" | "safe" | "error" | "home-run";
   type FieldPoint = { x: number; y: number };
   type FieldTarget = {
@@ -3099,7 +3191,7 @@ function FieldStage({
     pickoff?: boolean;
     advanceReason?: AdvanceReason;
     // Freeze the error at the time of the call, before any relay to the next bag.
-    stealErrorLabel?: string;
+    throwErrorLabel?: string;
     bubbleOpen?: boolean;
   };
   type FieldPlaySegment = {
@@ -3190,6 +3282,7 @@ function FieldStage({
     nodes: [],
     segments: []
   });
+  const [callChoice, setCallChoice] = useState<FieldChoice | null>(null);
   const [advanceTarget, setAdvanceTarget] = useState<AdvanceTarget | null>(null);
   const [manualAdvancePlay, setManualAdvancePlay] = useState<ManualAdvancePlay | null>(null);
   const [runnerDrag, setRunnerDrag] = useState<RunnerDrag | null>(null);
@@ -3270,7 +3363,8 @@ function FieldStage({
       .map((node) => node.runnerSource)
   );
   if (droppedStrikeOut) outRunnerSources.add("batter");
-  const droppedStrikeError = !droppedStrikeOut && state.game.runners.first?.scoreCard.droppedStrikeCause === "2-3E";
+  const droppedCause = state.game.runners.first?.scoreCard.droppedStrikeCause;
+  const droppedStrikeError = !droppedStrikeOut && Boolean(droppedCause?.includes("E"));
   const droppedStrikeSafe = !droppedStrikeOut && !droppedStrikeError;
   const animatingRunnerSources = new Set(runnerAnimations.map((animation) => animation.source));
   const batterWaitMs = runnerAnimations.find(a => a.fromBox)?.contactDelay ?? 0;
@@ -3346,6 +3440,7 @@ function FieldStage({
     positionMoveAnimationFrameRefs.current = {};
     preForcedAdvanceRef.current = null;
     beforeThrowError.current = null;
+    setCallChoice(null);
   }, [resetToken]);
 
   useEffect(() => {
@@ -5473,16 +5568,33 @@ function FieldStage({
     return formatCaughtStealingResultLabel(positions);
   }
 
-  function pitchThrowLabel(node: FieldPlayNode, decision: "tag" | "error") {
+  function pitchThrowPositions(node: FieldPlayNode) {
     const positions = fieldingSequence(node);
-    if (!positions.length) return decision === "tag" ? "T.O" : "E";
-    if (positions[0] !== "2") positions.unshift("2");
-    if (positions.length === 1 && decision === "tag") return "T.O";
-    return formatBasePlay(positions, getBaseDestinationFromKey(node.key), decision);
+    if (positions.length && positions[0] !== "2") positions.unshift("2");
+    return positions;
+  }
+
+  function errorPositions(node: FieldPlayNode) {
+    if (node.throwErrorLabel) return node.throwErrorLabel.replace("E", "").split("-");
+    if (node.pickoff) return getRunnerThrowOutResultLabel(node).replace(/ T\.O$/, "").split("-");
+    if (isPitchMisplay(node.advanceReason) || node.advanceReason === "steal") return pitchThrowPositions(node);
+    return fieldingSequence(node);
+  }
+
+  function chooseBaseError(node: FieldPlayNode) {
+    const positions = errorPositions(node);
+    if (positions.length >= 2 && positions[positions.length - 2] !== positions[positions.length - 1]) {
+      setCallChoice({ nodeId: node.id, positions });
+    } else {
+      chooseDecision(node.id, "error", formatBasePlay(positions, getJudgementDestination(node), "error") || "E");
+    }
   }
 
   function getFieldOutResultLabel(node: FieldPlayNode) {
-    if (node.advanceReason === "passed-ball") return pitchThrowLabel(node, "tag");
+    if (isPitchMisplay(node.advanceReason)) {
+      const positions = pitchThrowPositions(node);
+      return positions.length < 2 ? "T.O" : formatBasePlay(positions, getBaseDestinationFromKey(node.key), "tag");
+    }
     if (node.advanceReason === "error") {
       // An extra-base attempt after an error is a tag, not a caught stealing.
       // A throw after a pickoff can be entered before or after the runner's drag.
@@ -5558,7 +5670,7 @@ function FieldStage({
       return;
     }
     const isPendingFoulCatch = lastNode?.kind === "foul" && target.kind === "position";
-    const pitchThrowStart = (manualAdvancePlay?.reason === "passed-ball" || manualAdvancePlay?.reason === "steal") && !fieldPlay.ballNodeId;
+    const pitchThrowStart = (isPitchMisplay(manualAdvancePlay?.reason) || manualAdvancePlay?.reason === "steal") && !fieldPlay.ballNodeId;
     const currentBallHolderNode = pitchThrowStart ? null : getCurrentBallHolderNode();
     if (target.kind === "position") {
       // A base touch leaves the ball with the covering fielder. Tapping
@@ -5595,7 +5707,7 @@ function FieldStage({
     // The drag already created the call for this runner. A subsequent throw
     // and base tap cover that same bag, without creating a second runner/call.
     const advanceCall = target.kind === "base" && fieldPlay.nodes.find(n =>
-      n.key === target.key && (n.advanceReason === "passed-ball" || n.advanceReason === "steal" || n.advanceReason === "error") &&
+      n.key === target.key && (isPitchMisplay(n.advanceReason) || n.advanceReason === "steal" || n.advanceReason === "error") &&
       !n.decision && !isRunnerBeyondNodeBase(n));
     if (advanceCall) {
       if (lastNode?.kind === "position") {
@@ -5810,9 +5922,9 @@ function FieldStage({
     }
   }
 
-  function chooseDecision(nodeId: string, decision: FieldDecision) {
+  function chooseDecision(nodeId: string, decision: FieldDecision, errorLabel?: string) {
     const decidedNode = fieldPlay.nodes.find((node) => node.id === nodeId);
-    if (!decidedNode || decidedNode.decision === decision) return;
+    if (!decidedNode || (decidedNode.decision === decision && decidedNode.throwErrorLabel === errorLabel)) return;
     const isInitialHitErrorDecision = decision === "error" && Boolean(decidedNode && isInitialHitDecisionNode(decidedNode));
     const isHomeRunDecision = decision === "home-run" && Boolean(decidedNode && isHomeRunDecisionNode(decidedNode));
     if (decidedNode?.kind !== "base" && decision !== "fly-out" && !isInitialHitErrorDecision && !isHomeRunDecision) return;
@@ -5834,8 +5946,10 @@ function FieldStage({
     if (decidedNode?.kind === "base" && !canRunnerBeJudgedAtDestination(resolvedRunnerSource, getJudgementDestination(decidedNode), resolvedRunnerId)) {
       return;
     }
-    if (decidedNode.kind === "base" && decidedNode.decision === "error" && beforeThrowError.current?.id === nodeId) {
-      onRestorePlay(beforeThrowError.current.state);
+    const beforeError = decidedNode.decision === "error" && beforeThrowError.current?.id === nodeId
+      ? beforeThrowError.current.state : null;
+    if (beforeError) {
+      onRestorePlay(beforeError);
       beforeThrowError.current = null;
     }
     const segmentToDecision = fieldPlay.segments.find((segment) => segment.toNodeId === nodeId);
@@ -5879,8 +5993,7 @@ function FieldStage({
             return {
               ...node,
               decision,
-              stealErrorLabel: decision === "error" && node.advanceReason === "steal"
-                ? pitchThrowLabel(node, "error") : undefined,
+              throwErrorLabel: errorLabel,
               runnerSource: resolvedRunnerSource,
               runnerId: resolvedRunnerId,
               ...(currentSnappedDecisionPoint ? { displayPoint: currentSnappedDecisionPoint, showPositionTrail: true } : {})
@@ -5967,7 +6080,7 @@ function FieldStage({
       // A quick call can beat the end of the hit animation. Settle that
       // advance once, so the call amends the arrival instead of moving twice.
       const arriving = isPendingHitAdvance(resolvedRunnerSource, destination);
-      let arrivalState = state;
+      let arrivalState = beforeError ?? state;
       if (arriving) {
         window.clearTimeout(runnerAnimationTimerRef.current!);
         runnerAnimationTimerRef.current = null;
@@ -5978,10 +6091,8 @@ function FieldStage({
       }
       const runnerAlreadyThere = arriving ||
         (destination === "home" ? Boolean(homeRunnerVisual?.arrived) : currentRunnerLocation === destination);
-      const throwErrorResultLabel = decision === "error" && decidedNode.kind === "base"
-        ? decidedNode.advanceReason === "passed-ball" ? pitchThrowLabel(decidedNode, "error")
-          : hasHitPlay() ? formatBasePlay(fieldingSequence(decidedNode), destination, "error") : undefined
-        : undefined;
+      // A pickoff or a successful steal only uses the error on a later, manual advance.
+      const throwErrorResultLabel = isPitchMisplay(decidedNode.advanceReason) || hasHitPlay() ? errorLabel : undefined;
       // The call is safe at this base. Only a later drag can add another leg.
       if (runnerAlreadyThere && throwErrorResultLabel) {
         beforeThrowError.current = { id: nodeId, state: arrivalState };
@@ -6006,7 +6117,7 @@ function FieldStage({
   }
 
   function pickoffErrorLabel(node: FieldPlayNode) {
-    return getRunnerThrowOutResultLabel(node).replace(/ T\.O$/, "") + "E";
+    return node.throwErrorLabel ?? (getRunnerThrowOutResultLabel(node).replace(/ T\.O$/, "") + "E");
   }
 
   function getAdvanceTitle(source: RunnerSource, destination: RunnerDestination) {
@@ -6044,7 +6155,8 @@ function FieldStage({
       if (!reasons.length) return;
       if (reasons.length === 1) {
         const alreadyMoved = state.game.runners[source]?.scoreAdvances.some(a => a.playGroup === getCurrentAdvancePlayGroup(state));
-        const errorLabel = pickoffError && !alreadyMoved ? pickoffErrorLabel(pickoffError) : priorCall?.stealErrorLabel;
+        const errorLabel = pickoffError && !alreadyMoved ? pickoffErrorLabel(pickoffError)
+          : priorCall?.advanceReason === "steal" ? priorCall.throwErrorLabel : undefined;
         applyAdvance(source, destination, reasons[0], errorLabel);
         return;
       }
@@ -6072,6 +6184,20 @@ function FieldStage({
 
   function chooseAdvance(reason: AdvanceReason) {
     if (!advanceTarget?.choices.some(choice => choice.reason === reason)) return;
+    if (reason === "passed-ball") {
+      // One pitch has one cause, even when several runners advance.
+      const group = getCurrentAdvancePlayGroup(state);
+      const runners = [...Object.values(state.game.runners), ...(state.plate.scoringRunners ?? [])];
+      const prior = runners.flatMap(r => r?.scoreAdvances ?? []).find(a =>
+        a.playGroup === group && (isPitchMisplay(a.reason) || a.passedBallError));
+      if (prior) {
+        const wild = prior.reason === "wild-pitch" || prior.passedBallError === "WP";
+        applyAdvance(advanceTarget.source, advanceTarget.destination, wild ? "wild-pitch" : "passed-ball");
+        return;
+      }
+      setFieldSelection("pitch-cause");
+      return;
+    }
     applyAdvance(advanceTarget.source, advanceTarget.destination, reason);
   }
 
@@ -6081,7 +6207,7 @@ function FieldStage({
       advanceTargetTimerRef.current = null;
     }
 
-    const shouldOpenDecisionBubbles = reason === "steal" || reason === "passed-ball" || reason === "error";
+    const shouldOpenDecisionBubbles = reason === "steal" || isPitchMisplay(reason) || reason === "error";
     setManualAdvancePlay(shouldOpenDecisionBubbles ? { source, destination, reason } : null);
 
     if (shouldOpenDecisionBubbles) {
@@ -6121,6 +6247,7 @@ function FieldStage({
       window.clearTimeout(advanceTargetTimerRef.current);
       advanceTargetTimerRef.current = null;
     }
+    if (fieldSelection === "pitch-cause") setFieldSelection(null);
     setAdvanceTarget(null);
     setManualAdvancePlay(null);
     setRunnerDrag({
@@ -6132,6 +6259,7 @@ function FieldStage({
   }
 
   function dismissOpenBubbles() {
+    if (fieldSelection === "pitch-cause") setFieldSelection(null);
     const pendingHomeSafeNodes = fieldPlay.nodes.filter(
       (node) => node.kind === "base" && getBaseDestinationFromKey(node.key) === "home" && node.decisionEnabled && node.bubbleOpen && !node.decision
     );
@@ -6194,6 +6322,22 @@ function FieldStage({
     return "セーフ";
   }
 
+  function renderCallChoice(id: string) {
+    if (!callChoice || callChoice.nodeId !== id) return null;
+    return <CallChoice choice={callChoice} close={() => setCallChoice(null)}
+        onPitch={cause => { onDroppedCause(cause); setCallChoice(null); }}
+        onError={side => {
+          const {nodeId, positions} = callChoice;
+          setCallChoice(null);
+          if (nodeId === DROPPED_STRIKE_CALL) {
+            onDroppedCause(side === "throw-error" ? "2E-3" : "2-3E");
+            return;
+          }
+          const node = fieldPlay.nodes.find(n => n.id === nodeId);
+          if (node) chooseDecision(nodeId, "error", formatBasePlay(positions, getJudgementDestination(node), side));
+        }}/>;
+  }
+
   function renderDecisionButtons(node: FieldPlayNode) {
     if (isHomeRunDecisionNode(node)) {
       return (
@@ -6222,7 +6366,7 @@ function FieldStage({
           onClick={() => select(out)}>アウト</button>
         {!foul && node.advanceReason !== "error" && <button type="button" aria-pressed={node.decision === "error"}
           className={node.decision === "error" ? "selected error-text" : "error-text"}
-          onClick={() => select("error")}>エラー</button>}
+          onClick={() => battedBall ? select("error") : chooseBaseError(node)}>エラー</button>}
       </>
     );
   }
@@ -6339,7 +6483,7 @@ function FieldStage({
         const target = event.target as HTMLElement;
         if (
           target.closest(
-            ".play-decision-bubble, .advance-bubble, .base-marker, .foul-zone-marker, .position, .hit-zone, .field-play-position-node, .runner-button, .batter-runner-button"
+            ".call-choice, .play-decision-bubble, .advance-bubble, .base-marker, .foul-zone-marker, .position, .hit-zone, .field-play-position-node, .runner-button, .batter-runner-button"
           )
         ) {
           return;
@@ -6415,8 +6559,8 @@ function FieldStage({
           ref={(node) => setTargetRef(`foul-${side}`, node)}
           onClick={() => handleFieldTarget(makeFoulTarget(side))}
         >
-          <svg className="foul-zone-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d={foul === "V" ? "M3 4L12 20L21 4" : foul === "一" ? "M3 12H21" : "M10.49 4.95 Q12 2.33 13.51 4.95 L21.02 18 Q22.18 20.12 19.7 20.12 H4.3 Q1.82 20.12 2.98 18 Z"} style={foul === "△" ? undefined : {fill:"none",strokeWidth:2}}/>
+          <svg className="foul-zone-icon" viewBox="-18 -18 36 36" aria-hidden="true">
+            <ellipse rx="14" ry="6" strokeDasharray="3 2" />
           </svg>
         </button>
       ))}
@@ -6610,16 +6754,17 @@ function FieldStage({
       {droppedStrikeCall && (
           <div className="play-decision-bubble dropped-strike-call" style={getFieldAnchorStyle("runner-slot-first")}
             role="group" aria-label="振り逃げ" data-verdict={droppedStrikeOut ? "アウト" : droppedStrikeError ? "エラー" : "セーフ"}>
-            <div className="play-decision-subject">振り逃げ</div>
+            {renderCallChoice(DROPPED_STRIKE_CALL)}
+            <div className="play-decision-subject">振り逃げ{droppedStrikeSafe && (droppedCause === "WP" ? "（暴投）" : "（捕逸）")}</div>
             <div className="play-decision-actions">
-              <button type="button" aria-pressed={droppedStrikeSafe} className={droppedStrikeSafe ? "selected" : ""}
-                onClick={() => onFieldDecisionCleared(DROPPED_STRIKE_CALL, "safe")}>セーフ</button>
+              <button type="button" aria-haspopup="dialog" aria-pressed={droppedStrikeSafe} className={droppedStrikeSafe ? "selected" : ""}
+                onClick={() => setCallChoice({ nodeId: DROPPED_STRIKE_CALL, positions: [] })}>セーフ</button>
               <button type="button" aria-pressed={droppedStrikeOut} className={droppedStrikeOut ? "selected danger-text" : "danger-text"}
                 onClick={() => {
                   if (!droppedStrikeOut) onFieldOutDecision({ nodeId: DROPPED_STRIKE_CALL, source: "batter", resultLabel: "2-3", destination: "first" });
                 }}>アウト</button>
-              <button type="button" aria-pressed={droppedStrikeError} className={droppedStrikeError ? "selected error-text" : "error-text"}
-                onClick={() => onFieldDecisionCleared(DROPPED_STRIKE_CALL, "error")}>エラー</button>
+              <button type="button" aria-haspopup="dialog" aria-pressed={droppedStrikeError} className={droppedStrikeError ? "selected error-text" : "error-text"}
+                onClick={() => setCallChoice({ nodeId: DROPPED_STRIKE_CALL, positions: ["2", "3"] })}>エラー</button>
             </div>
           </div>
         )}
@@ -6724,6 +6869,7 @@ function FieldStage({
                 } as CSSProperties & Record<"--bubble-shift-x" | "--bubble-shift-y", string>
               }
             >
+              {renderCallChoice(node.id)}
               <div className="play-decision-subject">{node.subject}{verdict && isHomeRunDecisionNode(node) && <strong>{verdict}</strong>}</div>
               <div className="play-decision-actions">
                 {renderDecisionButtons(node)}
@@ -6734,9 +6880,15 @@ function FieldStage({
 
         {menu && (
           <div className="advance-bubble" style={menu.style} data-lesson-call={previewRunnerChoices ? "read" : undefined}>
-            <div className="advance-bubble-title">{menu.title}</div>
+            {advanceTarget && fieldSelection === "pitch-cause"
+              ? <button className="choice-back" type="button" aria-label="進塁の理由に戻る"
+                  onClick={() => setFieldSelection(getBaseKeyForDestination(advanceTarget.destination))}>捕逸？　暴投？</button>
+              : <div className="advance-bubble-title">{menu.title}</div>}
             <div className="advance-actions">
-              {menu.choices.map((choice) => (
+              {advanceTarget && fieldSelection === "pitch-cause"
+                ? <PitchCauseButtons onSelect={cause => applyAdvance(advanceTarget.source, advanceTarget.destination,
+                    cause === "WP" ? "wild-pitch" : "passed-ball")}/>
+                : menu.choices.map((choice) => (
                 <button type="button" key={choice.reason} data-advance={choice.reason} disabled={previewRunnerChoices} onClick={() => chooseAdvance(choice.reason)}>
                   {choice.label}
                 </button>

@@ -35,7 +35,7 @@ const destination = oneOf("first", "second", "third", "home");
 const flag = optional(bool);
 const timing = optional(count);
 const playGroup = optional(v => text(v) || count(v));
-const droppedStrikeCause = optional(oneOf("PB", "2-3E"));
+const droppedStrikeCause = optional(oneOf("PB", "WP", "2-3E", "2E-3"));
 
 const team: Fields<Team> = {
   name: text, shortName: optional(text), id: optional(text), color: oneOf("red", "blue"),
@@ -56,8 +56,8 @@ const change = shape<LineupChange>({
 });
 const advance = shape<RunnerState["scoreAdvances"][number]>({
   destination, reason: oneOf("walk", "intentional-walk", "dead-ball", "dropped-third-strike",
-    "catcher-interference", "error", "steal", "passed-ball", "balk", "runner-interference", "fielder-choice", "hit"),
-  errorLabel: optional(text), passedBallError: flag, laterPlay: flag, byBattingOrder: optional(battingOrder),
+    "catcher-interference", "error", "steal", "passed-ball", "wild-pitch", "balk", "runner-interference", "fielder-choice", "hit"),
+  errorLabel: optional(text), passedBallError: v => flag(v) || v === "WP", laterPlay: flag, byBattingOrder: optional(battingOrder),
   stealLabel: optional(oneOf("DS", "TS")), playGroup, timing
 });
 const runner = shape<RunnerState>({

@@ -7,7 +7,7 @@ import type { AppState, BatterBox, RunnerDestination, TabKey } from "./types";
 const confirm = ".plate-confirm-button";
 const retire = '[data-play-key="base-first"] .danger-text';
 const sheet = '.score-paper[aria-hidden="false"]';
-export const practiceMemo = "2球目は暴投で二塁ランナーが三塁へ";
+export const practiceMemo = "2球目は暴投。バックネットまで転がり、三塁への送球なし";
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination | BatterBox];
 const intro = {
   order: ['[data-tab="order"]', "試合前は「オーダー」", "打順や守備位置を決めます。まだ決まっていなければ、試合が始まってからでも入力できます。"],
@@ -21,10 +21,10 @@ const steps = {
   reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
   opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "相手チームには背番号だけでも登録しましょう。3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
   order: ['[data-tab="score"]', "背番号だけで登録できました", "ほかの選手は打席が来たときに入力できます。背番号がわかったときに設定すればいいです。今回はドリームが先攻です。「スコア入力」をタップしましょう。"],
-  playBall: [".play-ball-button", "試合を始めよう", "「プレイボール」をタップしましょう。試合開始後に最初の打順や守備がわかったら、オーダーの「スタメンを訂正」で直せます。"],
+  playBall: [".play-ball-button", "試合を始めよう", "「プレイボール」をタップしましょう。開始後は両チームとも、打順や守備を変えると交代がスコアに残ります。最初のオーダーを直すときは「スタメンを訂正」を使います。"],
   strike: [".pitch-buttons .looking", "最初の1球", "1番バッターはバットを振らずにストライク。下の「見逃し」をタップしましょう。"],
   saveStrike: [confirm, "1球ずつ確定", "初球で1ストライクです。「確定」をタップしましょう。間違えたときは「キャンセル」で戻せます。"],
-  foul: [".foul-zone-left", "三塁側へファウル", "2球目を打って、打球が三塁線の外に落ちました。グラウンド左側の「△」をタップしましょう。"],
+  foul: [".foul-zone-left", "三塁側へファウル", "2球目を打って、打球が三塁線の外に落ちました。三塁線の外側にあるサークルをタップしましょう。"],
   saveFoul: [confirm, "これで2ストライク", "誰も捕らずにファウルになりました。これで2ストライクです。「確定」をタップしましょう。"],
   center: [".pos-center", "センターの正面にヒット", "3球目はセンターの手前でワンバウンド。守備の選手の正面に飛んだら、その選手の帽子をタップします。今回は「8」です。"],
   saveHit: [confirm, "センター前ヒットで一塁へ", "ワンバウンドで拾ったので、打球の吹き出しはどちらも選びません。ランナーが一塁に着いたら「確定」をタップしましょう。"],
@@ -36,8 +36,9 @@ const steps = {
   wildPitch: [".pitch-buttons .ball", "2球目は暴投", "投球が大きくそれ、キャッチャーの後ろに転がりました。まず「ボール」をタップしましょう。"],
   toThird: [".runner-button.runner-second", "暴投の間に三塁へ", "キャッチャーがボールを追う間に二塁ランナーが進みました。「確定」の前にランナーを三塁まで動かしましょう。", "third"],
   passedBall: ['[data-advance="passed-ball"]', "三塁に進んだ理由は？", "今回はピッチャーの暴投です。進塁の理由は「捕逸・暴投」をタップしましょう。"],
-  memo: [".plate-memo-button", "実際は暴投だったことを残そう", "このアプリでは暴投も捕逸と同じ「PB」で記録されます。区別できるように、確定前に「メモ」をタップしましょう。"],
-  saveWildPitch: [confirm, "暴投のメモを残して確定", "三塁ランナーのマスには「PB」、2番の打席にはメモが残ります。「確定」をタップしましょう。"],
+  selectWP: ['[data-pitch-cause="WP"]', "捕逸？　暴投？", "普通に捕れる投球をそらしたら捕逸です。今回は投球が大きくそれたので「WP 暴投」を選びましょう。"],
+  memo: [".plate-memo-button", "送球がなかったことも残そう", "暴投は「WP」で記録できます。三塁への送球がなかったことも残すため、確定前に「メモ」をタップしましょう。"],
+  saveWildPitch: [confirm, "暴投のメモを残して確定", "三塁ランナーのマスには「WP」、2番の打席にはメモが残ります。「確定」をタップしましょう。"],
   short: [".pos-short", "ショートゴロ", "2番が3球目を打ちました。三塁ランナーは動きません。ゴロを取ったショートの「6」をタップしましょう。"],
   throw: [".pos-first", "一塁手へ送球", "ゴロを拾ったら、打球の吹き出しはそのまま。送球なら相手の帽子、自分で踏むならベースをタップします。今回は一塁手の帽子「3」です。"],
   cover: [".base-first", "一塁手がベースを踏む", "送球を受けた一塁手が踏んだ、白い一塁ベースをタップします。"],
@@ -59,7 +60,7 @@ const steps = {
   selectBench: ['.own-order [data-order-row="own-8"] .bench-swap', "控えから選ぼう", "背番号「8」の横にある「交代」をタップしましょう。控え選手を先に選んでから守備欄をタップしても交代できます。"],
   confirmSub: [".confirm-ok", "交代を確定しよう", "選手を確認して「実行」をタップ。背番号「8」の選手が9番、レフトに入ります。"],
   resume: ['[data-tab="score"]', "交代できました", "「スコア入力」をタップして、1回裏の記録に戻りましょう。"],
-  foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁側の「△」をタップしましょう。"],
+  foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁線の外側にあるサークルをタップしましょう。"],
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   registerSecond: [".opponent-batter-form", "未登録の選手が打席に立ちました", "背番号がわかれば登録しましょう。わからなければスキップできます。ここでは背番号「2」を入力して「登録」をタップしましょう。"],
@@ -87,19 +88,22 @@ const steps = {
   buntCover: [".base-first", "ファーストが一塁を踏む", "ボールを受けたファーストが一塁を踏みました。白い一塁ベースをタップしましょう。"],
   buntOut: [retire, "バッターは一塁でアウト", "一塁ランナーは二塁に進みました。打者走者の吹き出しで「アウト」をタップしましょう。"],
   saveBunt: [confirm, "送りバント成功！", "ランナーは二塁へ、バッターは一塁でアウト。四角で囲んだ「5-3」が犠打の印です。「確定」をタップしましょう。"],
-  output: ['[data-tab="output"]', "スコアを見てみよう", "ここまでのプレーがどう記録されたか、「スコア出力」をタップして見てみましょう。"],
-  runnerPB: [sheet + ' .output-cell-button[aria-label^="1番 1回 "]', "三塁への進塁は「PB」", "1回表、1番のマスの左上に「PB」があります。捕逸か暴投かは、進塁したときのバッターのメモで確認できます。"],
-  note: [sheet + ' textarea[aria-label="2番の補足"]', "実際は暴投でした", "2番の「補足」欄を見てみましょう。「1回表②」に続くのが、暴投のときに残した打席メモです。"],
-  explain: [sheet + ' .output-cell-button[aria-label^="2番 1回 "]', "打席の解説にもメモが残ります", "2番の1回のマスをタップしましょう。ショートゴロの前に暴投があったことをメモで確認したら、「閉じる」をタップしましょう。"],
+  scrollToEnd: [".game-set-more", "試合が終わったら", "「ゲームセット」は画面の下にあります。上にスワイプするか、右下の二重矢印をタップしましょう。"],
+  gameSet: [".game-set-button", "試合を終えよう", "練習試合はここで終了です。「ゲームセット」をタップすると確認画面が開きます。"],
+  confirmGameSet: [".confirm-ok", "試合終了を確定しよう", "終了後は新しいプレーを入力できません。確認画面の「試合を終了」をタップしましょう。"],
+  output: [".view-results-button", "試合終了！", "「スコア出力を見る」をタップしましょう。試合終了後も、記録した打席はスコア出力から修正できます。"],
+  runnerWP: [sheet + ' .output-cell-button[aria-label^="1番 1回 "]', "三塁への進塁は「WP」", "1回表、1番のマスの左上に「WP」があります。二塁から三塁へ、暴投で進んだ記録です。"],
+  note: [sheet + ' textarea[aria-label="2番の補足"]', "打席メモを見てみよう", "2番の「補足」欄を見てみましょう。「1回表②」に続くのが、暴投のときに残した打席メモです。"],
+  explain: [sheet + ' .output-cell-button[aria-label^="2番 1回 "]', "打席の解説にもメモが残ります", "2番の1回のマスをタップしましょう。三塁への送球がなかったことをメモで確認したら、「閉じる」をタップしましょう。"],
   pdf: [".sheet-export", "スコアをPDFにしよう", "「PDF出力」をタップしましょう。先攻と後攻のスコアをまとめた2ページのPDFがダウンロードされます。"],
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。"]
 } satisfies Record<string, Instruction>;
 
-export type OutputLesson = "runnerPB" | "note" | "explain" | "pdf" | "finish";
+export type OutputLesson = "runnerWP" | "note" | "explain" | "pdf" | "finish";
 
 // Advance only after the real play state changes, not on an attempted tap.
 export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: OutputLesson, tipDone: boolean, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
-  dialog: string | null, selected: number | undefined, confirming: boolean): keyof typeof steps {
+  dialog: string | null, selected: number | undefined, confirming: boolean, gameSetVisible: boolean): keyof typeof steps {
   // A catch tried on a ground ball is not the out at first.
   const baseOuts = pendingOuts.filter(out => !out.flyOut).length;
   const out = pendingOuts.length > 0;
@@ -128,7 +132,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (count === 1) {
         if (!pending) return tipDone ? "wildPitch" : "advanceTip";
         if (runners.third) return state.plate.memo?.trim() ? "saveWildPitch" : "memo";
-        return selection === "base-third" ? "passedBall" : "toThird";
+        return selection === "pitch-cause" ? "selectWP" : selection === "base-third" ? "passedBall" : "toThird";
       }
       if (!pending) return "short";
       if (baseOuts) return "saveGround";
@@ -169,7 +173,9 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (baseOuts) return "saveBunt";
       if (selection === "base-first") return "buntOut";
       return selection === "position-3" ? "buntCover" : "buntThrow";
-    default: return "output";
+    default:
+      if (state.game.gameEnded) return "output";
+      return confirming ? "confirmGameSet" : gameSetVisible ? "gameSet" : "scrollToEnd";
   }
 }
 
@@ -185,11 +191,11 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     retryFoulCatch ? ['[data-call="foul"] .danger-text', "ファウルフライを捕りました", "地面に落ちる前に捕ったので、「アウト」をもう一度タップしましょう。"] :
     retryHit ? ['[data-call="hit"] button[aria-pressed="true"]', "地面に落ちてから拾いました", "今回はエラーもありません。選んだボタンをもう一度タップして、選択を解除しましょう。"] : steps[step];
   const marks = useMarks();
-  const title = rawTitle.replace("「PB」","「"+marks.passed+"」");
-  const message = rawMessage.replace("「△」","「"+marks.foul+"」").replace("「PB」","「"+marks.passed+"」")
+  const title = rawTitle;
+  const message = rawMessage
     .replace("四角で囲んだ「5-3」", marks.sacBunt === "四角で囲む" ? "四角で囲んだ「5-3」" : "「5-3」の上の「"+marks.sacBunt+"」");
   const order = Object.keys(steps);
-  const sheetTarget = step === "runnerPB" || step === "note" || step === "explain";
+  const sheetTarget = step === "runnerWP" || step === "note" || step === "explain";
   const editing = step === "opponent" || step === "registerSecond";
   const origin = useRef<HTMLDivElement>(null);
   const path = useRef<SVGSVGElement>(null);
@@ -218,7 +224,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (el !== target || centerTarget) {
         target = el;
         if (step === "pdf") window.scrollTo({ top: 0, behavior: "instant" });
-        else if (el && (centerTarget || el !== document.activeElement) && !el.closest(".main-tabs, .is-dragging")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:sheetTarget ? "end" : "nearest", behavior:"instant"});
+        else if (el && (centerTarget || el !== document.activeElement) && !el.closest(".main-tabs, .is-dragging")) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:step === "scrollToEnd" ? "nearest" : "center", inline:sheetTarget ? "end" : "nearest", behavior:"instant"});
       }
       centerTarget = false;
       // On short phones the field scrolls to the active control. Keep updated cells in view.
@@ -417,7 +423,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
         if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) return button;
       }
       if (introTab || retryHit || waiting || destination || step === "advanceTip" ||
-          step === "swap" || step === "reviewOrder" || step === "runnerPB" || !ring.current || ring.current.hidden) return;
+          step === "swap" || step === "reviewOrder" || step === "runnerWP" || !ring.current || ring.current.hidden) return;
       if (target instanceof HTMLButtonElement && target.isConnected && !target.disabled &&
           inside(ring.current)) return target;
     };
@@ -431,7 +437,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           (reviewHit || step === "double" || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
-      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open]") || (!retryHit && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && step !== "runnerPB" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && step !== "reviewOrder" && step !== "advanceTip" && step !== "note" && step !== "runnerWP" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -449,7 +455,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     // scroller again once the mobile browser has applied that layout.
     const settle = requestAnimationFrame(() => {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
-      if (el && (el.closest(".score-view") || step === "selectLeft" || sheetTarget)) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:"center", inline:"nearest", behavior:"instant"});
+      if (el && (el.closest(".score-view") || step === "selectLeft" || sheetTarget)) (el.closest(".play-decision-bubble") ?? el).scrollIntoView({block:step === "scrollToEnd" ? "nearest" : "center", inline:"nearest", behavior:"instant"});
       place();
     });
     const observer = new MutationObserver(update);
@@ -521,7 +527,7 @@ export function LessonFinish({ onExit }: { onExit: () => void }) {
     <header><span>練習　{total} / {total}</span></header>
     <strong id="lesson-complete">{steps.finish[1]}</strong>
     <p className="lesson-takeaway">{steps.finish[2]}</p>
-    <p>暴投のように記号だけでは分からないプレーは、確定前に「メモ」で補足しましょう。</p>
+    <p>送球の有無など、記号だけでは分からないことは、確定前に「メモ」で補足しましょう。</p>
     <button type="button" className="lesson-next" onClick={onExit}>試合一覧へ</button>
   </dialog>;
 }

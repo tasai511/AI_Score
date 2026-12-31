@@ -1,4 +1,5 @@
 import type { HitType, RunnerDestination, ScoreCellMark, ScorePlayGroup } from "./types";
+import { isErrorResult } from "./scoreRules";
 
 // The inning's runner-event ticks can sit on a pitch or between pitches.
 // Only the latter need their own space. Keep both columns aligned, including
@@ -71,7 +72,7 @@ export function buildBatterAdvancePathD(marks: ScoreCellMark[]) {
   const hits = own.filter(m => m.nonHit === false).length;
   const failed = marks.find(m => m.kind === "fielderOut" && m.batterAdvance);
   const end = failed ? bases.indexOf(failed.area as RunnerDestination) + 1 : own.length;
-  const error = marks.some(m => (m.kind === "note" || m.kind === "result") && /^(?:[1-9](?:-[1-9])*)?E$/.test(m.text)
+  const error = marks.some(m => (m.kind === "note" || m.kind === "result") && isErrorResult(m.text)
     && !marks.some(a => a.kind === "advance" && a.arrow && a.area === m.area));
   if (!failed && !error) return "";
   const start = Math.max(1, hits);
@@ -117,7 +118,7 @@ export function isNonHitAdvance(mark: ScoreCellMark, marks: ScoreCellMark[]) {
   if (mark.kind !== "advance" || mark.arrow) return false;
   if (mark.nonHit !== undefined) return mark.nonHit;
   return marks.some((entry) =>
-    entry.kind === "result" && /^(B|HP|DB|IB|CI|IF2?|OB|振逃|K逃|K|E|[1-9](?:E(?:-[1-9])?|-[1-9]A?E|-)|[1-9]?Fc)$/i.test(entry.text)
+    entry.kind === "result" && (isErrorResult(entry.text.toUpperCase()) || /^(B|HP|DB|IB|CI|IF2?|OB|振逃|K逃|K|[1-9]-|[1-9]?Fc)$/i.test(entry.text))
   );
 }
 
@@ -127,14 +128,15 @@ export function scoreDisplayMarks(marks: ScoreCellMark[], hitType: HitType = "")
   const next = { first: "second", second: "third", third: "home" } as const;
   return marks.flatMap<ScoreCellMark>(m => {
     if (m.kind === "note") {
-      const other = (re: RegExp) => marks.some(n => n.kind === "note" && n.area === m.area && re.test(n.text));
+      const other = (matches: (text: string) => boolean) =>
+        marks.some(n => n.kind === "note" && n.area === m.area && matches(n.text));
       const order = /^\(\d+\)$|^[①-⑳]$/;
       if (hitType === "home-run" && getRbiNumber(m) !== undefined) return [];
       if ((order.test(m.text) || (m.area === "home" && /^\d+$/.test(m.text))) &&
-          other(/^(?:[1-9](?:-[1-9])*)?E$/)) return [];
-      if (/^(B|IB|HP|IF)$/.test(m.text) && other(order)) return [];
+          other(isErrorResult)) return [];
+      if (/^(B|IB|HP|IF)$/.test(m.text) && other(text => order.test(text))) return [];
       if ((/^\(\d+\)$/.test(m.text) || (m.area === "home" && /^\d+$/.test(m.text))) &&
-          other(/^(S|DS|TS|P|BK)$/)) return [];
+          other(text => /^(S|DS|TS|P|WP|BK)$/.test(text))) return [];
     }
     if (m.kind === "fielderOut" && (m.area === "first" || m.area === "second" || m.area === "third")) {
       // Use the same conservative fallback as the play explanation for pre-v164 saves.
@@ -322,10 +324,10 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
   if (mark.text === "振逃") {
     if (!mark.droppedStrikeCause) return make([{ text: "K", reversedK: true, y: 0, fontSize: 248 }], 252, 232);
     return make([{ text: "K", reversedK: true, y: -76, fontSize: 200, strokeWidth: 12 },
-      { text: mark.droppedStrikeCause, y: 96, fontSize: mark.droppedStrikeCause === "PB" ? 155 : 136, strokeWidth: 9 }], 348);
+      { text: mark.droppedStrikeCause, y: 96, fontSize: mark.droppedStrikeCause.length === 2 ? 155 : 136, strokeWidth: 9 }], 348);
   }
   if (mark.text === "SK") return make([{ text: "K", y: 0, fontSize: 207 }], 285, 285, "swing");
-  if (/^[1-9](?:E-[1-9]|-[1-9]A?E)$/.test(mark.text)) {
+  if (mark.text.includes("-") && isErrorResult(mark.text)) {
     const long = mark.text.length > 4;
     return make([{ text: mark.text, y: 0, fontSize: long ? 165 : 185, textLength: long ? 360 : 348 }], 175);
   }

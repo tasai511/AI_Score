@@ -1,4 +1,4 @@
-﻿import type { HitType, AdvanceReason, AppState, BaseKey, PitchType, RunnerDestination, RunnerSource, RunnerState, TeamKey } from "./types";
+﻿import type { HitType, AdvanceReason, DroppedStrikeCause, AppState, BaseKey, PitchType, RunnerDestination, RunnerSource, RunnerState, TeamKey } from "./types";
 
 import type { BatterRecord, EarnedRunState, PitchTiming, PlateStep, Player, ScoreCellMark, ScoreLogEntry, ScorePlayGroup } from "./types";
 
@@ -35,11 +35,15 @@ export const fieldOutResultLabels: Record<number, string> = {
 // A tap on a fielder is a touch of the ball. Base taps identify the play,
 // so a relay such as 6 → 4 → second → 3 → first stays 6-4-3.
 export function formatBasePlay(
-  positions: string[], destination: RunnerDestination, outcome: "force" | "tag" | "advance-out" | "error"
+  positions: string[], destination: RunnerDestination, outcome: "force" | "tag" | "advance-out" | "error" | "throw-error"
 ) {
   if (!positions.length || !positions.every(p => /^[1-9]$/.test(p))) return "";
   const chain = positions.join("-");
-  if (outcome === "error") return chain + "E";
+  // Mark the fielder responsible for the final throw or catch in a relay.
+  if (outcome === "throw-error" && positions.length > 1) {
+    return positions.slice(0, -1).join("-") + "E-" + positions[positions.length - 1];
+  }
+  if (outcome === "error" || outcome === "throw-error") return chain + "E";
   if (outcome === "tag") return chain + " T.O";
   if (outcome === "advance-out") return chain;
   const bases = { first: "A", second: "B", third: "C", home: "H" };
@@ -84,6 +88,7 @@ export const advanceReasonLabels: Record<AdvanceReason, string> = {
   "catcher-interference": "打撃妨害",
   steal: "盗塁",
   "passed-ball": "捕逸・暴投",
+  "wild-pitch": "暴投",
   balk: "ボーク",
   "runner-interference": "走塁妨害",
   "fielder-choice": "",
@@ -99,11 +104,16 @@ const scoreAdvanceLabels: Record<AdvanceReason, string> = {
   "catcher-interference": "IF",
   steal: "S",
   "passed-ball": "P",
+  "wild-pitch": "WP",
   balk: "BK",
   "runner-interference": "OB",
   "fielder-choice": "",
   hit: ""
 };
+
+export function isPitchMisplay(reason?: AdvanceReason) {
+  return reason === "passed-ball" || reason === "wild-pitch";
+}
 
 export type ScoreCellPendingOut = {
   playGroup?: ScorePlayGroup;
@@ -174,7 +184,7 @@ function currentTiming(state: AppState, pendingOuts: ScoreCellPendingOut[] = [])
   const previous = plate.steps?.[plate.steps.length - 1]?.pitch ?? 0;
   // A balk or a pitcher throwing over is not itself a pitch. A catcher
   // throwing behind a runner on a newly entered delivery can link to it.
-  const between = pitch === previous || moves.some(a => a.reason === "balk" || a.errorLabel?.startsWith("1-")) ||
+  const between = pitch === previous || moves.some(a => a.reason === "balk" || /^1E?-/.test(a.errorLabel ?? "")) ||
     outs.some(m => m.pickoff && !m.text.startsWith("2-")) ||
     pendingOuts.some(o => timedOut(o) && o.pickoff && !o.resultLabel?.startsWith("2-"));
   return { timing, pitch, ...(between && { between: true }) };
@@ -287,8 +297,8 @@ function isExtraBaseTag(state: AppState, out: ScoreCellPendingOut) {
     a.playGroup === group && runnerProgressRank[a.destination] < runnerProgressRank[destination]);
 }
 
-function isErrorResult(result: string) {
-  return /^(?:[1-9](?:-[1-9])*[ABCH]?)?E$/.test(result);
+export function isErrorResult(result: string) {
+  return /^(?:E|[1-9](?:-[1-9])*[ABCH]?E(?:-[1-9])?)$/.test(result);
 }
 
 function isRedundantErrorAdvanceNote(reason: AdvanceReason, label: string, result: string) {
@@ -736,7 +746,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
         ...(state?.plate.result === pendingOutLabel[0] + "E" &&
           /^[1-6]-[789]-/.test(pendingOutLabel) && { recoveredAfterError: true }),
         ...(state && timedOut(pendingOut) && { timing: nextTiming(state) }),
-        ...(blockedAdvanceDestination && attempted?.reason === "passed-ball" && attempted.timing && { timing: attempted.timing }),
+        ...(blockedAdvanceDestination && attempted?.timing && isPitchMisplay(attempted.reason) && { timing: attempted.timing }),
         ...(pendingOut.source === "batter" && pendingOut.destination !== "first" && { batterAdvance: true }),
         ...(pendingOut.flyThrow && { flyThrow: true }),
         ...(pendingOutLabel.endsWith("T.O") && pendingOut.pickoff !== undefined
@@ -1490,7 +1500,7 @@ export function runnerAdvanceReasons(
   if (previous) {
     if (context.errorAtBase || previous.reason === "error") return ["error"];
     if (previous.reason === "steal") return ["error", "runner-interference"];
-    if (previous.reason === "passed-ball") return ["passed-ball", "error", "runner-interference"];
+    if (isPitchMisplay(previous.reason)) return ["passed-ball", "error", "runner-interference"];
     if (previous.reason === "balk") return [];
     if (previous.reason === "runner-interference") return ["runner-interference"];
   }
@@ -1562,7 +1572,7 @@ export function classifyCurrentPlaySteals(state: AppState, pendingOuts: ScoreCel
 function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceReason, destination: RunnerDestination): RunnerState {
   const label = advanceReasonLabels[reason];
   const laterPlay = !isCurrentBatterRunner(state, runner);
-  const timing = laterPlay && (reason === "steal" || reason === "passed-ball" || reason === "balk")
+  const timing = laterPlay && (reason === "steal" || isPitchMisplay(reason) || reason === "balk")
     ? nextTiming(state) : undefined;
   const scoreAdvances = runner.scoreAdvances ?? [];
   const existingDestinations = new Set(scoreAdvances.map((advance) => advance.destination));
@@ -1873,7 +1883,7 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
 /** Remove a provisional home run-of-the-bases from the previously logged runner's cell.
  * Preserve completed advances and the original plate appearance. */
 export function buildHomeRunnerOutMarks(marks: ScoreCellMark[], resultLabel: string | undefined, outNumber: number, state?: AppState, flyThrow = false): ScoreCellMark[] {
-  const passedBall = marks.find(m => m.kind === "note" && m.area === "home" && m.text === "P");
+  const misplay = marks.find(m => m.kind === "note" && m.area === "home" && (m.text === "P" || m.text === "WP"));
   const result = marks.filter((mark) =>
     mark.kind !== "score" && mark.kind !== "out" &&
     !(mark.area === "home" && (mark.kind === "advance" || mark.kind === "note" || mark.kind === "fielderOut"))
@@ -1882,7 +1892,7 @@ export function buildHomeRunnerOutMarks(marks: ScoreCellMark[], resultLabel: str
   if (outLabel) result.push({
     kind: "fielderOut", text: outLabel, area: "home",
     ...(state && isCaughtStealingResult(outLabel) && { timing: nextTiming(state) }),
-    ...(passedBall?.timing && { timing: passedBall.timing }),
+    ...(misplay?.timing && { timing: misplay.timing }),
     ...(flyThrow && { flyThrow: true }),
     ...(isBatterCaughtOutResult(outLabel) ? { flyOut: false } : {})
   });
@@ -2009,7 +2019,7 @@ export function applyThrowError(state: AppState, resultLabel: string, destinatio
   if (runner && !isCurrentBatterRunner(next, runner)) {
     const leg = runner.scoreAdvances[runner.scoreAdvances.length - 1];
     if (!leg || leg.destination !== destination || leg.playGroup !== getCurrentAdvancePlayGroup(next)) return state;
-    if (leg.reason === "passed-ball") leg.passedBallError = true;
+    if (isPitchMisplay(leg.reason)) leg.passedBallError = leg.reason === "wild-pitch" ? "WP" : true;
     leg.reason = "error";
     leg.errorLabel = resultLabel;
     if (destination === "home") {
@@ -2110,10 +2120,10 @@ export function moveRunnerToDestination(
       last.errorLabel = "";
     } else if (resultLabel) last.errorLabel = resultLabel;
     if (samePlay && previous.passedBallError) {
-      // The runner made the first base on the passed ball, then advanced
-      // further on the same throw. Only the passed ball links to the pitch.
+      // The first advance was on the pitch, the next on the throw.
+      // Only the PB/WP links back to the pitch.
       last.errorLabel = previous.errorLabel;
-      previous.reason = "passed-ball";
+      previous.reason = previous.passedBallError === "WP" ? "wild-pitch" : "passed-ball";
       delete previous.errorLabel;
       delete previous.passedBallError;
     } else if (resultLabel && !samePlay && !next.plate.result && !getCurrentBatterBase(next) && !next.plate.batterScored) {
@@ -2129,10 +2139,14 @@ export function moveRunnerToDestination(
 }
 
 export function setDroppedStrikeError(state: AppState, error: boolean): AppState {
+  return setDroppedStrikeCause(state, error ? "2-3E" : "PB");
+}
+
+export function setDroppedStrikeCause(state: AppState, cause: DroppedStrikeCause): AppState {
   const runner = state.game.runners.first;
   if (state.plate.result !== advanceReasonLabels["dropped-third-strike"] || !runner || !isCurrentBatterRunner(state, runner)) return state;
   const next = structuredClone(state);
-  next.game.runners.first!.scoreCard.droppedStrikeCause = error ? "2-3E" : "PB";
+  next.game.runners.first!.scoreCard.droppedStrikeCause = cause;
   return next;
 }
 
@@ -2169,7 +2183,9 @@ function projectEarnedRuns(state: AppState) {
   const before = new Map(previous?.runners.map(r => [r.key, r]));
   const batter = live.get(currentKey)?.runner;
   const advances = batter ? getRunnerScoreAdvances(batter) : [];
-  const error = isErrorResult(plate.result) || advances[0]?.reason === "error" || Boolean(batter?.scoreCard.droppedStrikeCause);
+  // A wild pitch remains in the reconstructed inning, even on strike three.
+  const cause = batter?.scoreCard.droppedStrikeCause;
+  const error = isErrorResult(plate.result) || advances[0]?.reason === "error" || (cause !== undefined && cause !== "WP");
   const hitBases = plate.result === "本" ? 4 : error ? 0 :
     advances.filter(a => a.reason === "hit").length;
   const walk = plate.result === "B" || plate.result === "IB" || plate.result === "HP" ||
@@ -2204,6 +2220,7 @@ function projectEarnedRuns(state: AppState) {
     const history = getRunnerScoreAdvances(runner);
     // Field input initially advances forced runners as a hit. A later
     // error decision on that play supersedes the provisional hit.
+    // Count a wild pitch as earned progress, and exclude a passed ball.
     const steps = history.filter(a => runnerProgressRank[a.destination] > (prior?.actualBase ?? 0) &&
       !(error && a.reason === "hit" && a.playGroup === getCurrentAdvancePlayGroup(state)) &&
       a.reason !== "error" && a.reason !== "passed-ball" && a.reason !== "runner-interference" &&
@@ -2632,7 +2649,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
   const positions = ["", "ピッチャー", "キャッチャー", "ファースト", "セカンド", "サード", "ショート", "レフト", "センター", "ライト"];
   const bases = { first: "一塁", second: "二塁", third: "三塁", home: "本塁" };
   const reasons: Record<string,string> = {
-    S: "盗塁", DS: "重盗", TS: "三重盗", P: "捕逸・暴投", BK: "ボーク", OB: "走塁妨害",
+    S: "盗塁", DS: "重盗", TS: "三重盗", P: "捕逸", WP: "暴投", BK: "ボーク", OB: "走塁妨害",
     IF: "捕手の打撃妨害", B: "四球", IB: "申告敬遠", HP: "死球"
   };
   const out = marks.find(m => m.kind === "out");
@@ -2650,7 +2667,13 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
   function error(s: string) {
     const players = fielders(s);
     if (players.length === 1) return players[0] + "のエラー";
-    if (players.length >= 2) return players.join("から") + "への送球の際のエラー";
+    if (players.length >= 2) {
+      const receiver = players[players.length - 1];
+      const thrower = players[players.length - 2];
+      const relay = players.length > 2 ? players.slice(0, -2).join("、") + "の送球を中継した" : "";
+      return relay + (s.includes("E-") ? thrower + "から" + receiver + "への悪送球" :
+        thrower + "が送球し、" + receiver + "の捕球エラー");
+    }
     return "相手のエラー";
   }
   function hitDescription(type: HitType, where?: ScoreCellMark) {
@@ -2666,8 +2689,12 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
   let play = "";
   if (code === "K 2-3") play = "振り逃げを試みましたが、キャッチャーが一塁に送球し、アウトになりました。";
   else if (code === "振逃" && !first) play = "振り逃げを試みましたが、アウトになりました。";
-  else if (code === "振逃" && result?.droppedStrikeCause === "2-3E") play = "振り逃げを試み、キャッチャーから一塁への送球時のエラーで一塁に出ました。";
-  else if (code === "振逃" && result?.droppedStrikeCause === "PB") play = "捕逸・暴投による振り逃げで一塁に出ました。";
+  else if (code === "振逃" && result?.droppedStrikeCause) {
+    const cause = result.droppedStrikeCause;
+    play = cause === "PB" || cause === "WP"
+      ? (cause === "PB" ? "捕逸" : "暴投") + "による振り逃げで一塁に出ました。"
+      : "振り逃げを試み、" + error(cause) + "で一塁に出ました。";
+  }
   else if (code === "SK") play = "空振り三振です。";
   else if (code === "K" && entry.calledStrikeout) play = "見逃し三振です。";
   else if (code === "振逃" || code === "K") play = first ? "振り逃げで一塁に出ました。" : "三振しました。";
@@ -2723,7 +2750,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     if (!batter || batter === entry) return fallback;
     if (batter.marks.some(m => m.sacrificeBunt)) return order + "番の犠牲バントで";
     if (code === "振逃") return order + "番が振り逃げで出塁し、";
-    if (isErrorResult(code)) return order + "番の打球を処理する際にエラーがあり、その間に";
+    if (isErrorResult(code)) return order + "番の打球を処理する際、" + error(code) + "で";
     if (!credited) return fallback;
     const type = getScoreHitType(batter.marks, batter.hitType);
     const where = batter.marks.find(m => m.kind === "hitLocation");
@@ -2753,7 +2780,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
       m.playGroup === path.playGroup && runnerProgressRank[m.area as RunnerDestination] > runnerProgressRank[area]);
     if (area === "home" && score && hit !== "home-run") {
       moves.push(scoringCause(order || 0, /^[①-⑨]$/.test(source ?? ""), note, why) + "ホームに帰りました。");
-    } else if (area !== "first" && area !== "home" && (!samePlay || note === "P" || note === "S") && (path?.arrow || why || order)) {
+    } else if (area !== "first" && area !== "home" && (!samePlay || note === "P" || note === "WP" || note === "S") && (path?.arrow || why || order)) {
       let cause = why ? why + "で" : order ? order + "番の打席で" : "";
       // The runner may have stolen a base earlier in this same at-bat.
       // Only use the linked batter's play when the advance has no other reason.

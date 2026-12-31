@@ -76,12 +76,12 @@ export function createSample(): GameRecord {
       case "RI":
         s = confirmPlateAppearance(advanceRunner(s,"first","runner-interference"));
         return;
-      case "S": case "DS": case "PB": case "BK": case "CS":
+      case "S": case "DS": case "PB": case "WP": case "BK": case "CS":
         if (code !== "BK") s = applyPitch(s, "ball");
         if (code === "DS") s = advanceRunner(s,"second","steal");
         if (code === "CS") s = applyFieldOut(s,"first","CS 2-6","second");
-        else s = advanceRunner(s,code === "PB" ? "second" : "first",
-          code === "PB" ? "passed-ball" : code === "BK" ? "balk" : "steal");
+        else s = advanceRunner(s,code === "PB" || code === "WP" ? "second" : "first",
+          code === "WP" ? "wild-pitch" : code === "PB" ? "passed-ball" : code === "BK" ? "balk" : "steal");
         s = confirmPlateAppearance(classifyCurrentPlay(s));
         return;
       case "K": pitch("looking"); break;
@@ -130,7 +130,7 @@ export function createSample(): GameRecord {
   }
   // Each tuple is one plate appearance. Pitch symbols precede the final play.
   // 13 sends the runner from first to third. A hit ending in H scores the lead runner.
-  // S, DS, CS and PB each include a ball. * = pinch hitter, R = pinch runner at third.
+  // S, DS, CS, PB and WP each include a ball. * = pinch hitter, R = pinch runner at third.
   type AtBat = [sequence: string, memo?: string];
   const halves: [AtBat[], AtBat[]][] = [
     [[
@@ -170,7 +170,7 @@ export function createSample(): GameRecord {
     ]],
     [[
       ["✕ ● 8"],
-      ["*S PB 7H", "2球目は暴投。植原が二塁から三塁へ"],
+      ["*S WP 7H", "2球目は暴投。バックネットまで転がり、三塁への送球なし"],
       ["● 13"], ["✕ △ ● K"], ["● ✕ ● ● B"],
       ["◎ ● ✕ △ △ 2B"],
       ["● 6"], ["✕ SF7"],
@@ -223,7 +223,7 @@ export function createSample(): GameRecord {
     }
   }
   return {
-    state:s, preAtBatSnapshots:snapshots, currentAtBatStartSnapshot:snapshot(),
+    state:{ ...s, game:{ ...s.game, gameEnded:true } }, preAtBatSnapshots:snapshots, currentAtBatStartSnapshot:snapshot(),
     notes:{
       date:"2026-06-04", event:sampleEvent, place:"青空グラウンド",
       memo:"ホームからライトへ強い風。\n4回裏終了後、給水で5分中断。"

@@ -70,9 +70,11 @@ export function dismissFirstHint() {
 // A built-in example costs no local storage until the user edits it.
 export function loadGameIndex(): GameSummary[] {
   const games = savedGames();
+  const savedSample = games.find(g => g.id === sampleId);
+  if (savedSample) savedSample.gameEnded = true;
   // Keep saved examples together with their original roster and edits.
   try {
-    if (!games.some(g => g.id === sampleId) && !getStorage()?.getItem(sampleRemoved)) {
+    if (!savedSample && !getStorage()?.getItem(sampleRemoved)) {
       const {state, notes} = defaultSample();
       games.push(buildGameSummary(sampleId, state, notes));
     }
@@ -154,7 +156,11 @@ export function loadGame(id: string): GameRecord | null {
       currentAtBatStartSnapshot: parsed.currentAtBatStartSnapshot ?? stripScoreLog(parsed.state as AppState)
     });
     const notes = parsed.notes ?? {};
-    if (id === sampleId) notes.event = upgradeSampleEvent(id, notes.event ?? "");
+    if (id === sampleId) {
+      // Old samples may have user edits. Keep their score sheet and snapshots.
+      record.state.game.gameEnded = true;
+      notes.event = upgradeSampleEvent(id, notes.event ?? "");
+    }
     if (id === sampleId && typeof notes.memo === "string" && notes.memo.startsWith(legacySampleIntro)) {
       notes.memo = notes.memo.slice(legacySampleIntro.length);
     }
