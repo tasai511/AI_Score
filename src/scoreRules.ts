@@ -232,7 +232,7 @@ function getPlateResultArea(
   if (result === "本") return "home";
   if (isFielderChoiceResult(result)) return "first";
   if (isErrorResult(result)) return "first";
-  if (currentBatterBase && (result === "B" || result === "IB" || result === "HP")) return currentBatterBase;
+  if (result === "B" || result === "IB" || result === "HP") return "first";
   if (currentBatterBase && !result) return currentBatterBase;
   return "result";
 }
@@ -283,7 +283,7 @@ function getFielderChoiceResult(result?: string) {
     ? normalizedResult[0] + "-" : "";
 }
 
-function isFielderChoiceResult(result: string) {
+export function isFielderChoiceResult(result: string) {
   return /^[1-9](?:-|FC)$/.test(result);
 }
 
@@ -299,7 +299,8 @@ function isExtraBaseTag(state: AppState, out: ScoreCellPendingOut) {
   const { destination, source, runnerId, resultLabel } = out;
   if (source === "batter" || !destination || !resultLabel?.endsWith(" T.O")) return false;
   const retired = runnerId
-    ? [...Object.values(state.game.runners), ...(state.plate.scoringRunners ?? [])].find(r => r?.id === runnerId)
+    ? [...Object.values(state.game.runners), ...(state.plate.scoringRunners ?? []),
+        ...(state.plate.displacedRunners ?? [])].find(r => r?.id === runnerId)
     : state.game.runners[source];
   const group = getCurrentAdvancePlayGroup(state);
   return retired?.scoreAdvances.some(a =>
@@ -308,6 +309,12 @@ function isExtraBaseTag(state: AppState, out: ScoreCellPendingOut) {
 
 export function isErrorResult(result: string) {
   return /^(?:E|[1-9](?:-[1-9])*[ABCH]?E(?:-[1-9])?)$/.test(result);
+}
+
+// Only an explicit earlier fielding error identifies the first contact as
+// a misplay. The same sequence of numbers alone could be an ordinary relay.
+function recoveredBall(firstResult: string | undefined, chain: string) {
+  return firstResult === chain[0] + "E" && /^[1-6]-[789]E?-/.test(chain);
 }
 
 function isRedundantErrorAdvanceNote(reason: AdvanceReason, label: string, result: string) {
@@ -473,7 +480,7 @@ export function buildCurrentScoreCellMarks(
 ): ScoreCellMark[] {
   state = classifyBuntOrChoice(state, pendingOuts, hasFieldError);
   const currentBatterBase = getCurrentBatterBase(state);
-  const currentBatterRunner = currentBatterBase ? state.game.runners[currentBatterBase] :
+  let currentBatterRunner = currentBatterBase ? state.game.runners[currentBatterBase] :
     state.plate.batterScored && state.plate.result !== "本"
       ? state.plate.scoringRunners?.find(r => isCurrentBatterRunner(state, r)) : undefined;
   const pitchTimings = plateTimings(state, pendingOuts);
@@ -484,6 +491,9 @@ export function buildCurrentScoreCellMarks(
   const pendingRunnerOutEntry = pendingOuts.find(out => out.source !== "batter" &&
     getFielderChoiceResult(out.resultLabel) && canReachOnChoice(currentBatterRunner, out.resultLabel) &&
     !isExtraBaseTag(state, out));
+  if (currentBatterRunner && pendingRunnerOutEntry) {
+    currentBatterRunner = runnerOnChoice(state, currentBatterRunner, pendingRunnerOutEntry.resultLabel);
+  }
   const previewOutNumber = pendingBatterOutEntry ? Math.min(3, state.game.outs + pendingBatterOutEntry.index + 1) : 0;
   // The hit ends at the last safe base. An out trying for the next base
   // never converts that hit to a fly or credits an error for a failed leg.
@@ -491,9 +501,13 @@ export function buildCurrentScoreCellMarks(
   const attempt = pendingBatterOutEntry?.fieldOut ?? (retired && {
     source: "batter" as const, destination: retired.destination, resultLabel: state.plate.result, flyOut: false
   });
-  if (attempt?.destination && attempt.destination !== "first" && !attempt.flyOut && !pendingRunnerOutEntry) {
+  if (attempt?.destination && attempt.destination !== "first" && !attempt.flyOut) {
     const batter = currentBatterRunner ?? retired?.runner;
-    if (batter && (batter.scoreAdvances[0]?.reason === "hit" || state.plate.outfieldError)) {
+    // The original award also survives a tag trying for an extra base on
+    // a live fourth ball or an uncaught third strike.
+    const reach = batter?.scoreAdvances[0]?.reason;
+    if (batter && (reach === "hit" || reach === "fielder-choice" || reach === "walk" ||
+        reach === "dropped-third-strike" || reach === "error" || state.plate.outfieldError)) {
       const limit = runnerProgressRank[attempt.destination];
       const safe = batter.scoreAdvances.filter(a => runnerProgressRank[a.destination] < limit);
       if (state.plate.outfieldError && safe.length === 1) safe[0] = { destination: "first", reason: "hit" };
@@ -508,8 +522,12 @@ export function buildCurrentScoreCellMarks(
       }
     }
   }
+  // An initial misplay is provisional. A recovery that retires the batter
+  // at first must not leave a reach-on-error in the saved score or preview.
+  const recovered = attempt?.destination === "first" && isErrorResult(state.plate.result) &&
+    attempt.resultLabel && isBatterFieldOutResult(attempt.resultLabel);
   const result = normalizeBatterOutResult(
-    state.plate.result ||
+    (recovered && attempt.resultLabel) || state.plate.result ||
       pendingBatterOutEntry?.fieldOut.resultLabel ||
       (currentBatterRunner ? getFielderChoiceResult(pendingRunnerOutEntry?.resultLabel) : "") ||
       currentBatterRunner?.scoreCard.result ||
@@ -521,7 +539,8 @@ export function buildCurrentScoreCellMarks(
   const resultLabel = getScoreResultLabel(result);
   const currentBatterDroppedThirdStrike = isDroppedThirdStrikeResult(result) || hasDroppedThirdStrikeAdvance(scoreAdvances);
   const currentBatterIsOut = Boolean(pendingBatterOutEntry) || Boolean(outNumber > 0 && result && (isBatterOutResult(result) || currentBatterDroppedThirdStrike));
-  const shouldSuppressCurrentBatterAdvances = currentBatterIsOut || isFielderChoiceResult(result);
+  const shouldSuppressCurrentBatterAdvances = currentBatterIsOut ||
+    (isFielderChoiceResult(result) && scoreAdvances.length <= 1);
   const currentBatterNote =
     !shouldSuppressCurrentBatterAdvances && !result && currentBatterRunner?.scoreNotes.length
       ? currentBatterRunner.scoreNotes[currentBatterRunner.scoreNotes.length - 1]
@@ -540,6 +559,7 @@ export function buildCurrentScoreCellMarks(
       text: result,
       area: "first",
       ...buntMarks,
+      ...(recovered && recoveredBall(state.plate.result, result) && { recoveredAfterError: true }),
       // A single digit can also be the result of a non-fly out at a base.
       // Retain legacy behavior only when the old record has no out-type detail.
       ...(isBatterCaughtOutResult(result) ? {
@@ -572,6 +592,7 @@ export function buildCurrentScoreCellMarks(
       text: resultLabel,
       area: resultArea,
       ...buntMarks,
+      ...(currentBatterRunner?.scoreCard.recoveredAfterError && { recoveredAfterError: true }),
       ...(!state.plate.bunt && /^[1-6](?:-|FC)$/.test(result) && (currentBatterRunner?.scoreCard.grounder ||
         isForceOutResult(pendingRunnerOutEntry?.resultLabel)) && { grounder: true })
     });
@@ -696,7 +717,8 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
     marks.push({
       kind: "result",
       text: resultLabel,
-      area: isFielderChoiceResult(result) ? "first" : "result",
+      area: isFielderChoiceResult(result) || result === "B" ? "first" : "result",
+      ...(runner.scoreCard.recoveredAfterError && { recoveredAfterError: true }),
       ...(runner.scoreCard.bunt && { bunt: true }),
       ...(runner.scoreCard.sacrificeBunt && { sacrificeBunt: true }),
       ...(runner.scoreCard.grounder && isFielderChoiceResult(result) && { grounder: true })
@@ -755,8 +777,7 @@ export function buildRunnerScoreCellMarks(runner: RunnerState | null, pendingOut
         area: noteArea,
         // Leave the error on the batter's card. The runner keeps the entire
         // sequence of touches, including who picked up the missed ball.
-        ...(state?.plate.result === pendingOutLabel[0] + "E" &&
-          /^[1-6]-[789]-/.test(pendingOutLabel) && { recoveredAfterError: true }),
+        ...(recoveredBall(state?.plate.result, pendingOutLabel) && { recoveredAfterError: true }),
         ...(state && timedOut(pendingOut) && { timing: nextTiming(state) }),
         ...(blockedAdvanceDestination && attempted?.timing && isPitchMisplay(attempted.reason) && { timing: attempted.timing }),
         ...(pendingOut.source === "batter" && pendingOut.destination !== "first" && { batterAdvance: true }),
@@ -1555,7 +1576,9 @@ export function runnerAdvanceReasons(
  * The same pure transform is used for live preview and the confirmed record.
  */
 export function classifyCurrentPlaySteals(state: AppState, pendingOuts: ScoreCellPendingOut[] = [], hasErrorVerdict = false): AppState {
-  if (hasErrorVerdict || pendingOuts.length || isCurrentBatterPlateAppearanceComplete(state) || state.game.outs >= 3) return state;
+  const caught = pendingOuts.filter(out => isCaughtStealingResult(out.resultLabel));
+  if ((!caught.length && (hasErrorVerdict || pendingOuts.length)) ||
+      (isCurrentBatterPlateAppearanceComplete(state) && !isStrikeout(state.plate.result)) || state.game.outs >= 3) return state;
 
   const group = getCurrentAdvancePlayGroup(state);
   const advances = getLatestScoreLogEntries(state.scoreLog)
@@ -1577,22 +1600,32 @@ export function classifyCurrentPlaySteals(state: AppState, pendingOuts: ScoreCel
       ) ||
       new Set(advances.map(({ entry }) => entry.runnerId)).size !== advances.length) return state;
 
-  const label = advances.length === 2 ? "DS" : "TS";
-  const indexes = new Set(advances.map(({ index }) => index));
-  const runnerIds = new Set(advances.map(({ entry }) => entry.runnerId));
-  const runners = { ...state.game.runners };
-  for (const base of ["first", "second", "third"] as BaseKey[]) {
-    const runner = runners[base];
-    if (!runner || !runnerIds.has(runner.id)) continue;
-    runners[base] = {
+  // 9.07(d): when one runner is caught on a simultaneous attempt, the
+  // others advance on the defense's choice. Keep the CS leg for the out.
+  const safe = advances.filter(({entry, steals}) => !caught.some(out =>
+    out.runnerId === entry.runnerId && out.destination === steals[0].area));
+  if (caught.length && safe.length === advances.length) return state;
+  const label = caught.length ? "FC" : advances.length === 2 ? "DS" : "TS";
+  const indexes = new Set(safe.map(({ index }) => index));
+  const runnerIds = new Set(safe.map(({ entry }) => entry.runnerId));
+  function classified(runner: RunnerState): RunnerState {
+    if (!runnerIds.has(runner.id)) return runner;
+    return {
       ...runner,
       scoreAdvances: runner.scoreAdvances.map((advance) =>
         advance.reason === "steal" && advance.playGroup === group ? { ...advance, stealLabel: label } : advance)
     };
   }
+  const runners = { ...state.game.runners };
+  for (const base of ["first", "second", "third"] as const) {
+    const runner = runners[base];
+    if (runner) runners[base] = classified(runner);
+  }
 
   return {
     ...state,
+    plate: state.plate.scoringRunners?.length
+      ? { ...state.plate, scoringRunners: state.plate.scoringRunners.map(classified) } : state.plate,
     game: { ...state.game, runners },
     scoreLog: state.scoreLog.map((entry, index) =>
       indexes.has(index)
@@ -1608,6 +1641,9 @@ function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceRe
   const timing = laterPlay && (reason === "steal" || isPitchMisplay(reason) || reason === "balk")
     ? nextTiming(state) : undefined;
   const scoreAdvances = runner.scoreAdvances ?? [];
+  const group = laterPlay ? getCurrentAdvancePlayGroup(state) : undefined;
+  const previous = scoreAdvances[scoreAdvances.length - 1];
+  const continuingError = previous?.reason === "error" && !previous.passedBallError && previous.playGroup === group;
   const existingDestinations = new Set(scoreAdvances.map((advance) => advance.destination));
   const startRank = runnerProgressRank[runner.scoreCard.tieBreakBase ?? "batter"];
   const nextAdvances = runnerDestinationOrder
@@ -1616,11 +1652,14 @@ function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceRe
     .map((nextDestination) => ({
       destination: nextDestination,
       reason,
+      // A manual drag or a following runner can push this runner on again.
+      // Show each E once, unless a new judgment supplies its own label.
+      ...(reason === "error" && (nextDestination !== destination || continuingError) && {errorLabel: ""}),
       ...(laterPlay ? {
         laterPlay: true,
         byBattingOrder: state.game.battingOrder,
         ...(timing && { timing }),
-        playGroup: getCurrentAdvancePlayGroup(state)
+        playGroup: group
       } : {})
     }));
   return {
@@ -1628,6 +1667,30 @@ function withAdvanceNote(state: AppState, runner: RunnerState, reason: AdvanceRe
     scoreAdvances: [...scoreAdvances, ...nextAdvances],
     scoreNotes: !label || runner.scoreNotes.includes(label) ? runner.scoreNotes : [...runner.scoreNotes, label]
   };
+}
+
+// A reverse force double play also suppresses the RBI. Reconstruct the
+// original force chain before the first out removed the force. Do not
+// include a tag on a return to base or on an attempt to take an extra base.
+function isGroundDoublePlay(state: AppState, outs: ScoreCellPendingOut[]) {
+  if (outs.length < 2 || outs.some(o => o.flyOut)) return false;
+  const group = getCurrentAdvancePlayGroup(state);
+  const atContact: AppState["game"]["runners"] = { first: null, second: null, third: null };
+  for (const runner of [...Object.values(state.game.runners), ...(state.plate.scoringRunners ?? []),
+      ...(state.plate.displacedRunners ?? [])]) {
+    if (!runner || isCurrentBatterRunner(state, runner)) continue;
+    const firstLeg = runner.scoreAdvances.find(a => a.playGroup === group);
+    if (!firstLeg) continue;
+    const start = runnerDestinationOrder[runnerProgressRank[firstLeg.destination] - 2];
+    if (start && start !== "home") atContact[start] = runner;
+  }
+  const forcePlays = outs.filter(o => {
+    if (o.source === "batter") return o.destination ? o.destination === "first" :
+      isBatterGroundOutResult(o.resultLabel ?? "") || /A$/.test(o.resultLabel ?? "");
+    return isForceOutResult(o.resultLabel) || (o.destination && o.resultLabel?.endsWith(" T.O") &&
+      getForcedRunnerBase(atContact, o.destination, o.runnerId) !== null);
+  });
+  return forcePlays.length >= 2;
 }
 
 // Rule 9.04. The runner may cross home before the scorer selects the
@@ -1642,10 +1705,7 @@ export function classifyCurrentPlay(
   if (!current.plate.scoringRunners?.length) return current;
   // During a batted play the field UI labels force outs "6-4", tags
   // "6-4 T.O" and caught stealing "CS ...". A fly plus a tag isn't a GDP.
-  const forces = outs.filter(o => o.source !== "batter" && isForceOutResult(o.resultLabel)).length;
-  const groundOut = outs.some(o => o.source === "batter" && !o.flyOut &&
-    (o.destination === "first" || isBatterGroundOutResult(o.resultLabel ?? "") || /A$/.test(o.resultLabel ?? "")));
-  const forceDoublePlay = forces >= 2 || (forces === 1 && groundOut);
+  const forceDoublePlay = isGroundDoublePlay(current, outs);
   const batterError = isErrorResult(current.plate.result);
   const next = { ...current, plate: { ...current.plate } };
   next.plate.scoringRunners = current.plate.scoringRunners.map(original => {
@@ -1716,6 +1776,23 @@ export function recountScoresFromLog(scoreLog: ScoreLogEntry[]) {
     else opponent += 1;
   });
   return { own, opponent };
+}
+
+// An out is provisional until 確定. Keep its runner for the scorecard, but
+// stop a following advance at that gap instead of pushing the out runner home.
+export function releaseRetiredBase(state: AppState, destination: RunnerDestination, outs: ScoreCellPendingOut[]): AppState {
+  if (!outs.length) return state;
+  for (let base = destination; base !== "home"; base = nextBaseMap[base]) {
+    const runner = state.game.runners[base];
+    if (!runner) break;
+    if (!outs.some(out => out.source !== "batter" && out.runnerId === runner.id)) continue;
+    return {
+      ...state,
+      game: { ...state.game, runners: { ...state.game.runners, [base]: null } },
+      plate: { ...state.plate, displacedRunners: [...(state.plate.displacedRunners ?? []), runner] }
+    };
+  }
+  return state;
 }
 
 function placeRunnerOnBase(state: AppState, base: BaseKey, runner: RunnerState, reason: AdvanceReason, appendAdvanceNote = true) {
@@ -1822,17 +1899,10 @@ function removeRunnerFromSource(state: AppState, source: RunnerSource, batterRea
   return runner;
 }
 
-function markCurrentBatterReachedOnFieldersChoice(state: AppState, resultLabel?: string) {
+function runnerOnChoice(state: AppState, runner: RunnerState, resultLabel?: string): RunnerState {
   const result = resultLabel?.endsWith("FC") ? resultLabel : getFielderChoiceResult(resultLabel);
-  if (!result) return;
-
-  const currentBatterBase = getCurrentBatterBase(state);
-  if (!currentBatterBase) return;
-
-  const runner = state.game.runners[currentBatterBase];
-  if (!runner || !canReachOnChoice(runner, resultLabel)) return;
-
-  state.game.runners[currentBatterBase] = {
+  if (!result || !canReachOnChoice(runner, resultLabel)) return runner;
+  return {
     ...runner,
     scoreCard: {
       ...runner.scoreCard,
@@ -1842,9 +1912,19 @@ function markCurrentBatterReachedOnFieldersChoice(state: AppState, resultLabel?:
       hitType: "",
       hitLocation: undefined
     },
-    scoreAdvances: [{ destination: currentBatterBase, reason: "fielder-choice" }],
+    // Keep extra bases taken on the throw without turning them into hits.
+    scoreAdvances: runner.scoreAdvances.map(a => a.reason === "hit" ? { ...a, reason: "fielder-choice" } : a),
     scoreNotes: runner.scoreNotes.filter((note) => note !== advanceReasonLabels.hit)
   };
+}
+
+function markCurrentBatterReachedOnFieldersChoice(state: AppState, resultLabel?: string) {
+  const base = getCurrentBatterBase(state);
+  if (!base) return;
+  const runner = state.game.runners[base]!;
+  const choice = runnerOnChoice(state, runner, resultLabel);
+  if (choice === runner) return;
+  state.game.runners[base] = choice;
   state.game.hitType = "";
 }
 
@@ -1875,7 +1955,7 @@ function recordFlyThrow(plate: AppState["plate"], resultLabel?: string) {
   return true;
 }
 
-export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel?: string, destination?: RunnerDestination, flyOut?: boolean, pickoff?: boolean): AppState {
+export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel?: string, destination?: RunnerDestination, flyOut?: boolean, pickoff?: boolean, runnerId?: string): AppState {
   const next: AppState = structuredClone(state);
   next.game.firstPitchEntered = true;
   next.game.gameStarted = true;
@@ -1893,7 +1973,12 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
     next.game.balls = 0;
     next.game.strikes = 0;
   } else {
-    const runner = next.game.runners[source];
+    // A throw belongs to the runner at the time of the call. Never fall
+    // back to retiring a different runner now standing on the same bag.
+    const occupant = next.game.runners[source];
+    const runner = !runnerId || occupant?.id === runnerId ? occupant
+      : next.plate.displacedRunners?.find(r => r.id === runnerId);
+    if (runnerId && !runner) return state;
     if (runner) {
       const flyThrow = !pickoff && recordFlyThrow(next.plate, resultLabel);
       (next.plate.runnerOutKeys ??= []).push(runnerCellKey(next, runner));
@@ -1904,9 +1989,9 @@ export function applyFieldOut(state: AppState, source: RunnerSource, resultLabel
           resultLabel, pickoff, flyThrow, outNumber: Math.min(3, next.game.outs + 1) },
         source
       );
-      next.game.runners[source] = null;
+      if (runner === occupant) next.game.runners[source] = null;
     }
-    if (!isExtraBaseTag(state, { source, destination, resultLabel })) {
+    if (!isExtraBaseTag(state, { source, destination, runnerId, resultLabel })) {
       markCurrentBatterReachedOnFieldersChoice(next, resultLabel);
     }
   }
@@ -1999,8 +2084,8 @@ export function applyHomeRunnerOut(state: AppState, source: RunnerSource, result
   return next;
 }
 
-// Rebuild only the batter's legs on the current ball in play. The error
-// belongs to the last extra base, even after several successive drags.
+// Initial fielding decisions may change a provisional hit. Subsequent
+// throw judgments amend only the new leg, never this initial decision.
 function setBatterError(state: AppState, runner: RunnerState, destination: RunnerDestination,
     label: string, hitBases: number, location = runner.scoreCard.hitLocation) {
   state.plate.result = hitBases ? "" : label;
@@ -2073,10 +2158,30 @@ export function applyThrowError(state: AppState, resultLabel: string, destinatio
   }
   if (!runner) return state;
   next.game.firstPitchEntered = next.game.gameStarted = true;
-  const hitBases = runner.scoreAdvances[0]?.reason === "hit" ? runnerProgressRank[destination] - 1 : 0;
   delete next.plate.outfieldError;
-  setBatterError(next, runner, destination, resultLabel, hitBases);
+  if (destination === "first") {
+    if (recoveredBall(next.plate.result, resultLabel)) runner.scoreCard.recoveredAfterError = true;
+    setBatterError(next, runner, destination, resultLabel, 0);
+  } else {
+    const leg = runner.scoreAdvances[runner.scoreAdvances.length - 1];
+    if (!leg || leg.destination !== destination || leg.laterPlay) return state;
+    leg.reason = "error";
+    leg.errorLabel = resultLabel;
+    runner.scoreCard.hitType = runnerHitType(runner.scoreAdvances);
+    next.game.hitType = "";
+  }
   return next;
+}
+
+// A drag on a batted ball defaults to "hit". Once a misplay has been
+// recorded, any further bases taken on that play are error advances.
+// Include runners already home and exclude errors on earlier plays.
+function hasCurrentFieldError(state: AppState) {
+  const group = getCurrentAdvancePlayGroup(state);
+  return [...Object.values(state.game.runners), ...(state.plate.scoringRunners ?? []),
+    ...(state.plate.displacedRunners ?? [])].some(runner =>
+    runner && runner.scoreAdvances.some(a => a.reason === "error" &&
+      (a.playGroup === group || (!a.laterPlay && isCurrentBatterRunner(state, runner)))));
 }
 
 export function applyHomeRun(state: AppState, hitLocation?: string): AppState {
@@ -2136,6 +2241,8 @@ export function moveRunnerToDestination(
     return destination === "first" ? reached : moveRunnerToDestination(reached, "first", destination, reason);
   }
 
+  const afterError = reason === "hit" && hasCurrentFieldError(state);
+  if (afterError) reason = "error";
   const next: AppState = structuredClone(state);
   const runner = removeRunnerFromSource(next, source, source === "batter" ? reason : undefined, hitLocation);
   if (!runner) return state;
@@ -2144,23 +2251,16 @@ export function moveRunnerToDestination(
   next.game.gameStarted = true;
   const batter = isCurrentBatterRunner(next, runner);
   const placed = withAdvanceNote(next, runner, reason, destination);
-  if (batter && next.plate.outfieldError && reason === "hit") {
+  if (batter && next.plate.outfieldError && afterError) {
     resolveOutfieldError(next, placed, destination);
-  } else if (batter && reason === "error" && !isDroppedThirdStrikeResult(next.plate.result)) {
-    const hitBases = runner.scoreAdvances.filter(a => a.reason === "hit").length;
-    setBatterError(next, placed, destination, resultLabel || "E", hitBases);
-  } else if (batter && isErrorResult(next.plate.result)) {
-    setBatterError(next, placed, destination, next.plate.result, 0);
+  } else if (batter && reason === "error" && !runner.scoreAdvances.length && !isDroppedThirdStrikeResult(next.plate.result)) {
+    setBatterError(next, placed, destination, resultLabel || "E", 0);
   } else if (reason === "error") {
+    if (batter) delete next.plate.outfieldError;
     const last = placed.scoreAdvances[placed.scoreAdvances.length - 1];
     const previous = runner.scoreAdvances[runner.scoreAdvances.length - 1];
     const samePlay = previous && previous.playGroup === last.playGroup;
-    // A single misplay can allow more than one extra base. Keep one E and
-    // a single pitch link, whether the runner was dragged once or in steps.
-    for (const step of placed.scoreAdvances.slice(runner.scoreAdvances.length, -1)) step.errorLabel = "";
-    if (samePlay && previous.reason === "error" && !previous.passedBallError && !resultLabel) {
-      last.errorLabel = "";
-    } else if (resultLabel) last.errorLabel = resultLabel;
+    if (resultLabel) last.errorLabel = resultLabel;
     if (samePlay && previous.passedBallError) {
       // The first advance was on the pitch, the next on the throw.
       // Only the PB/WP links back to the pitch.
@@ -2168,7 +2268,7 @@ export function moveRunnerToDestination(
       previous.reason = previous.passedBallError === "WP" ? "wild-pitch" : "passed-ball";
       delete previous.errorLabel;
       delete previous.passedBallError;
-    } else if (resultLabel && !samePlay && !next.plate.result && !getCurrentBatterBase(next) && !next.plate.batterScored) {
+    } else if (!batter && resultLabel && !samePlay && !next.plate.result && !getCurrentBatterBase(next) && !next.plate.batterScored) {
       last.timing = nextTiming(next);
     }
   }
@@ -2235,13 +2335,16 @@ function projectEarnedRuns(state: AppState) {
 
   // An out of a runner erased in the reconstruction is not a second out.
   const erasedOuts = [...before.values()].filter(r => !live.has(r.key) && (r.base === 0 || r.base === 4)).length;
-  const outs = (previous?.outs ?? 0) + Math.max(0, game.outs - (previous?.actualOuts ?? 0) - erasedOuts)
-    + (error ? 1 : 0);
+  const newOuts = Math.max(0, game.outs - (previous?.actualOuts ?? 0) - erasedOuts);
+  const outs = (previous?.outs ?? 0) + newOuts + (error ? 1 : 0);
+  // Force outs already erased the runs. A surviving run came before the
+  // final tag, but an earlier third chance in the reconstruction still counts.
+  const outsAtScore = outs - Number(game.outs === 3 && newOuts > 0);
   const runners: EarnedRunState["runners"] = [];
   const decisions = new Map<string, string>();
   function record(key: string, base: number, actualBase: number) {
     if (actualBase === 4) {
-      decisions.set(key, outs < 3 && base >= 4 ? "E" : "");
+      decisions.set(key, outsAtScore < 3 && base >= 4 ? "E" : "");
       if (base === 0 || base >= 4 || outs >= 3) return;
     }
     runners.push({ key, base: Math.min(4, base), actualBase });
@@ -2252,7 +2355,7 @@ function projectEarnedRuns(state: AppState) {
   while (walk && forcedThrough < 3 && previous?.runners.some(r => r.base === forcedThrough + 1)) forcedThrough++;
   function progress(base: number, earnedSteps: number) {
     if (!base) return 0;
-    return base + (walk ? Number(base <= forcedThrough) : Math.max(earnedSteps, hitBases));
+    return base + (walk ? Number(base <= forcedThrough) + earnedSteps : Math.max(earnedSteps, hitBases));
   }
   for (const r of before.values()) {
     if (r.actualBase === 4) record(r.key, progress(r.base, 0), 4);
@@ -2281,7 +2384,10 @@ function projectEarnedRuns(state: AppState) {
         decisions.set(key, "");
         continue;
       }
-      record(key, progress(prior.base, steps), actualBase);
+      // Reconstruct a walk's force independently of any extra bases on a wild pitch.
+      const extra = walk ? history.filter(a => runnerProgressRank[a.destination] > prior.actualBase &&
+        (a.reason === "wild-pitch" || a.reason === "steal")).length : 0;
+      record(key, progress(prior.base, walk ? extra : steps), actualBase);
     } else {
       // Catcher's interference prevents an earned run but is not an out chance.
       const erased = isErrorResult(runner.scoreCard.result) || history[0]?.reason === "error" ||
@@ -2469,6 +2575,7 @@ export function confirmPlateAppearance(state: AppState, hasFieldError = false): 
   recordMultipleOuts(next, hasFieldError);
   if (!plateCompleted && !inningEnded) recordPlateStep(next);
   delete next.plate.runnerOutKeys;
+  delete next.plate.displacedRunners;
   settleEarnedRuns(next);
   delete next.plate.scoringRunners;
   if (plateCompleted) {
@@ -2797,7 +2904,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
   const positions = ["", "ピッチャー", "キャッチャー", "ファースト", "セカンド", "サード", "ショート", "レフト", "センター", "ライト"];
   const bases = { first: "一塁", second: "二塁", third: "三塁", home: "本塁" };
   const reasons: Record<string,string> = {
-    S: "盗塁", DS: "重盗", TS: "三重盗", P: "捕逸", WP: "暴投", BK: "ボーク", OB: "走塁妨害",
+    S: "盗塁", DS: "重盗", TS: "三重盗", FC: "ほかのランナーへの守備プレー", P: "捕逸", WP: "暴投", BK: "ボーク", OB: "走塁妨害",
     IF: "捕手の打撃妨害", B: "四球", IB: "申告敬遠", HP: "死球"
   };
   const out = marks.find(m => m.kind === "out");
@@ -2812,13 +2919,14 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     const relay = players.length > 2 ? players.slice(1, -1).join("、") + "を経由して" : "";
     return players[0] + "が" + relay + players[players.length - 1] + "に送球し、";
   }
-  function error(s: string) {
+  function error(s: string, recovered = s === code && result?.recoveredAfterError === true) {
     const players = fielders(s);
     if (players.length === 1) return players[0] + "のエラー";
     if (players.length >= 2) {
       const receiver = players[players.length - 1];
       const thrower = players[players.length - 2];
-      const relay = players.length > 2 ? players.slice(0, -2).join("、") + "の送球を中継した" : "";
+      const prefix = recovered && players.length > 2 ? players.shift() + "が後逸し、打球を拾った" : "";
+      const relay = prefix + (players.length > 2 ? players.slice(0, -2).join("、") + "の送球を中継した" : "");
       return relay + (s.includes("E-") ? thrower + "から" + receiver + "への悪送球" :
         thrower + "が送球し、" + receiver + "の捕球エラー");
     }
@@ -2864,7 +2972,9 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     if (result?.flyThrow) play += "続けてほかのランナーを狙って送球しました。";
   } else if (result?.kind === "fielderOut" && !isCaughtStealingResult(code)) {
     const players = fielders(code);
-    if (players.length === 1 && code.endsWith("A")) play = players[0] + "が一塁を踏み、バッターはアウトになりました。";
+    if (result.recoveredAfterError && players.length > 2) {
+      play = players[0] + "が後逸し、打球を拾った" + fielding(code.slice(2)) + "バッターは一塁でアウトになりました。";
+    } else if (players.length === 1 && code.endsWith("A")) play = players[0] + "が一塁を踏み、バッターはアウトになりました。";
     else play = (players.length > 1 ? fielding(code) : "") + "バッターは一塁でアウトになりました。";
   } else if (hit || location) {
     play = hitDescription(hit, location) + "を打ちました。";
@@ -2889,8 +2999,9 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     const batter = records.find(e => e.teamKey === entry.teamKey && e.inning === entry.inning &&
       e.battingOrder === order && getScoreLogKey(e) === key);
     const subject = order + "番のバッターが";
-    const code = batter?.marks.find(m => m.kind === "result" ||
-      (m.kind === "fielderOut" && m.area === "first"))?.text ?? "";
+    const batterResult = batter?.marks.find(m => m.kind === "result" ||
+      (m.kind === "fielderOut" && m.area === "first"));
+    const code = batterResult?.text ?? "";
     const forced = note || (credited ? code : "");
     if (forced === "B" || forced === "HP") {
       return subject + (forced === "B" ? "四球を選び、" : "死球を受け、") + "押し出しで";
@@ -2900,7 +3011,7 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
     if (!batter || batter === entry) return fallback;
     if (batter.marks.some(m => m.sacrificeBunt)) return order + "番の犠牲バントで";
     if (code === "振逃") return order + "番が振り逃げで出塁し、";
-    if (isErrorResult(code)) return order + "番の打球を処理する際、" + error(code) + "で";
+    if (isErrorResult(code)) return order + "番の打球を処理する際、" + error(code, !!batterResult?.recoveredAfterError) + "で";
     if (!credited) return fallback;
     const type = getScoreHitType(batter.marks, batter.hitType);
     const where = batter.marks.find(m => m.kind === "hitLocation");
@@ -2919,18 +3030,29 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
 
   const moves: string[] = [];
   const paths = marks.filter(m => m.kind === "advance" && m.area !== "pitch");
+  // Keep the E at the base where the mistake happened, but explain how far
+  // the runner actually got on it. Never carry a cause into a later play.
+  let continuingError: string | undefined;
   for (const area of ["first","second","third","home"] as const) {
     const notes = marks.filter(m => m.kind === "note" && m.area === area).map(m => m.text);
     const path = paths.find(m => m.area === area);
     const source = notes.find(s => /^\([1-9]\)$/.test(s) || (area === "home" && /^[1-9①-⑨]$/.test(s)));
     const order = source && (/^[①-⑨]$/.test(source) ? source.charCodeAt(0)-0x245f : Number(source.replace(/[()]/g,"")));
-    const note = notes.find(s => reasons[s] || isErrorResult(s));
-    const why = note ? reasons[note] || error(note) : "";
+    const note: string | undefined = notes.find(s => reasons[s] || isErrorResult(s)) ?? continuingError;
+    const why = note ? reasons[note] || error(note, !path?.arrow &&
+      (note === code ? !!result?.recoveredAfterError : recoveredBall(code, note))) : "";
+    const misplay = area === "first" && isErrorResult(code) ? code : note;
+    const following = area !== "home" && paths.find(m => m.area === nextBaseMap[area]);
+    continuingError = misplay && isErrorResult(misplay) && path && following &&
+      (path.arrow ? path.playGroup !== undefined && path.playGroup === following.playGroup : following.nonHit) &&
+      !marks.some(m => m.kind === "note" && m.area === following.area && (reasons[m.text] || isErrorResult(m.text)))
+      ? misplay : undefined;
     const samePlay = path?.playGroup !== undefined && paths.some(m => m.area && m.area in bases &&
       m.playGroup === path.playGroup && runnerProgressRank[m.area as RunnerDestination] > runnerProgressRank[area]);
     if (area === "home" && score && hit !== "home-run") {
       moves.push(scoringCause(order || 0, /^[①-⑨]$/.test(source ?? ""), note, why) + "ホームに帰りました。");
-    } else if (area !== "first" && area !== "home" && (!samePlay || note === "P" || note === "WP" || note === "S") && (path?.arrow || why || order)) {
+    } else if (area !== "first" && area !== "home" && !continuingError &&
+      (!samePlay || note === "P" || note === "WP" || note === "S" || (note && isErrorResult(note))) && (path?.arrow || why || order)) {
       let cause = why ? why + "で" : order ? order + "番の打席で" : "";
       // The runner may have stolen a base earlier in this same at-bat.
       // Only use the linked batter's play when the advance has no other reason.

@@ -238,7 +238,7 @@ function legacySteps(saved: ScoreLogEntry, start: StateSnapshot, entries: Map<st
   const count = Math.max(0, pitches.length - Number(endOnPitch));
   const steps: PlateStep[] = Array.from({length: count}, (_, i) => ({ pitch: i + 1 }));
   const prefix = "play:" + getScoreLogKey(saved) + ":";
-  const reasons = { S: "steal", DS: "steal", TS: "steal", P: "passed-ball", WP: "wild-pitch",
+  const reasons = { S: "steal", DS: "steal", TS: "steal", FC: "steal", P: "passed-ball", WP: "wild-pitch",
     BK: "balk", OB: "runner-interference" } as const;
   for (const key of occupants(start).keys()) {
     const marks = entries.get(key)?.marks ?? [];
@@ -258,7 +258,7 @@ function legacySteps(saved: ScoreLogEntry, start: StateSnapshot, entries: Map<st
       let move = moves.find(r => r.key === key);
       if (!move) moves.push(move = { key, path: [] });
       move.path.push({ destination, reason,
-        ...(note.text === "DS" || note.text === "TS" ? { stealLabel: note.text } : {}) });
+        ...(note.text === "DS" || note.text === "TS" || note.text === "FC" ? { stealLabel: note.text } : {}) });
     }
   }
   return steps;

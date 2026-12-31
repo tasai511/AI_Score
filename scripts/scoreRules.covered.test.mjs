@@ -1393,15 +1393,22 @@ function countPathCommand(path, command) {
   const together = rules.moveRunnerToDestination(lead, "first", "second", "steal");
   assert.deepEqual(rules.classifyCurrentPlaySteals(together).scoreLog.map(stealNotes).map((notes) => notes[0].text), ["DS","DS"]);
 
-  // Mixed advance reasons, a pending out, and multi-base movement are ambiguous.
+  // Mixed advances and multi-base movement are ambiguous. A caught
+  // stealing on this same play cancels the other runner's steal credit.
   const mixed = rules.moveRunnerToDestination(lead, "first", "second", "passed-ball");
   assert.equal(rules.classifyCurrentPlaySteals(mixed), mixed);
   const pending = [{ source: "third", runnerId: double.game.runners.third.id, destination: "third", resultLabel: "CS" }];
-  assert.equal(rules.classifyCurrentPlaySteals(double, pending), double);
+  const unsuccessful = rules.classifyCurrentPlaySteals(double, pending);
+  assert.equal(unsuccessful.game.runners.second.scoreAdvances.at(-1).stealLabel, "FC");
   assert.equal(rules.classifyCurrentPlaySteals(double, [], true), double);
-  const failed = rules.applyFieldOut(double, "third", "CS", "third");
+  const failed = rules.applyFieldOut(unsuccessful, "third", "CS", "third");
   assert.equal(stealNotes(failed.scoreLog[0]).length, 0);
-  assert.equal(stealNotes(failed.scoreLog[1])[0].text, "S");
+  assert.equal(rules.battingTotals(failed.scoreLog).steals, 0);
+  assert.ok(failed.scoreLog[1].marks.some(m=>m.kind==="note" && m.text==="FC" && m.area==="second"));
+  const k = applyPitches(state, ["looking", "looking", "swinging"]);
+  const strikeAndRun = rules.classifyCurrentPlay(rules.moveRunnerToDestination(k, "first", "second", "steal"));
+  assert.deepEqual(strikeAndRun.scoreLog.map(e=>stealNotes(e)[0].text), ["DS","DS"]);
+  assert.equal(rules.battingTotals(confirmLoggedPlate(strikeAndRun).scoreLog).steals, 2);
   const jump = rules.moveRunnerToDestination(state, "first", "third", "steal");
   assert.equal(rules.classifyCurrentPlaySteals(jump), jump);
 }
@@ -1419,7 +1426,47 @@ function countPathCommand(path, command) {
   assert.equal(triple.scoreLog[0].marks.filter((mark) => mark.kind === "score").length, 1);
   assert.deepEqual(rules.refreshScoreLogWithRunners(triple).scoreLog, triple.scoreLog);
   const pendingHomeOut = [{ source: "third", runnerId: moved.scoreLog[0].runnerId, destination: "home", resultLabel: "CS" }];
-  assert.equal(rules.classifyCurrentPlaySteals(moved, pendingHomeOut), moved, "A failed triple steal is not a successful DS");
+  const attempt = rules.classifyCurrentPlaySteals(moved, pendingHomeOut);
+  const out = rules.applyHomeRunnerOut(attempt, "third", "CS", moved.scoreLog[0].runnerId);
+  assert.equal(rules.battingTotals(out.scoreLog).steals, 0);
+  assert.equal(out.game.ownScore, 0);
+  assert.ok(out.scoreLog.slice(1).every(e=>e.marks.some(m=>m.kind==="note" && m.text==="FC")));
+  const trail = [{ source:"second", runnerId:moved.game.runners.second.id, destination:"second", resultLabel:"CS 2-4" }];
+  const other = rules.classifyCurrentPlay(moved, trail);
+  const saved = rules.confirmPlateAppearance(rules.applyFieldOut(other, "second", "CS 2-4", "second"));
+  assert.equal(saved.game.ownScore, 1);
+  assert.equal(rules.battingTotals(saved.scoreLog).steals, 0);
+  assert.ok(saved.scoreLog[0].marks.some(m=>m.kind==="note" && m.area==="home" && m.text==="FC"));
+}
+
+// A runner home before a non-force third out can earn a run. A reverse
+// force double play allows that run but does not credit the batter an RBI.
+{
+  const contact = s => ({ ...s, plate: rules.addDelivery(s) });
+  const fly = s => confirmLoggedPlate(rules.applyFieldOut(contact(s),"batter","8",undefined,true));
+  let s = fly(fly(makeWalkGame(2).state));
+  s = rules.confirmPlateAppearance(rules.classifyCurrentPlay(rules.moveRunnerToDestination(s,"first","second","steal")));
+  s = rules.advanceRunner(contact(s),"batter","hit","8");
+  s = rules.moveRunnerToDestination(s,"third","home","hit");
+  s = rules.moveRunnerToDestination(s,"second","home","hit");
+  const out = {source:"batter", destination:"second", resultLabel:"8-4 T.O"};
+  const finish = (state,outs) => {
+    const play = outs.reduce((cur,o)=>rules.applyFieldOut(cur,o.source,o.resultLabel,o.destination),
+      rules.classifyCurrentPlay(state,outs));
+    const record = rules.refreshScoreLogWithRunners(play);
+    record.scoreLog.push(rules.buildScoreLogEntry(state,outs));
+    const saved = rules.confirmPlateAppearance(record);
+    const pitching = rules.pitchingTotals(saved,"own").sum;
+    return [saved.game.ownScore, rules.battingTotals(saved.scoreLog).rbi, pitching.earned];
+  };
+  assert.deepEqual(finish(s,[out]),[2,2,2]);
+  const loaded = fly(makeWalkGame(3).state);
+  const runnerId = loaded.game.runners.first.id;
+  const ground = rules.advanceRunner(contact(loaded),"batter","hit","6");
+  assert.deepEqual(finish(ground,[
+    {source:"batter",destination:"first",resultLabel:"6-3"},
+    {source:"second",runnerId,destination:"second",resultLabel:"6-3-4 T.O"}
+  ]),[1,0,1]);
 }
 
 // Fly arcs use the explicit catch decision for new records and retain the
@@ -2381,9 +2428,14 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(roster[8].batterBox,"left");
     assert.equal(roster.at(-1).batterBox,"left");
     assert.equal(new Set(roster.map(p => p.jerseyNumber)).size, roster.length);
-    assert.deepEqual(preAtBatSnapshots[0].ownOrder,roster);
-    assert.deepEqual(sample.practiceState().ownOrder,roster);
-    assert.ok(log.some(e=>e.teamKey==="own" && e.battingOrder===9 && e.playerName==="植原" && e.jerseyNumber==="14"));
+    const practice = sample.practiceState();
+    assert.deepEqual(preAtBatSnapshots[0].ownOrder,practice.ownOrder);
+    assert.deepEqual(practice.ownOrder.map(p=>p.name).slice(0,3), ["山田","鈴木","田中"]);
+    assert.equal(new Set(practice.ownOrder.map(p=>p.name)).size, roster.length);
+    const examples = JSON.stringify([practice, game]) + await readFile("src/ScoreLegend.tsx", "utf8") +
+      await readFile("src/scoreLegendData.ts", "utf8") + await readFile("src/Lesson.tsx", "utf8");
+    for (const player of roster) assert.ok(!examples.includes(player.name), "real name in example: " + player.name);
+    assert.ok(log.some(e=>e.teamKey==="own" && e.battingOrder===9 && e.playerName===practice.ownOrder[8].name && e.jerseyNumber==="14"));
     assert.ok(log.some(e=>e.calledStrikeout && rules.explainAtBat(e).play.includes("見逃し三振")));
     assert.ok(log.some(e=>e.marks.some(m=>m.text==="SK") && rules.explainAtBat(e).play.includes("空振り三振")));
     assert.equal(storage.loadGameIndex()[0].opponentTeamName, "西武ライオンズ");
@@ -4038,3 +4090,216 @@ console.log("Mid-plate pinch hitter checks passed");
   }
 }
 console.log("Tie-break placement, scoring, replay and game transfer checks passed");
+
+// An uncaught third strike creates the same forces as a ground ball, even
+// after the field preview has already moved all three runners.
+{
+  const start = makeWalkGame(3).state;
+  start.game.outs = 2;
+  const miss = applyPitches(start, ["looking", "looking", "swinging"]);
+  const dropped = rules.moveRunnerToDestination(miss, "batter", "first", "dropped-third-strike");
+  assert.equal(dropped.game.outs, 2);
+  assert.equal(dropped.game.ownScore, 1);
+  for (const [from, to, receiver, code] of [["first","second","4","2-4"],["second","third","5","2-5"],["third","home","2","2H"]]) {
+    const runner = start.game.runners[from];
+    assert.equal(rules.getForcedRunnerBase(start.game.runners, to, runner.id), from);
+    const label = rules.formatBasePlay(rules.coverSequence([], receiver, "2"), to, "force");
+    assert.equal(label, code);
+    const out = to === "home"
+      ? rules.applyHomeRunnerOut(dropped, from, label, runner.id)
+      : rules.applyFieldOut(dropped, to, label, to);
+    assert.equal(out.game.outs, 3);
+    assert.equal(out.game.ownScore, 0);
+    assert.ok(!out.scoreLog.some(r => r.marks.some(m => m.kind === "score")));
+    assert.ok(out.scoreLog[runner.battingOrder - 1].marks.some(m => m.text === code && m.area === to));
+  }
+}
+
+// An extra base on a loose fourth ball is separate from the forced walk.
+{
+  const walk = s => applyPitches(s, ["ball","ball","ball","ball"]);
+  const onThird = walk(makeWalkGame(2).state);
+  for (const [cause, note, earned] of [["passed-ball","P",""], ["wild-pitch","WP","E"]]) {
+    const scored = confirmLoggedPlate(rules.moveRunnerToDestination(onThird, "third", "home", cause));
+    assert.equal(scored.game.ownScore, 1);
+    const marks = scored.scoreLog[0].marks;
+    assert.equal(marks.find(m => m.kind === "score")?.text, earned);
+    assert.ok(marks.some(m => m.area === "third" && m.text === "B"));
+    assert.ok(marks.some(m => m.area === "home" && m.text === note));
+  }
+  const toSecond = rules.moveRunnerToDestination(walk(clone(data.initialState)), "batter", "second", "wild-pitch");
+  const safe = rules.buildCurrentScoreCellMarks(toSecond);
+  assert.ok(safe.some(m => m.text === "B" && m.area === "first"));
+  assert.ok(safe.some(m => m.text === "WP" && m.area === "second"));
+  const out = confirmLoggedPlate(rules.applyFieldOut(toSecond, "batter", "2-6 T.O", "second"));
+  assert.ok(out.scoreLog[0].marks.some(m => m.text === "B" && m.area === "first"));
+  assert.ok(out.scoreLog[0].marks.some(m => m.text === "2-6 T.O" && m.area === "second"));
+}
+
+// A pending force or tag vacates the base for another runner. Preserve
+// the retired player's cell and never charge the replacement with the out.
+{
+  const { parseGameFile } = await importTypeScript("src/gameTransfer.ts");
+  const { startCorrection, mergeCorrection } = await importTypeScript("src/correction.ts");
+  function finish(play, calls) {
+    const entry = rules.buildScoreLogEntry(play, calls);
+    const settled = calls.reduce((s, call) => rules.applyFieldOut(
+      s, call.source, call.resultLabel, call.destination, false, false, call.runnerId
+    ), rules.classifyCurrentPlay(play, calls));
+    const refreshed = rules.refreshScoreLogWithRunners(settled);
+    return rules.confirmPlateAppearance({ ...refreshed, scoreLog: [...refreshed.scoreLog, entry] });
+  }
+  const batter = (s, loc) => rules.advanceRunner({ ...s, plate: rules.addDelivery(s) }, "batter", "hit", loc);
+  const move = (s, source, to, calls = []) =>
+    rules.moveRunnerToDestination(rules.releaseRetiredBase(s, to, calls), source, to, "hit");
+  const bases = s => ["first", "second", "third"].map(b => s.game.runners[b]?.battingOrder ?? null);
+  const outAt = (s, base, resultLabel) => ({
+    source: base, destination: base, resultLabel, runnerId: s.game.runners[base].id
+  });
+  const has = (entry, kind, text, area) => entry.marks.some(m =>
+    m.kind === kind && m.text === text && (!area || m.area === area));
+  for (const [loaded, bag, from, to, expected] of [
+    [2, "third", "second", "third", [3, null, 2]],
+    [2, "second", "batter", "second", [null, 3, 1]],
+    [1, "second", "batter", "third", [null, null, 2]],
+    [3, "third", "second", "third", [4, null, 3]],
+    [2, "third", "batter", "second", [null, 3, 2]]
+  ]) {
+    const original = batter(makeWalkGame(loaded).state, "6");
+    const call = outAt(original, bag, bag === "third" ? "6-5" : "6-4");
+    const retired = original.game.runners[bag];
+    const pending = move(original, from, to, [call]);
+    assert.equal(original.game.runners[bag].id, retired.id);
+    const saved = finish(pending, [call]);
+    assert.deepEqual(bases(saved), expected);
+    assert.equal(saved.game.ownScore, loaded === 3 ? 1 : 0);
+    assert.equal(saved.game.outs, 1);
+    assert.equal(saved.game.battingOrder, loaded + 2);
+    assert.equal(saved.plate.displacedRunners, undefined);
+    const out = saved.scoreLog[retired.battingOrder - 1];
+    assert.equal(out.runnerId, call.runnerId);
+    assert(has(out, "out", "I", "center"));
+    assert(has(out, "fielderOut", call.resultLabel, bag));
+    assert(!out.marks.some(m => m.kind === "score"));
+    assert(has(saved.scoreLog[loaded], "result", "6-", "first"));
+    assert.equal(saved.scoreLog[loaded].hitType, "");
+    assert.equal(saved.scoreLog.flatMap(e => e.marks).filter(m => m.kind === "out").length, 1);
+    if (from === "batter") {
+      const marks = saved.scoreLog[loaded].marks;
+      assert(marks.some(m => m.kind === "advance" && m.area === to && m.nonHit));
+      assert(geometry.buildBatterAdvancePathD(marks));
+      assert.deepEqual(rules.buildRunnerScoreCellMarks(saved.game.runners[to], null, to)
+        .filter(m => m.kind === "advance").map(m => m.nonHit), to === "third" ? [true, true, true] : [true, true]);
+    }
+  }
+  // Three runners can occupy the same bag in succession. Keep both outs.
+  {
+    const original = batter(makeWalkGame(2).state, "6");
+    const force = outAt(original, "third", "6-5");
+    const next = move(original, "second", "third", [force]);
+    const tag = outAt(next, "third", "5 T.O");
+    const saved = finish(move(next, "batter", "third", [force, tag]), [force, tag]);
+    assert.equal(saved.game.ownScore, 0);
+    assert.equal(saved.game.outs, 2);
+    assert.deepEqual(bases(saved), [null, null, 3]);
+    assert(has(saved.scoreLog[0], "out", "I"));
+    assert(has(saved.scoreLog[1], "out", "II"));
+    assert(has(saved.scoreLog[1], "fielderOut", tag.resultLabel, "third"));
+    assert.equal(saved.game.battingOrder, 4);
+  }
+  // Left-field hit, run scores, another runner tagged at third, batter
+  // reaches third. Confirm, transfer, replay and edit the same plate.
+  for (const bySteps of [false, true]) {
+    const start = clone(data.initialState);
+    const first = confirmLoggedPlate(move(batter(start, "8"), "batter", "third"));
+    const second = confirmLoggedPlate(move(batter(first, "8"), "batter", "second"));
+    function replay(base) {
+      const atThird = move(move(batter(base, "7"), "third", "home"), "second", "third");
+      const call = outAt(atThird, "third", "7-5 T.O");
+      const running = bySteps ? move(atThird, "batter", "second", [call]) : atThird;
+      return finish(move(running, "batter", "third", [call]), [call]);
+    }
+    const state = replay(second);
+    assert.equal(state.game.ownScore, 1);
+    assert.equal(state.game.outs, 1);
+    assert.equal(state.game.battingOrder, 4);
+    assert.deepEqual(bases(state), [null, null, 3]);
+    assert.equal(state.scoreLog.length, 3);
+    assert(state.scoreLog[0].marks.some(m => m.kind === "score"));
+    assert(has(state.scoreLog[1], "fielderOut", "7-5 T.O", "third"));
+    assert(has(state.scoreLog[1], "out", "I"));
+    assert(has(state.scoreLog[2], "hitLocation", "7"));
+    assert.equal(state.scoreLog[2].hitType, "three-base");
+    const record = {state, preAtBatSnapshots: [start, first, second].map(snapshotState),
+      currentAtBatStartSnapshot: snapshotState(state)};
+    const saved = parseGameFile(JSON.stringify({ format: "dream-score", version: 1, record }));
+    const edit = startCorrection(saved, 2);
+    const result = mergeCorrection(saved, replay(edit.state), [...edit.starts, snapshotState(edit.state)], undefined, 2);
+    assert(!result.conflict, result.conflict);
+    assert.deepEqual(bases(result.record.state), [null, null, 3]);
+    assert.deepEqual(result.record.state.scoreLog.map(rules.getScoreLogKey), state.scoreLog.map(rules.getScoreLogKey));
+  }
+}
+
+// v202: one batted play may include several errors and several runners.
+{
+  const hit = (s = clone(data.initialState), loc = "5・6") => rules.advanceRunner(s, "batter", "hit", loc);
+  const drag = (s, from, to) => rules.moveRunnerToDestination(s, from, to, "hit");
+  const errors = e => e.marks.filter(m => rules.isErrorResult(m.text)).map(m => m.text);
+  for (const firstError of ["7E-4", "7-4E"]) {
+    const second = rules.applyThrowError(drag(hit(), "first", "second"), firstError, "second");
+    const third = drag(second, "second", "third");
+    const another = rules.applyThrowError(third, "7-4E-5", "third");
+    for (const [s, expected] of [[third, [firstError]], [another, [firstError, "7-4E-5"]]]) {
+      const home = drag(s, "third", "home");
+      const entry = confirmLoggedPlate(home).scoreLog[0];
+      assert.equal(entry.hitType, "single");
+      assert.deepEqual(errors(entry), expected);
+      assert.deepEqual(entry.marks.filter(m => m.kind === "advance" && !m.nonHit).map(m => m.area), ["first"]);
+      assert.match(geometry.buildBatterAdvancePathD(entry.marks), /V 596/);
+      assert.equal(rules.battingTotals([entry]).rbi, 0);
+    }
+  }
+  const first = rules.applyThrowError(hit(undefined, "6"), "6E-3", "first");
+  const twice = rules.applyThrowError(drag(first, "first", "second"), "6-3-4E", "second");
+  assert.deepEqual(errors(rules.buildScoreLogEntry(twice)), ["6E-3", "6-3-4E"]);
+  assert.equal(rules.buildScoreLogEntry(twice).hitType, "");
+  const lead = hit(makeWalkGame(1).state);
+  const id = lead.game.runners.second.id;
+  const missed = rules.applyThrowError(lead, "7-4E", "second", id);
+  const crossed = drag(missed, "second", "home");
+  const saved = confirmLoggedPlate(rules.classifyCurrentPlay(crossed, [], [{}]));
+  assert.equal(saved.game.ownScore, 1);
+  assert.equal(rules.battingTotals(saved.scoreLog).rbi, 0);
+  assert.deepEqual(errors(saved.scoreLog[0]), ["7-4E"]);
+  const trailing = drag(crossed, "first", "second");
+  assert.equal(rules.buildScoreLogEntry(trailing).hitType, "single");
+  const next = drag(hit(saved), "first", "second");
+  assert.equal(rules.buildScoreLogEntry(next).hitType, "two-base");
+  const field = rules.applyInitialFieldError(hit(undefined, "4"), "4");
+  const out = {source:"batter", destination:"first", resultLabel:"4-9-3", flyOut:false};
+  const retired = rules.buildScoreLogEntry(field, [out], true);
+  assert.deepEqual(errors(retired), []);
+  assert.ok(retired.marks.some(m => m.kind === "fielderOut" && m.text === "4-9-3" && m.recoveredAfterError));
+  assert.match(rules.explainAtBat(retired).play, /セカンドが後逸.*ライトがファースト.*一塁でアウト/);
+}
+
+// A missed grounder followed by a throwing/catching error differs from a relay.
+{
+  const hit = rules.advanceRunner(clone(data.initialState), "batter", "hit", "4");
+  for (const [label, why] of [["4-9-3E", /ライトが送球し、ファーストの捕球エラー/], ["4-9E-3", /ライトからファーストへの悪送球/]]) {
+    const field = rules.applyInitialFieldError(hit, "4");
+    const reached = rules.applyThrowError(field, label, "first");
+    const saved = confirmLoggedPlate(reached);
+    const later = rules.moveRunnerToDestination(saved, "first", "second", "steal");
+    for (const e of [rules.buildScoreLogEntry(reached), saved.scoreLog[0], later.scoreLog[0]]) {
+      assert.ok(e.marks.some(m => m.kind === "result" && m.text === label && m.recoveredAfterError));
+      assert.match(rules.explainAtBat(e).play, /セカンドが後逸し、打球を拾った/);
+      assert.match(rules.explainAtBat(e).play, why);
+    }
+    const relay = rules.buildScoreLogEntry(rules.applyThrowError(hit, label, "first"));
+    assert.doesNotMatch(rules.explainAtBat(relay).play, /後逸/);
+    assert.match(rules.explainAtBat(relay).play, /セカンドの送球を中継した/);
+  }
+}
+console.log("Compound play scoring, reversals and runner identity checks passed");

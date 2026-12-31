@@ -26,8 +26,17 @@ const lions = [
 ] as const;
 export const practiceId = "practice";
 
-export function practiceState() {
+// Keep examples independent of real player names, including bench players,
+// substitutions, saved snapshots and the practice score sheet.
+function exampleState() {
   const s = structuredClone(initialState);
+  const names = ["山田", "鈴木", "田中", "佐藤", "高橋", "渡辺", "中村", "小林", "加藤", "吉田", "山本", "松本", "山口", "斎藤"];
+  s.ownOrder.forEach((row, index) => { row.name = names[index] ?? `選手${index + 1}`; });
+  return s;
+}
+
+export function practiceState() {
+  const s = exampleState();
   s.game.inningPlateIndex = 0;
   s.opponentTeam.name = "青空スターズ";
   const names = ["青木 翼","森 颯太","大野 陸","林 悠","岡 空","木村 樹","南 蓮","和田 海","星 匠"];
@@ -43,7 +52,7 @@ export function practiceState() {
 
 // Reuse live scoring and save the real pre-at-bat situations for corrections.
 export function createSample(): GameRecord {
-  let s = structuredClone(initialState);
+  let s = exampleState();
   s.game.inningPlateIndex = 0;
   s.opponentTeam.name = "西武ライオンズ";
   lions.forEach(([name, jerseyNumber, positionNumber, batterBox], i) => {
@@ -156,7 +165,7 @@ export function createSample(): GameRecord {
     ]],
     [[
       ["✕ △ K+"],
-      ["CS ● 7"], ["✕ IP", "一塁走者の川崎に打球が当たり、守備妨害でアウト"], ["● ● ✕ ◎ SK"]
+      ["CS ● 7"], ["✕ IP", "一塁走者に打球が当たり、守備妨害でアウト"], ["● ● ✕ ◎ SK"]
     ], [
       ["● ● 7"], ["✕ 8"], ["DS ✕ ● 9H"],
       ["△ 2B"], ["● ✕ ● ● B"], ["8"], ["✕ △ ● 3B"],

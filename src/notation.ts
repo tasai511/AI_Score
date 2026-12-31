@@ -117,6 +117,7 @@ export function displayCode(text: string, m: Marks) {
     case "IF2": return m.interference;
     case "S": return m.steal;
     case "ST": return m.caught;
+    case "FC": return m.choice.replace("5", "");
     case "DS": return m.ds;
     case "TS": return m.ts;
     case "PB": return m.passed;

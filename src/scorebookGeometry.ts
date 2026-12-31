@@ -1,5 +1,5 @@
 import type { HitType, RunnerDestination, ScoreCellMark, ScorePlayGroup } from "./types";
-import { isErrorResult } from "./scoreRules";
+import { isErrorResult, isFielderChoiceResult } from "./scoreRules";
 
 // The inning's runner-event ticks can sit on a pitch or between pitches.
 // Only the latter need their own space. Keep both columns aligned, including
@@ -99,7 +99,9 @@ export function buildBatterAdvancePathD(marks: ScoreCellMark[]) {
   const end = failed ? bases.indexOf(failed.area as RunnerDestination) + 1 : own.length;
   const error = marks.some(m => (m.kind === "note" || m.kind === "result") && isErrorResult(m.text)
     && !marks.some(a => a.kind === "advance" && a.arrow && a.area === m.area));
-  if (!failed && !error) return "";
+  const extraOnThrow = own.some(m => m.area === "second" && m.nonHit) &&
+    marks.some(m => m.kind === "result" && isFielderChoiceResult(m.text));
+  if (!failed && !error && !extraOnThrow) return "";
   const start = Math.max(1, hits);
   if (end <= start) return "";
   let d = start === 1 ? "M 1236 625" : start === 2 ? "M 928 135" : "M 474 410";
@@ -161,7 +163,7 @@ export function scoreDisplayMarks(marks: ScoreCellMark[], hitType: HitType = "")
           other(isErrorResult)) return [];
       if (/^(B|IB|HP|IF)$/.test(m.text) && other(text => order.test(text))) return [];
       if ((/^\(\d+\)$/.test(m.text) || (m.area === "home" && /^\d+$/.test(m.text))) &&
-          other(text => /^(S|DS|TS|P|WP|BK)$/.test(text))) return [];
+          other(text => /^(S|DS|TS|FC|P|WP|BK)$/.test(text))) return [];
     }
     if (m.kind === "fielderOut" && (m.area === "first" || m.area === "second" || m.area === "third")) {
       // Use the same conservative fallback as the play explanation for pre-v164 saves.

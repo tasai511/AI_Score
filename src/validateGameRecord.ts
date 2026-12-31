@@ -59,7 +59,7 @@ const advance = shape<RunnerState["scoreAdvances"][number]>({
   destination, reason: oneOf("walk", "intentional-walk", "dead-ball", "dropped-third-strike",
     "catcher-interference", "error", "steal", "passed-ball", "wild-pitch", "balk", "runner-interference", "fielder-choice", "hit"),
   errorLabel: optional(text), passedBallError: v => flag(v) || v === "WP", laterPlay: flag, byBattingOrder: optional(battingOrder),
-  stealLabel: optional(oneOf("DS", "TS")), playGroup, timing
+  stealLabel: optional(oneOf("DS", "TS", "FC")), playGroup, timing
 });
 const runner = shape<RunnerState>({
   id: text, scoreLogKey: optional(text), teamKey, battingOrder, jerseyNumber: text, name: text,
@@ -67,7 +67,7 @@ const runner = shape<RunnerState>({
   scoreCard: shape<RunnerState["scoreCard"]>({
     pitches: list(text), pitchTimings: optional(list(shape({ pitch: count, timing: count, between: flag }))),
     result: text, outNumber: count, hitType, hitLocation: optional(text), droppedStrikeCause,
-    grounder: flag, bunt: flag, sacrificeBunt: flag, tieBreakBase
+    grounder: flag, recoveredAfterError: flag, bunt: flag, sacrificeBunt: flag, tieBreakBase
   })
 });
 const base: Check = v => v === null || runner(v);
@@ -92,7 +92,8 @@ const history = {
 const plate = shape<PlateAppearance>({
   ...history, pitches: list(text), result: text, outNumber: count, confirmedPlayCount: optional(count),
   pinchHit: optional(shape({ original: player, incomingId: text, afterPitch: optional(count) })), batterScored: flag,
-  scoringRunners: optional(list(runner)), runnerOutKeys: optional(list(text)), homeRunLocation: optional(text),
+  scoringRunners: optional(list(runner)), displacedRunners: optional(list(runner)),
+  runnerOutKeys: optional(list(text)), homeRunLocation: optional(text),
   outfieldError: optional(shape({ position: optional(text), location: text, bases: count })), retiredBatter: optional(shape({ runner, destination })),
   bunt: flag, leadSafeFielder: optional(text), flyOut: flag, flyThrow: flag
 });

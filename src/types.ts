@@ -73,6 +73,8 @@ export interface RunnerState {
     droppedStrikeCause?: DroppedStrikeCause;
     /** Keep a confirmed infield grounder when the runner's cell is rebuilt. */
     grounder?: boolean;
+    /** A second fielder recovered a missed ball before a throw to first. */
+    recoveredAfterError?: boolean;
     bunt?: boolean;
     sacrificeBunt?: boolean;
   };
@@ -86,7 +88,7 @@ export interface RunnerState {
     byBattingOrder?: number;
     playGroup?: ScorePlayGroup;
     /** Confirmed multi-runner steal notation; reason remains "steal". */
-    stealLabel?: "DS" | "TS";
+    stealLabel?: "DS" | "TS" | "FC";
     timing?: number;
   }[];
   scoreNotes: string[];
@@ -194,6 +196,8 @@ export interface PlateAppearance {
   batterScored?: boolean;
   // Retain the final advance until the play (including any home outs) is confirmed.
   scoringRunners?: RunnerState[];
+  /** Pending outs whose bases have already been taken by other runners. */
+  displacedRunners?: RunnerState[];
   /** Cleared after every 確定, even when the batter stays at the plate. */
   runnerOutKeys?: string[];
   /** Explicitly selected outfield direction for the home-run decision. */
