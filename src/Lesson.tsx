@@ -7,6 +7,7 @@ import type { AppState, BatterBox, RunnerDestination, TabKey } from "./types";
 const confirm = ".plate-confirm-button";
 const retire = '[data-play-key="base-first"] .danger-text';
 const sheet = '.score-paper[aria-hidden="false"]';
+const correctionCell = sheet + ' .output-cell-button[aria-label^="5番 2回 "]';
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination | BatterBox];
 const intro = {
   order: ['[data-tab="order"]', "試合前は「オーダー」", "試合前にオーダーを作れます。何も登録しないですぐにスコア入力を始めることもできます。"],
@@ -102,29 +103,33 @@ const steps = {
   buntCover: [".pos-first", "誰がベースに入った？", "一塁を踏んだファーストの帽子「3」をタップしましょう。"],
   buntOut: [retire, "バッターは一塁でアウト", "一塁ランナーは二塁に進みました。打者走者の吹き出しで「アウト」をタップしましょう。"],
   saveBunt: [confirm, "送りバント成功！", "5番が二塁に進み、これで2アウトです。四角で囲んだ「5-3」が犠打の印です。「確定」をタップしましょう。"],
-  scrollToEnd: [".game-set-more", "試合が終わったら", "右下の二重矢印をタップして「ゲームセット」を表示しましょう。"],
-  gameSet: [".game-set-button", "試合を終えよう", "練習試合はここで終了です。「ゲームセット」をタップすると確認画面が開きます。"],
+  scrollToEnd: [".game-set-more", "2回を終えて0対0", "送りバントの後は、両チームとも無得点で2回裏まで自動で進みました。右下の二重矢印をタップしましょう。"],
+  gameSet: [".game-set-button", "0対0の引き分け", "同点でタイブレークに入るときは「タイブレーク」をタップします。今回は引き分けで「ゲームセット」をタップしましょう。"],
   confirmGameSet: [".confirm-ok", "試合終了を確定しよう", "終了後は新しいプレーを入力できません。確認画面の「試合を終了」をタップしましょう。"],
   output: [".view-results-button", "試合終了！", "「スコア出力を見る」をタップしましょう。"],
-  runnerWP: [sheet + ' .output-cell-button[aria-label^="1番 1回 "]', "三塁への進塁は「WP」", "1回表、1番のマスの左上に「WP」があります。二塁から三塁へ、暴投で進んだ記録です。"],
-  note: [sheet + ' textarea[aria-label="2番の補足"]', "打席メモを見てみよう", "2番の「補足」欄で、暴投のときに残したメモを確認しましょう。"],
-  explain: [sheet + ' .output-cell-button[aria-label^="2番 1回 "]', "打席の解説にもメモが残ります", "1回の2番のマスをタップしましょう。打席メモを確認したら、「閉じる」をタップしましょう。"],
+  explain: [sheet + ' .output-cell-button[aria-label^="4番 2回 "]', "2回の4番のマス", "マスをタップすると、その打席の解説が見られます。"],
+  note: [sheet + ' textarea[aria-label="2番の補足"]', "打席メモを見てみよう", "2番の「補足」欄で、暴投のときに残したメモを確認できます。"],
+  editCell: [correctionCell, "打球の方向を直そう", "2回の5番のヒットは、実は左中間でした。マスをタップして「修正」を選びましょう。"],
+  correctHit: [".hit-zone.left-center", "左中間のヒットに修正", "打席の最初から入力し直します。「7」と「8」の間のサークルをタップしましょう。"],
+  saveCorrection: [".correction-save", "この打席だけ修正しよう", "右上の「確定」をタップしましょう。"],
+  reviewCorrection: [correctionCell, "修正した打席を見てみよう", "マスをタップして、ヒットの方向が左中間に変わったことを確認しましょう。"],
   pdf: [".sheet-export", "スコアをPDFにしよう", "「PDF出力」をタップしましょう。先攻と後攻のスコアをまとめた2ページのPDFがダウンロードされます。"],
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。"]
 } satisfies Record<string, Instruction>;
 
 export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "assignPitcher" | "chooseCenter" | "centerField" |
   "swap" | "confirmOrder" | "opponent" | "order";
-export type OutputLesson = "runnerWP" | "note" | "explain" | "pdf" | "finish";
+export type OutputLesson = "explain" | "note" | "editCell" | "reviewCorrection" | "pdf" | "finish";
 
 // Advance only after the real play state changes, not on an attempted tap.
 export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: OutputLesson, orderStep: OrderLesson,
-  dialog: string | null, defense: { count: number; selected: string } | undefined, confirming: boolean, gameSetVisible: boolean): keyof typeof steps {
+  dialog: string | null, defense: { count: number; selected: string } | undefined, confirming: boolean, gameSetVisible: boolean, correcting: boolean): keyof typeof steps {
   // A catch tried on a ground ball is not the out at first.
   const baseOuts = pendingOuts.filter(out => !out.flyOut).length;
   const out = pendingOuts.length > 0;
   if (tab === "order") return orderStep;
   if (tab === "output") return outputStep;
+  if (correcting) return pending ? "saveCorrection" : "correctHit";
   if (!state.game.gameStarted) return "playBall";
   const count = state.plate.confirmedPlayCount ?? 0;
   const runners = state.game.runners;
@@ -225,7 +230,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
   const message = rawMessage
     .replace("四角で囲んだ「5-3」", marks.sacBunt === "四角で囲む" ? "四角で囲んだ「5-3」" : "「5-3」の上の「"+marks.sacBunt+"」");
   const order = Object.keys(steps);
-  const sheetTarget = step === "runnerWP" || step === "note" || step === "explain";
+  const sheetTarget = selector.startsWith(sheet);
   const registration = step === "registerSecond" || step === "registerRunner" || step === "registerPinch";
   const editing = !introTab && (step === "roster" || registration);
   const origin = useRef<HTMLDivElement>(null);
@@ -509,7 +514,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
         if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) return button;
       }
       if (introTab || retryHit || waiting || destination ||
-          step === "swap" || step === "runnerWP" || !ring.current || ring.current.hidden) return;
+          step === "swap" || !ring.current || ring.current.hidden) return;
       if (target instanceof HTMLButtonElement && target.isConnected && !target.disabled &&
           inside(ring.current)) return target;
     };
@@ -523,7 +528,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && target?.previousElementSibling?.contains(node)) return;
-      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (step !== "roster" || node.matches("input")) && step !== "note" && step !== "runnerWP" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (step !== "roster" || node.matches("input")) && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };

@@ -3642,7 +3642,7 @@ body:has(.play-popup[open]) { overflow: hidden; }
 }
 .play-content button + button { background: #ffd267; }
 .play-content .sheet-pencil { color: inherit; }
-.play-content button[data-guide-close] {
+.play-content button:is([data-guide-close], [data-guide-edit]) {
   box-shadow: 0 0 0 2px #fffdf3, 0 0 0 5px #ffcf4f;
 }
 .play-content button[data-guide-close] + button:disabled { opacity: .7; }

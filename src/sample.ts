@@ -1,6 +1,6 @@
 import { initialState } from "./data";
 import type { GameRecord, StateSnapshot } from "./persistence";
-import type { BaseKey, PitchType, Player, TeamKey } from "./types";
+import type { AppState, BaseKey, PitchType, Player, TeamKey } from "./types";
 import {
   addDelivery, advanceRunner, applyFieldOut, applyInitialFieldError,
   applyPitch, applyThrowError, assignPosition, buildScoreLogEntry, classifyCurrentPlay,
@@ -93,6 +93,21 @@ export function completePracticeLineup(rows: Player[]) {
     return assignPosition(exchangePlayers(order, bench, slot), slot, position);
   }, rows);
   return filled.map(p => p.rowId === practiceSubstitute.rowId ? { ...p, ...practiceSubstitute } : p);
+}
+
+// After the guided bunt, play out the tie before showing the end-of-inning controls.
+export function finishPracticeSecondInning(state: AppState) {
+  const snapshots: StateSnapshot[] = [];
+  // Top: fly out with a runner on second. Bottom: three up, three down.
+  for (const play of ["7", "6-3", "8", "4-3"]) {
+    const { scoreLog, ...start } = state;
+    snapshots.push(start);
+    const fly = !play.includes("-");
+    const out = applyFieldOut({ ...state, plate: addDelivery(state) }, "batter", play, fly ? undefined : "first", fly);
+    const recorded = refreshScoreLogWithRunners(classifyCurrentPlay(out));
+    state = confirmPlateAppearance({ ...recorded, scoreLog: [...recorded.scoreLog, buildScoreLogEntry(recorded)] });
+  }
+  return { state, snapshots };
 }
 
 // Replay through the same rules as a live game so every cell remains editable.

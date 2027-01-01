@@ -37,7 +37,7 @@ import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./Gam
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OrderLesson, type OutputLesson } from "./Lesson";
-import { practiceId, practiceMemo, practiceState, sampleId } from "./sample";
+import { finishPracticeSecondInning, practiceId, practiceMemo, practiceState, sampleId } from "./sample";
 import { hasPlayerInfo, initialState } from "./data";
 import {
   addReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder, prepareForPlay
@@ -341,7 +341,7 @@ export function App() {
   const [pdfLessonError, setPdfLessonError] = useState("");
   const gameSetButton = useRef<HTMLButtonElement>(null);
   const [gameSetVisible, setGameSetVisible] = useState(false);
-  const [outputLesson, setOutputLesson] = useState<OutputLesson>("runnerWP");
+  const [outputLesson, setOutputLesson] = useState<OutputLesson>("explain");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [correctionConflict, setCorrectionConflict] = useState("");
   const [correctionActive, setCorrectionActive] = useState(false);
@@ -356,7 +356,7 @@ export function App() {
   const betweenPlays = canScore && !correctionActive && !needsPlateConfirm &&
     !plateActionsLocked && !pitchAdvanceRequest && !fieldSelection && !contactStarted;
   const showGameSet = betweenPlays;
-  const showTieBreak = showGameSet && !practicing && canStartTieBreak(state);
+  const showTieBreak = showGameSet && canStartTieBreak(state);
 
   // Only the chevron scrolls the score view. Keep the offscreen controls
   // out of the tab order until the scroll animation has revealed them.
@@ -452,7 +452,7 @@ export function App() {
   }
 
   function requestTieBreak() {
-    if (!showTieBreak || dialogMode || confirmDialog) return;
+    if (practicing || !showTieBreak || dialogMode || confirmDialog) return;
     const next = startTieBreak(state);
     const { inning, battingOrder, runners } = next.game;
     setConfirmDialog({
@@ -562,7 +562,10 @@ export function App() {
     openingOrders.current = undefined;
     setState(initialState);
     setShowIntro(false);
-    setOutputLesson("runnerWP");
+    setOutputLesson("explain");
+    correctionRef.current = null;
+    setCorrectionActive(false);
+    setCorrectionConflict("");
     setPdfLessonError("");
     setNotes({});
     setPreAtBatSnapshots([]);
@@ -630,6 +633,7 @@ export function App() {
         return;
       }
       if (session.original.state.game.gameEnded) result.record.state.game.gameEnded = true;
+      if (practicing) setOutputLesson("reviewCorrection");
       openingOrders.current = session.working.openingOrders;
       setState(result.record.state);
       setPreAtBatSnapshots(result.record.preAtBatSnapshots);
@@ -1056,6 +1060,11 @@ export function App() {
         const start = stripScoreLog(nextState);
         starts.push(start, start);
       }
+      if (lesson === "saveBunt") {
+        const completed = finishPracticeSecondInning(nextState);
+        starts.push(...completed.snapshots);
+        nextState = completed.state;
+      }
       if (finish) {
         finishCorrection(nextState, starts);
         return;
@@ -1290,7 +1299,7 @@ export function App() {
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts, fieldSelection,
     outputLesson, orderLesson,
     forceRegistration ? "register" : pendingBench ? "sub" : dialogMode, defense ? { count:defense.changes.length, selected:defense.selected } : undefined,
-    !!confirmDialog, gameSetVisible) : null;
+    !!confirmDialog, gameSetVisible, correctionActive) : null;
   const reviewHit = lesson === "saveHit";
   // Keep the offscreen row out of the layout until the lesson teaches the chevron.
   const hideEndRow = practicing && lesson !== "scrollToEnd" && lesson !== "gameSet" && lesson !== "confirmGameSet";
@@ -1316,8 +1325,7 @@ export function App() {
           p.rowId === "practice-18" && p.jerseyNumber === "3" && !!p.name.trim())}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("chooseFirst")
-          : lesson === "runnerWP" ? () => setOutputLesson("note")
-          : lesson === "note" ? () => setOutputLesson("explain") : undefined}
+          : lesson === "note" ? () => setOutputLesson("editCell") : undefined}
         waiting={practiceMoving} />;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
@@ -1587,7 +1595,7 @@ export function App() {
                       </svg>
                     </button>
                     <div className="game-set-row" id="end-game-row" hidden={hideEndRow} inert={!gameSetVisible}>
-                      {showTieBreak && <button className="tie-break-button" type="button" onClick={requestTieBreak}>タイブレーク</button>}
+                      {showTieBreak && <button className="tie-break-button" type="button" aria-disabled={practicing} onClick={requestTieBreak}>タイブレーク</button>}
                       <button className="game-set-button" type="button" ref={gameSetButton} onClick={requestGameSet}>ゲームセット</button>
                     </div>
                   </>}
@@ -1614,11 +1622,19 @@ export function App() {
             setTeamKey={setOutputTeamKey}
             notes={notes}
             onNote={(key, value) => setNotes(current => ({ ...current, [key]: value }))}
-            onExplanationClose={practicing ? () => setOutputLesson("pdf") : undefined}
+            onExplanationClose={practicing ? () => {
+              if (lesson === "explain") setOutputLesson("note");
+              if (lesson === "reviewCorrection") setOutputLesson("pdf");
+            } : undefined}
             onPdfError={lesson === "pdf" ? setPdfLessonError : undefined}
             onPdfExported={lesson === "pdf" ? () => setOutputLesson("finish") : undefined}
             onRedoAtBat={handleStartCorrection}
-            canRedo={index => Boolean(preAtBatSnapshots[index]) && !state.scoreLog[index]?.tieBreakBase}
+            canRedo={index => {
+              const entry = state.scoreLog[index];
+              if (practicing && !(lesson === "editCell" && entry?.teamKey === "own" &&
+                  entry.inning === 2 && entry.battingOrder === 5)) return false;
+              return Boolean(preAtBatSnapshots[index]) && !entry?.tieBreakBase;
+            }}
           />
         )}
 
@@ -2542,8 +2558,9 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
         {!lesson && !onEdit && !entry.tieBreakBase && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
       <footer>
-        <button type="button" onClick={onClose} data-guide-close={lesson || undefined}>閉じる</button>
-        {(lesson || onEdit) && <button type="button" disabled={lesson} onClick={onEdit}><Pencil />修正</button>}
+        <button type="button" onClick={onClose} data-guide-close={lesson && !onEdit || undefined}>閉じる</button>
+        {(lesson || onEdit) && <button type="button" disabled={!onEdit} data-guide-edit={lesson && !!onEdit || undefined}
+          onClick={onEdit}><Pencil />修正</button>}
       </footer>
     </div>
   </dialog>;
@@ -2625,7 +2642,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
         half={half}
         rbi={credits.get(getScoreLogKey(current)) ?? 0}
         lesson={Boolean(onExplanationClose)} onClose={() => { setSelected(null); onExplanationClose?.(); }}
-        onEdit={!onExplanationClose && canRedo(selected.index) ? () => { setSelected(null); onRedoAtBat(selected.index); } : undefined} />}
+        onEdit={canRedo(selected.index) ? () => { setSelected(null); onRedoAtBat(selected.index); } : undefined} />}
       <div className="output-grid-scroll">
         <table className="output-grid">
           <thead>

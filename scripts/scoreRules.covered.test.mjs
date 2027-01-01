@@ -2363,7 +2363,7 @@ for (const slot of [0, 2]) {
 }
 // Follow the lesson from a dummy bench through the second-inning sacrifice bunt.
 {
-  const { practiceState, completePracticeLineup, practiceMemo } = await importTypeScript("src/sample.ts");
+  const { practiceState, completePracticeLineup, finishPracticeSecondInning, practiceMemo } = await importTypeScript("src/sample.ts");
   const {advanceRunner, applyPitch, applyFieldOut, confirmPlateAppearance} = rules;
   const initial = practiceState();
   const blank = p => !p.name && !p.jerseyNumber && !p.positionNumber;
@@ -2403,9 +2403,11 @@ for (const slot of [0, 2]) {
   assert.ok(s.opponentOrder.every(blank));
   assert.ok(!s.lineupChanges?.length);
   s.game.gameStarted = true;
+  const firstInning = [snapshotState(s)];
 
   // The second batter's memo survives confirmation of the wild pitch.
   s = confirmLoggedPlate(advanceRunner(applyPitches(s,["looking","foul"]), "batter","hit","8"));
+  firstInning.push(snapshotState(s));
   s = confirmPlateAppearance(advanceRunner(applyPitch(s,"ball"),"first","steal"));
   s = advanceRunner(applyPitch(s,"ball"),"second","wild-pitch");
   s.plate.memo = practiceMemo;
@@ -2419,6 +2421,7 @@ for (const slot of [0, 2]) {
   assert.equal(rules.formatPlateMemo(batter), "1回: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
   assert.equal(s.plate.memo, undefined);
   assert.deepEqual([runner.jerseyNumber, batter.playerName], ["5","そら"]);
+  firstInning.push(snapshotState(s));
   const ground = applyFieldOut(s, "batter", "3A", "first");
   s = confirmLoggedPlate(applyFieldOut(ground, "third", "3-2 T.O", "home"));
   assert.equal(s.game.half, "裏");
@@ -2444,6 +2447,7 @@ for (const slot of [0, 2]) {
     [[1,"5","5",0],[2,"3","3",0],[7,"9","15",0]]);
 
   // The unknown leadoff hitter doubles to right, then tries to score on a single.
+  firstInning.push(snapshotState(s));
   const right = advanceRunner({ ...s, plate: rules.addDelivery(s) }, "batter", "hit", "9");
   s = confirmLoggedPlate(rules.moveRunnerToDestination(right, "first", "second", "hit"));
   assert.equal(s.scoreLog[3].unregisteredId, "opponent-1");
@@ -2452,6 +2456,7 @@ for (const slot of [0, 2]) {
   assert.ok(s.opponentOrder.every(blank));
   s = rules.updateLineup(s, "opponent", s.opponentOrder.map((p,i) =>
     i === 1 ? {...p, jerseyNumber:"2", batterBox:"left"} : p), false);
+  firstInning.push(snapshotState(s));
   const gap = advanceRunner({ ...s, plate: rules.addDelivery(s) }, "batter", "hit", "5・6");
   const run = rules.moveRunnerToDestination(gap, "second", "home", "hit");
   assert.equal(run.game.opponentScore, 1);
@@ -2470,8 +2475,10 @@ for (const slot of [0, 2]) {
   assert.equal(s.lineupChanges.at(-1).pinchRun.scoreLogKey, rules.getScoreLogKey(s.scoreLog[4]));
   assert.equal(openRow(s), "opponent-11");
   s = rules.selectBenchBatter(s, openRow(s), "11");
+  firstInning.push(snapshotState(s));
   s = confirmLoggedPlate(applyFieldOut(s, "batter", "7", undefined, true));
   assert.deepEqual([s.game.outs, s.game.runners.first.jerseyNumber], [2, "12"]);
+  firstInning.push(snapshotState(s));
   const start = confirmLoggedPlate(applyFieldOut(s, "first", "1-3 T.O", "first", false, true));
   assert.deepEqual([start.scoreLog[4].jerseyNumber, start.scoreLog[4].hitType], ["2","single"]);
   assert.ok(start.scoreLog[4].marks.some(m => m.pickoff && m.area === "first" && m.text === "1-3 T.O"));
@@ -2498,6 +2505,42 @@ for (const slot of [0, 2]) {
   assert.deepEqual([end.game.outs, end.game.ownScore, end.game.opponentScore], [2, 0, 0]);
   assert.equal(end.game.runners.second.id, single.game.runners.first.id);
   assert.ok(end.scoreLog.at(-1).marks.some(m => m.text === "5-3" && m.sacrificeBunt));
+
+  // A tied game only offers the tie-break before the next inning starts.
+  assert.equal(rules.canStartTieBreak(end), false);
+  const { state: tied, snapshots } = finishPracticeSecondInning(end);
+  assert.deepEqual(snapshots.map(({game:g}) => [g.inning, g.half, g.outs, g.battingOrder]),
+    [[2,"表",2,7], [2,"裏",0,4], [2,"裏",1,5], [2,"裏",2,6]]);
+  assert.equal(tied.scoreLog.length, 14);
+  assert.equal(tied.scoreLog[10].playerName, "れん");
+  assert.ok(tied.scoreLog[9].marks.some(m => m.sacrificeBunt));
+  assert.equal(rules.formatPlateMemo(tied.scoreLog[1]), rules.formatPlateMemo(batter));
+  assert.deepEqual([tied.game.inning, tied.game.half, tied.game.battingOrder, tied.game.outs,
+    tied.game.ownScore, tied.game.opponentScore], [3,"表",8,0,0,0]);
+  assert.ok(rules.canStartTieBreak(tied));
+  assert.ok(tied.scoreLog.every(entry => entry.inning <= 2 && !entry.tieBreakBase));
+
+  // Correct only the fifth batter's hit direction after game set.
+  const { startCorrection, mergeCorrection } = await importTypeScript("src/correction.ts");
+  const game = {
+    state: { ...tied, game: { ...tied.game, gameEnded: true } },
+    preAtBatSnapshots: [...firstInning, ...[start, foul, single].map(snapshotState), ...snapshots],
+    currentAtBatStartSnapshot: snapshotState(tied)
+  };
+  const edit = startCorrection(game, 8);
+  assert.deepEqual([edit.state.game.inning, edit.state.game.half, edit.state.game.battingOrder], [2, "表", 5]);
+  const corrected = confirmLoggedPlate(advanceRunner({ ...edit.state, plate: rules.addDelivery(edit.state) },
+    "batter", "hit", "7・8"));
+  const result = mergeCorrection(game, corrected, [...edit.starts, snapshotState(edit.state)], undefined, 8);
+  assert.ok(result.record, result.conflict);
+  const { state: revised, preAtBatSnapshots: starts } = result.record;
+  assert.deepEqual([revised.game.gameEnded, revised.game.ownScore, revised.game.opponentScore], [true, 0, 0]);
+  assert.equal(revised.scoreLog[8].hitType, "single");
+  assert.deepEqual(revised.scoreLog[8].marks.filter(m => m.kind === "hitLocation").map(m => m.text), ["7・8"]);
+  assert.equal(starts[9].game.runners.first.battingOrder, 5);
+  assert.equal(starts[10].game.runners.second.battingOrder, 5);
+  assert.deepEqual(revised.scoreLog.slice(9), tied.scoreLog.slice(9));
+  assert.deepEqual(revised.lineupChanges, tied.lineupChanges);
 }
 // A bunt followed by a relay home on a second hit to the same gap.
 {
