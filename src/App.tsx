@@ -1319,7 +1319,6 @@ export function App() {
           p.rowId === "practice-18" && p.jerseyNumber === "3" && !!p.name.trim())}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("chooseFirst")
-          : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
           : lesson === "runnerWP" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :

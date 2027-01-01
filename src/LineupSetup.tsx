@@ -203,7 +203,7 @@ function OrderBoard(props: ViewProps & {
     }
     clear(); setHistory([]);
     setNotice("オーダーを確定しました");
-    if (practiceStep === "confirmOrder") props.onStep("reviewOrder");
+    if (practiceStep === "confirmOrder") props.onStep("opponent");
   }
   function swap(a:number,b:number) {
     if (a === b) return clear();

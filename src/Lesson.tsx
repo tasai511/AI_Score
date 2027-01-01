@@ -22,7 +22,6 @@ const steps = {
   centerField: ['[data-defense-position="8"]', "2番はセンター", "センターの帽子「8」をタップしましょう。残りの7人は練習用に自動で配置します。"],
   swap: [".setup-starters [data-slot='2']", "打順だけを入れ替えよう", "左の打順表で2番の行を1番の行までドラッグしましょう。2人を順にタップしても入れ替えられます。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "守備はそのままです", "センターが1番、一塁手が2番になりました。「確定」をタップしましょう。"],
-  reviewOrder: [".setup-starters [data-slot='2']", "打順を確認しよう", "左の打順表と帽子の横の黄色い数字が同じ打順になりました。確認したら「次へ」をタップしましょう。"],
   opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],
   order: ['[data-tab="score"]', "相手は未登録のまま始めよう", "チーム名も選手も空欄で大丈夫です。背番号や守備位置は打席ごとに分かった分だけ入力できます。何も入力せず「スコア入力」をタップしましょう。"],
   playBall: [".play-ball-button", "試合を始めよう", "自チームが先攻です。「プレイボール」をタップしましょう。後でオーダー表が届いたら「スタメン訂正」で試合開始時の打順と守備位置を補えます。"],
@@ -112,7 +111,7 @@ const steps = {
 } satisfies Record<string, Instruction>;
 
 export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "firstBase" | "chooseCenter" | "centerField" |
-  "swap" | "confirmOrder" | "reviewOrder" | "opponent" | "order";
+  "swap" | "confirmOrder" | "opponent" | "order";
 export type OutputLesson = "runnerWP" | "note" | "explain" | "pdf" | "finish";
 
 // Advance only after the real play state changes, not on an attempted tap.
@@ -289,7 +288,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       }
       const decision = call?.getBoundingClientRect();
       const rect = el?.getBoundingClientRect();
-      const first = (step === "swap" || step === "reviewOrder") ? el?.previousElementSibling?.getBoundingClientRect() : null;
+      const first = step === "swap" ? el?.previousElementSibling?.getBoundingClientRect() : null;
       // The name badge extends outside the cap button. Include it in the spotlight.
       const badge = el?.querySelector(".defense-label")?.getBoundingClientRect();
       const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top)
@@ -472,7 +471,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
         if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) return button;
       }
       if (introTab || retryHit || waiting || destination ||
-          step === "swap" || step === "reviewOrder" || step === "runnerWP" || !ring.current || ring.current.hidden) return;
+          step === "swap" || step === "runnerWP" || !ring.current || ring.current.hidden) return;
       if (target instanceof HTMLButtonElement && target.isConnected && !target.disabled &&
           inside(ring.current)) return target;
     };
@@ -486,7 +485,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && target?.previousElementSibling?.contains(node)) return;
-      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (step !== "roster" || node.matches("input")) && step !== "reviewOrder" && step !== "note" && step !== "runnerWP" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (step !== "roster" || node.matches("input")) && step !== "note" && step !== "runnerWP" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
