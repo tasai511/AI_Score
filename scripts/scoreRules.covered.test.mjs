@@ -600,8 +600,8 @@ function confirmLoggedPlate(state) {
     assert.equal(e.marks.find(m=>m.kind==="hitLocation").text,loc);
     assert.equal(e.hitType,"single");
     assert.ok(rules.explainAtBat(e).play.includes(name));
-    assert.equal(rules.formatPlateMemo(e,"表"),"1回表①: 記録を確認");
-    assert.equal(rules.formatPlateMemo({...e,inningPlateIndex:9},"裏"),"1回裏①（2巡目）: 記録を確認");
+    assert.equal(rules.formatPlateMemo(e,"表"),"1回表: 記録を確認");
+    assert.equal(rules.formatPlateMemo({...e,inningPlateIndex:9},"裏"),"1回裏（2巡目）: 記録を確認");
     const nextEntry = confirmLoggedPlate(single(next,"8")).scoreLog[0];
     assert.equal(nextEntry.memo, e.memo);
     assert.equal(nextEntry.marks.find(m=>m.kind==="hitLocation").text,loc);
@@ -2413,7 +2413,7 @@ for (const slot of [0, 2]) {
   assert.ok(runner.marks.some(m => m.area === "second" && m.text === "S"));
   assert.ok(runner.marks.some(m => m.area === "third" && m.text === "WP"));
   assert.equal(rules.formatPlateMemo(runner,"表"), "");
-  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
+  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
   assert.equal(s.plate.memo, undefined);
   assert.deepEqual([runner.jerseyNumber, batter.playerName], ["5","そら"]);
   const ground = applyFieldOut(s, "batter", "3A", "first");
@@ -2643,7 +2643,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.ok(state.lineupChanges.some(c => c.pinchRun?.base==="first" && c.after.jerseyNumber==="62"));
     assert.deepEqual(log.filter(e=>e.memo),[log[25]]);
     assert.match(log[25].memo,/打点は1/);
-    assert.equal(rules.formatPlateMemo(log[25],"表"), "4回表⑦: " + log[25].memo);
+    assert.equal(rules.formatPlateMemo(log[25],"表"), "4回表: " + log[25].memo);
     assert.ok(preAtBatSnapshots.every(s=>!s.plate.memo));
     for (const [i,code] of [[7,"5-4-3"],[24,"9E"],[25,"9E-2"],[45,"3E"],[46,"6-4-3"],[66,"1-4E"]])
       assert.ok(log[i].marks.some(m=>m.text===code),code);

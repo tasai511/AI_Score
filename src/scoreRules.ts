@@ -1100,8 +1100,7 @@ export function battingTrip(entry: ScoreLogEntry, tieBreakInning?: number) {
 export function formatPlateMemo(entry: ScoreLogEntry, half: "表" | "裏", tieBreakInning?: number) {
   if (!entry.memo) return "";
   const trip = battingTrip(entry, tieBreakInning);
-  const batter = "①②③④⑤⑥⑦⑧⑨"[entry.battingOrder - 1] ?? entry.battingOrder + "番";
-  return entry.inning + "回" + half + batter + (trip > 1 ? "（" + trip + "巡目）" : "") + ": " + entry.memo;
+  return entry.inning + "回" + half + (trip > 1 ? "（" + trip + "巡目）" : "") + ": " + entry.memo;
 }
 
 export function buildScoreLogEntry(
