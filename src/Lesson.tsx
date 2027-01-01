@@ -14,7 +14,7 @@ const intro = {
 } satisfies Record<TabKey, Instruction>;
 
 const steps = {
-  addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", "練習用に架空の選手を8人用意しました。普段の名簿は変わりません。「＋ 追加」をタップしましょう。"],
+  addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", "練習用に架空の選手を8人用意しました。9人目を追加しましょう。「＋ 追加」をタップしてください。"],
   roster: ['.setup-reserve[data-order-row="practice-18"]', "9人目を登録しよう", "背番号に「3」、名前に「そら」と入力して「次へ」をタップしましょう。"],
   chooseFirst: ['.setup-assign[data-roster-id="practice-18"]', "控えから選手を選ぼう", "登録した選手はまず控えに入ります。背番号「3」の左にある上向きマークをタップしましょう。"],
   firstBase: ['[data-defense-position="3"]', "1番はファースト", "一塁の帽子「3」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
