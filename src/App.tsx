@@ -37,7 +37,7 @@ import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./Gam
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OrderLesson, type OutputLesson } from "./Lesson";
-import { practiceId, practiceMemo, practiceState, preparePracticeRelay, sampleId } from "./sample";
+import { practiceId, practiceMemo, practiceState, sampleId } from "./sample";
 import { hasPlayerInfo, initialState } from "./data";
 import {
   addReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder, prepareForPlay
@@ -1060,10 +1060,6 @@ export function App() {
         return;
       }
       if (session) nextState = restoreCorrectionLineup(nextState, session.working.state, session.working.preAtBatSnapshots);
-      if (practicing && state.game.inning === 1 && nextState.game.inning === 2) {
-        starts.push(stripScoreLog(nextState));
-        nextState = preparePracticeRelay(nextState);
-      }
       setPreAtBatSnapshots(starts);
       preAtBatSnapshotRef.current = stripScoreLog(nextState);
     }
@@ -1322,7 +1318,7 @@ export function App() {
           : lesson === "runnerWP" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
-          ["saveHit","throw","unassisted","double","relayPickup"].includes(lesson) && !state.game.runners.first)} />;
+          ["saveHit","throw","unassisted","double","relayPickup","saveSingle"].includes(lesson) && !state.game.runners.first)} />;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">

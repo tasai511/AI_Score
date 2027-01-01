@@ -61,38 +61,40 @@ const steps = {
   selectCenter: ['[data-defense-position="8"]', "次はセンター", "センターの帽子「8」をタップしましょう。打順はそのままで、2人の守備位置が入れ替わります。"],
   selectLeft: ['[data-defense-position="7"]', "続けてレフトとライトを入れ替えよう", "まだ「確定」は押さず、レフトの帽子「7」をタップしましょう。"],
   selectRight: ['[data-defense-position="9"]', "次はライト", "控えと替えるときは、下の一覧で選手の左にある上向きマークをタップします。今回は「9」の帽子をタップしましょう。"],
-  confirmDefense: [".defense-confirm", "守備交代をまとめて記録", "帽子を結ぶ矢印で2組の入れ替えを確認し、「確定」をタップしましょう。"],
-  foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁線の外側にあるサークルをタップしましょう。"],
-  catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
-  saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
+  confirmDefense: [".defense-confirm", "守備交代をまとめて記録", "2組の入れ替えを矢印で確認し、「確定」をタップしましょう。あとで直すには、スコア出力で交代した打席のマスから「修正」→「守備交代」を選びます。"],
+  rightHit: [".pos-right", "相手の1番がライトへヒット", "ライトの手前でワンバウンド。ボールを拾ったライトの帽子「9」をタップしましょう。"],
+  double: [".runner-button.runner-first", "一塁を回って二塁へ", "バッターはそのまま二塁を狙います。一塁のランナーを二塁まで動かしましょう。", "second"],
+  saveDouble: [confirm, "二塁打を記録", "相手の1番は二塁でセーフ！「確定」をタップしましょう。"],
   registerSecond: [".opponent-batter-form", "相手の2番が打席に立ちました", "背番号と守備位置は、わかる方だけでも登録できます。どちらもわからなければスキップできます。今回は背番号「2」を入力して「登録」をタップしましょう。"],
   leftBox: [".batter-runner-button", "相手の2番は左打ち", "バッターを指で押さえて、ホームベースの右側にある左打席まで動かして離しましょう。", "left"],
-  over: [".hit-zone.position-8-over", "打球がセンターの頭を越えた！", "野手の正面に飛ばなかったときは、まずサークルで打球が落ちた場所を選びます。今回は「8」の奥のサークルをタップしましょう。"],
-  double: [".runner-button.runner-first", "一塁を回って二塁へ", "今回は送球もエラーもないので、拾った選手の帽子はタップしません。一塁のランナーを二塁まで動かしましょう。", "second"],
-  saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
-  pinchRun: ['.pinch-run-select[aria-label^="二塁"]', "二塁ランナーに代走", "背番号2の選手に代わって、別の選手が走ります。画面上の二塁のマスにある「#2」をタップしましょう。"],
+  relayGap: [".hit-zone.gap-left", "三遊間を抜けた！", "相手の2番が打ったゴロが、サードとショートの間を抜けました。「5」と「6」の間の矢印をタップしましょう。"],
+  relayPickup: [".pos-left", "誰が拾った？", "打球を拾ったレフトの帽子「7」をタップしましょう。"],
+  relayShort: [".pos-short", "レフトからショートへ", "ショートが中継に入りました。中継のときは、送球を受けた選手の帽子「6」を直接タップしましょう。"],
+  relayRun: [".runner-button.runner-second", "二塁ランナーが三塁を回った！", "二塁のランナーをホームまで一気に動かしましょう。", "home"],
+  relayThrow: [".base-home", "ショートからホームへ", "ショートがホームに投げました。ホームベースをタップしましょう。"],
+  relayCover: [".pos-catcher", "誰がタッチした？", "送球を受けたキャッチャーの帽子「2」をタップしましょう。"],
+  relayOut: ['[data-play-key="base-home"] .danger-text', "ホームでタッチアウト！", "キャッチャーのタッチが先でした。ホームの吹き出しで「アウト」をタップしましょう。"],
+  saveRelay: [confirm, "中継プレーで1アウト", "1番のマスに「7-6-2」が残ります。2番は一塁でセーフ。「確定」をタップしましょう。"],
+  pinchRun: ['.pinch-run-select[aria-label^="一塁"]', "一塁ランナーに代走", "背番号2の選手に代わって、別の選手が走ります。画面上の一塁のマスにある「#2」をタップしましょう。"],
   pickRunner: ['.bench-player-button[data-unregistered]', "未登録の選手を代走に", "控えの名簿がなくても交代できます。「未登録」をタップしましょう。"],
   registerRunner: [".opponent-batter-form", "代走の背番号が分かりました", "背番号「12」を入力して「登録」をタップしましょう。実際の試合では、不明ならスキップもできます。"],
-  confirmRunner: [".confirm-ok", "代走の交代を確定", "二塁ランナーが背番号2から12に替わります。「実行」をタップしましょう。二塁打の記録は元の選手に残ります。"],
+  confirmRunner: [".confirm-ok", "代走の交代を確定", "一塁ランナーが背番号2から12に替わります。「実行」をタップしましょう。ヒットの記録は元の選手に残ります。"],
   pinch: [".batter-select", "相手の3番に代打です", "背番号11の選手が代打で打席に入ります。画面上の「3番」をタップしましょう。"],
   pickPinch: ['.bench-player-button[data-unregistered]', "代打も未登録の選手です", "代走とは別の選手です。もう一度「未登録」をタップしましょう。"],
   registerPinch: [".opponent-batter-form", "代打の背番号を登録", "背番号「11」を入力して「登録」をタップしましょう。"],
   leftCenter: [".hit-zone.left-center", "代打の選手が左中間にフライ", "フライを捕ったときは、打球が飛んだ場所を選んでから、誰が捕ったかを選びます。まずは「7」と「8」の間のサークルをタップしましょう。"],
   pickup: [".pos-left", "誰が捕った？", "レフトが追いついて、ノーバウンドで捕りました。レフトの帽子「7」をタップしましょう。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の「アウト」をタップしましょう。ライナーを捕ったときも同じです。"],
-  saveFly: [confirm, "レフトフライで2アウト", "代打の選手はアウト。ランナーは二塁に残りました。「確定」をタップしましょう。"],
-  pickoff: [".base-second", "ピッチャーが二塁へ牽制", "次の投球の前に、ピッチャーが二塁に投げました。ランナーを動かさず、白い二塁ベースをタップしましょう。"],
-  pickoffCover: [".pos-second", "誰がタッチにいった？", "今回はセカンドが二塁に入ってタッチしました。帽子の「4」をタップしましょう。"],
-  pickoffOut: ['[data-play-key="base-second"] .danger-text', "二塁に戻る前にタッチ！", "「二塁牽制」の吹き出しで「アウト」をタップしましょう。"],
+  saveFly: [confirm, "レフトフライで2アウト", "代打の選手はアウト。代走の選手は一塁に残りました。「確定」をタップしましょう。"],
+  pickoff: [".base-first", "ピッチャーが一塁へ牽制", "次の投球の前に、ピッチャーが一塁に投げました。ランナーを動かさず、白い一塁ベースをタップしましょう。"],
+  pickoffCover: [".pos-first", "誰がタッチにいった？", "ファーストが一塁でタッチしました。帽子の「3」をタップしましょう。"],
+  pickoffOut: [retire, "一塁に戻る前にタッチ！", "「一塁牽制」の吹き出しで「アウト」をタップしましょう。"],
   savePickoff: [confirm, "牽制アウトで3アウト", "「確定」で牽制アウトを記録しましょう。牽制で元の塁に戻ってセーフになっただけなら、スコアに残らないので入力は不要です。"],
-  relayGap: [".hit-zone.gap-left", "2回表、ノーアウト二塁", "4番が二塁打を打った場面から再開です。5番のゴロが三遊間を抜けました。「5」と「6」の間の矢印をタップしましょう。"],
-  relayPickup: [".pos-left", "二塁ランナーがホームを狙う！", "一塁でセーフになっただけなら、矢印だけで確定できます。今回は中継するので、打球を拾ったレフトの帽子「7」をタップしましょう。"],
-  relayShort: [".pos-short", "レフトからショートへ", "ショートが中継に入りました。中継のときは、送球を受けた選手の帽子「6」を直接タップしましょう。"],
-  relayRun: [".runner-button.runner-second", "二塁ランナーが三塁を回った！", "二塁のランナーをホームまで一気に動かしましょう。", "home"],
-  relayThrow: [".base-home", "ショートからホームへ", "ショートがホームに投げました。ホームベースをタップしましょう。"],
-  relayCover: [".pos-catcher", "誰がタッチした？", "送球を受けたキャッチャーの帽子「2」をタップしましょう。"],
-  relayOut: ['[data-play-key="base-home"] .danger-text', "ホームでタッチアウト！", "キャッチャーのタッチが先でした。ホームの吹き出しで「アウト」をタップしましょう。"],
-  saveRelay: [confirm, "中継プレーで1アウト", "4番のマスに「7-6-2」が残ります。5番は一塁でセーフ。「確定」をタップしましょう。"],
+  foulFly: [".foul-zone-right", "2回表、4番がファウルフライ", "自チームの4番が一塁線の外にフライを打ちました。一塁線の外側にあるサークルをタップしましょう。"],
+  catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
+  saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
+  single: [".hit-zone.right-center", "5番が右中間にヒット", "打球がライトとセンターの間に落ちました。「8」と「9」の間のサークルをタップしましょう。"],
+  saveSingle: [confirm, "送球のないヒット", "バッターは一塁でセーフ。送球もエラーもないので、拾った選手の帽子はタップせず、そのまま「確定」をタップしましょう。"],
   bunt: [".hit-zone.bt-left", "三塁側に送りバント", "6番が送りバント。三塁側の「BT」をタップしましょう。中央のサークルは、普通に打ったゴロがピッチャーの手前に転がったときに使います。"],
   buntPickup: [".pos-third", "誰が拾った？", "転がったボールをサードが拾いました。帽子の「5」をタップしましょう。"],
   buntThrow: [".base-first", "サードから一塁へ送球", "サードが一塁へ投げました。白い一塁ベースをタップしましょう。"],
@@ -102,9 +104,9 @@ const steps = {
   scrollToEnd: [".game-set-more", "試合が終わったら", "右下の二重矢印をタップして「ゲームセット」を表示しましょう。"],
   gameSet: [".game-set-button", "試合を終えよう", "練習試合はここで終了です。「ゲームセット」をタップすると確認画面が開きます。"],
   confirmGameSet: [".confirm-ok", "試合終了を確定しよう", "終了後は新しいプレーを入力できません。確認画面の「試合を終了」をタップしましょう。"],
-  output: [".view-results-button", "試合終了！", "「スコア出力を見る」をタップしましょう。守備交代をやり直すには、交代を記録した打席のマスから「修正」→「守備交代」を選びます。"],
+  output: [".view-results-button", "試合終了！", "「スコア出力を見る」をタップしましょう。"],
   runnerWP: [sheet + ' .output-cell-button[aria-label^="1番 1回 "]', "三塁への進塁は「WP」", "1回表、1番のマスの左上に「WP」があります。二塁から三塁へ、暴投で進んだ記録です。"],
-  note: [sheet + ' textarea[aria-label="2番の補足"]', "打席メモを見てみよう", "2番の「補足」欄を見てみましょう。「1回表②」に続くのが、暴投のときに残した打席メモです。"],
+  note: [sheet + ' textarea[aria-label="2番の補足"]', "打席メモを見てみよう", "「1回表②」の丸数字は打順です。②は2番バッターを表します。「補足」欄で、暴投のときに残したメモを確認しましょう。"],
   explain: [sheet + ' .output-cell-button[aria-label^="2番 1回 "]', "打席の解説にもメモが残ります", "1回の2番のマスをタップしましょう。打席メモを確認したら、「閉じる」をタップしましょう。"],
   pdf: [".sheet-export", "スコアをPDFにしよう", "「PDF出力」をタップしましょう。先攻と後攻のスコアをまとめた2ページのPDFがダウンロードされます。"],
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。"]
@@ -163,13 +165,18 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
         return "confirmDefense";
       }
       if (state.game.currentPitcherJerseyNumber !== "5" || state.ownOrder[6].positionNumber !== "9") return "defense";
-      if (!pending) return "foulFly";
-      return out || selection === "position-3" ? "saveFoulFly" : "catchFoul";
+      if (!pending) return "rightHit";
+      return runners.second ? "saveDouble" : "double";
     case 4:
       if (dialog === "register" || !state.opponentOrder[1].jerseyNumber) return "registerSecond";
       if (state.opponentOrder[1].batterBox !== "left") return "leftBox";
-      if (!pending) return "over";
-      return runners.second ? "saveDouble" : "double";
+      if (!pending) return "relayGap";
+      if (baseOuts) return "saveRelay";
+      if (selection === "gap-left") return "relayPickup";
+      if (selection === "position-7") return "relayShort";
+      if (runners.second) return "relayRun";
+      if (selection === "cover-home") return "relayCover";
+      return selection === "base-home" ? "relayOut" : "relayThrow";
     case 5:
       if (state.opponentOrder[1].jerseyNumber !== "12") {
         if (confirming) return "confirmRunner";
@@ -181,17 +188,14 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (out) return "saveFly";
       return selection === "position-7" ? "flyOut" : "pickup";
     case 6:
-      if (selection === "cover-second") return "pickoffCover";
+      if (selection === "cover-first") return "pickoffCover";
       if (!pending) return "pickoff";
       return out ? "savePickoff" : "pickoffOut";
+    case 7:
+      if (!pending) return "foulFly";
+      return out || selection === "position-3" ? "saveFoulFly" : "catchFoul";
     case 8:
-      if (!pending) return "relayGap";
-      if (baseOuts) return "saveRelay";
-      if (selection === "gap-left") return "relayPickup";
-      if (selection === "position-7") return "relayShort";
-      if (runners.second) return "relayRun";
-      if (selection === "cover-home") return "relayCover";
-      return selection === "base-home" ? "relayOut" : "relayThrow";
+      return pending ? "saveSingle" : "single";
     case 9:
       if (!pending) return "bunt";
       if (selection === "bt-left") return "buntPickup";
@@ -247,17 +251,31 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     // Field animations can replace controls and unlock 確定 after a delay.
     function place() {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
+      const jersey = registration ? el?.closest<HTMLElement>(".batter-dialog-panel[data-practice-jersey]") : null;
       if (el !== target || centerTarget) {
         target?.removeAttribute("data-lesson-target");
         target = el;
         if (el?.matches(".play-decision-actions button")) el.dataset.lessonTarget = "";
         if (step === "pdf") window.scrollTo({ top: 0, behavior: "instant" });
-        else if (el && (centerTarget || !el.contains(document.activeElement)) && !el.closest(".main-tabs, .is-dragging, .score-view")) {
+        else if (el && !jersey && (centerTarget || !el.contains(document.activeElement)) && !el.closest(".main-tabs, .is-dragging, .score-view")) {
           el.scrollIntoView({block:"center", inline:sheetTarget ? "end" : "nearest", behavior:"instant"});
         }
       }
       centerTarget = false;
-      // The double goes straight from the landing spot to the runner, then confirmation.
+      const visibleTop = viewport?.offsetTop ?? 0;
+      const height = viewport?.height ?? innerHeight;
+      const visibleBottom = visibleTop + height;
+      if (jersey) {
+        // Safari pans the visual viewport independently of the fixed dialog.
+        // Lift the panel first so the ring and prompt follow the actual inputs.
+        const dialog = jersey.parentElement!.getBoundingClientRect();
+        // Leave room for the keyboard accessory bar when the screen permits.
+        const spare = height - (landscape.matches ? 140 : 235);
+        const gap = dialog.height - height > 80 ? Math.min(56, Math.max(0, spare)) : 0;
+        jersey.style.setProperty("--keyboard-inset", (dialog.bottom - visibleBottom + gap) + "px");
+        jersey.toggleAttribute("data-short", height - gap < (landscape.matches ? 250 : 395));
+      }
+      // Keep the path from first to second clear during the double.
       const panel = el?.closest<HTMLElement>(".play-decision-bubble") ??
         (step === "double" || step === "saveDouble" ? null : scoreView?.querySelector<HTMLElement>(".play-decision-bubble[data-call]")) ?? null;
       if (panel !== call) {
@@ -302,15 +320,12 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       const anchor = origin.current?.getBoundingClientRect();
       const dy = -(anchor?.top ?? 0);
       const dx = -(anchor?.left ?? 0);
-      const visibleTop = viewport?.offsetTop ?? 0;
-      const visibleBottom = visibleTop + (viewport?.height ?? innerHeight);
       const key = r ? [r.x,r.y,r.width,r.height,base?.x,base?.y,base?.width,base?.height,decision?.top,decision?.bottom,dx,dy,visibleTop,visibleBottom,innerWidth,box.current?.offsetHeight].join() : "-";
       if (last !== key && ring.current && box.current) {
         last = key;
         ring.current.hidden = !r;
         if (r) {
           Object.assign(ring.current.style,{ left:r.left+dx-3+"px", top:r.top+dy-3+"px", width:r.width+6+"px", height:r.height+6+"px" });
-          const height = visibleBottom - visibleTop;
           // In split view the other column leaves the active controls accessible.
           const splitEntry = landscape.matches && (editing || sheetTarget);
           const rightColumn = (sheetTarget || step === "roster") && r.left < innerWidth - r.right;
@@ -332,7 +347,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           coach.style.left = splitEntry ? (rightColumn ? r.right + 10 : space - coach.offsetWidth - 10) + dx + "px"
             : other ? other.left + (other.width - coach.offsetWidth) / 2 + dx + "px" : "";
           coach.style.right = other ? "auto" : "";
-          coach.style.maxHeight = Math.max(80, height - 24) + "px";
+          const jerseyTop = jersey && !splitEntry ? jersey.getBoundingClientRect().top : undefined;
+          coach.style.maxHeight = Math.max(80, jerseyTop === undefined ? height - 24 : jerseyTop - visibleTop - 22) + "px";
           box.current.toggleAttribute("data-compact", aboveRow || (editing && height < 560));
           let h = box.current.offsetHeight;
           if (path.current && base) {
@@ -353,20 +369,19 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           }
           const offset = r.left+r.width/2-coach.getBoundingClientRect().left;
           coach.style.setProperty("--tip",Math.max(20,Math.min(offset,coach.offsetWidth-20))+"px");
-          if (aboveRow) {
+          if (aboveRow || jerseyTop !== undefined) {
             // Anchor to the same row as the spotlight. WebKit can already have
             // panned the document while visualViewport still reports an offset.
             coach.dataset.side = "above";
-            coach.style.top = (dy + r.top - h - 16) + "px";
+            coach.style.top = (dy + (jerseyTop ?? r.top) - h - 16) + "px";
             return;
           }
           const action = call?.contains(el);
           const review = step === "confirmDefense" ? el?.closest(".defense-controls")?.getBoundingClientRect() : null;
           const top = Math.min(r.top, base?.top ?? r.top, review?.top ?? r.top, action && decision ? decision.top : r.top);
-          const center = step === "over" ? el?.closest(".field-stage")?.querySelector(".pos-center")?.getBoundingClientRect() : null;
-          const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom, action && decision ? decision.bottom : r.bottom, center?.bottom ?? r.bottom);
+          const bottom = Math.max(r.bottom,base?.bottom ?? r.bottom, action && decision ? decision.bottom : r.bottom);
           let above = top-visibleTop > visibleBottom-bottom;
-          // Keep the center fielder visible above second base.
+          // Prefer explaining the drag below the bases.
           if (step === "double") {
             if (bottom + 20 + h > visibleBottom - 12) {
               box.current.setAttribute("data-compact", "");

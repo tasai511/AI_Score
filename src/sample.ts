@@ -1,6 +1,6 @@
 import { initialState } from "./data";
 import type { GameRecord, StateSnapshot } from "./persistence";
-import type { AppState, BaseKey, PitchType, Player, TeamKey } from "./types";
+import type { BaseKey, PitchType, Player, TeamKey } from "./types";
 import {
   addDelivery, advanceRunner, applyFieldOut, applyInitialFieldError,
   applyPitch, applyThrowError, assignPosition, buildScoreLogEntry, classifyCurrentPlay,
@@ -89,14 +89,6 @@ export function completePracticeLineup(rows: Player[]) {
     const slot = index + 2;
     return assignPosition(exchangePlayers(order, bench, slot), slot, position);
   }, rows);
-}
-
-// Resume the lesson with the cleanup hitter on second. Record the actual
-// double so the relay out can be written back to that runner's scorecard.
-export function preparePracticeRelay(state: AppState): AppState {
-  const hit = advanceRunner({ ...state, plate: addDelivery(state) }, "batter", "hit", "8+");
-  const double = moveRunnerToDestination(hit, "first", "second", "hit");
-  return confirmPlateAppearance({ ...double, scoreLog: [...double.scoreLog, buildScoreLogEntry(double)] });
 }
 
 // Replay through the same rules as a live game so every cell remains editable.

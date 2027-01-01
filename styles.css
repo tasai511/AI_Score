@@ -3981,6 +3981,22 @@ aside.lesson-coach[data-above-row] {
 .jersey-actions button[type=submit] { background: #186749; }
 .jersey-actions button:disabled { opacity: .45; }
 
+/* Only the three guided jersey entries move with the software keyboard. */
+.batter-dialog-panel[data-practice-jersey] { bottom: var(--keyboard-inset, 0px); }
+.batter-dialog-panel[data-practice-jersey][data-short] { padding: 8px 10px 10px; }
+.batter-dialog-panel[data-practice-jersey][data-short] :is(header, .jersey-skip:disabled, .opponent-registration-help:not([role=alert])) {
+  display: none;
+}
+.batter-dialog-panel[data-practice-jersey][data-short] .opponent-batter-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 6px;
+}
+.batter-dialog-panel[data-practice-jersey][data-short] label { gap: 2px; }
+.batter-dialog-panel[data-practice-jersey][data-short] :is(input, select) { padding-inline: 4px; }
+.batter-dialog-panel[data-practice-jersey][data-short] .jersey-actions { grid-template-columns: 1fr; min-width: 60px; }
+.batter-dialog-panel[data-practice-jersey][data-short] [role=alert] { grid-column: 1 / -1; grid-row: 2; }
+
 /* Screen-only reference. The two printable score sheets stay independent. */
 .sheet-toolbar { gap: clamp(5px, 2vw, 10px); }
 .sheet-toolbar button { white-space: nowrap; }

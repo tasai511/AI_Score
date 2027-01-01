@@ -2361,9 +2361,9 @@ for (const slot of [0, 2]) {
   assert.match(explainRun(twice,0), /四球/);
   assert.match(explainRun(twice,9), /4番のバッターがライトの頭上を越えるホームラン/);
 }
-// Follow the lesson from a dummy bench through both halves of the first inning.
+// Follow the lesson from a dummy bench through the second-inning sacrifice bunt.
 {
-  const { practiceState, completePracticeLineup, practiceMemo, preparePracticeRelay } = await importTypeScript("src/sample.ts");
+  const { practiceState, completePracticeLineup, practiceMemo } = await importTypeScript("src/sample.ts");
   const {advanceRunner, applyPitch, applyFieldOut, confirmPlateAppearance} = rules;
   const initial = practiceState();
   const blank = p => !p.name && !p.jerseyNumber && !p.positionNumber;
@@ -2423,50 +2423,58 @@ for (const slot of [0, 2]) {
   assert.equal(s.game.currentPitcherJerseyNumber, "5");
   assert.equal(s.ownOrder[6].positionNumber, "9");
 
-  // Skip the unknown leadoff hitter. Only the second batter's number is known.
-  s = confirmLoggedPlate(applyFieldOut(s, "batter", "3", undefined, true));
+  // The unknown leadoff hitter doubles to right, then tries to score on a single.
+  const right = advanceRunner({ ...s, plate: rules.addDelivery(s) }, "batter", "hit", "9");
+  s = confirmLoggedPlate(rules.moveRunnerToDestination(right, "first", "second", "hit"));
   assert.equal(s.scoreLog[3].unregisteredId, "opponent-1");
+  assert.equal(s.scoreLog[3].hitType, "two-base");
+  assert.equal(s.game.runners.second.battingOrder, 1);
   assert.ok(s.opponentOrder.every(blank));
   s = rules.updateLineup(s, "opponent", s.opponentOrder.map((p,i) =>
     i === 1 ? {...p, jerseyNumber:"2", batterBox:"left"} : p), false);
-  const gap = advanceRunner({...s,plate:rules.addDelivery(s)}, "batter", "hit", "8+");
-  s = confirmLoggedPlate(rules.moveRunnerToDestination(gap,"first","second","hit"));
-  assert.equal(s.game.runners.second.jerseyNumber, "2");
+  const gap = advanceRunner({ ...s, plate: rules.addDelivery(s) }, "batter", "hit", "5・6");
+  const run = rules.moveRunnerToDestination(gap, "second", "home", "hit");
+  assert.equal(run.game.opponentScore, 1);
+  const tag = rules.formatBasePlay(["7", "6", "2"], "home", "tag");
+  s = confirmLoggedPlate(rules.applyHomeRunnerOut(run, "second", tag, s.game.runners.second.id));
+  assert.deepEqual([s.game.outs, s.game.opponentScore, s.game.runners.first.jerseyNumber], [1, 0, "2"]);
+  assert.ok(s.scoreLog[3].marks.some(m => m.area === "home" && m.text === "7-6-2 T.O"));
+  assert.ok(!s.scoreLog[3].marks.some(m => m.kind === "score"));
+  assert.equal(s.scoreLog[4].hitType, "single");
+
+  // The pinch runner stays on first through the pinch hitter's fly, then is picked off.
   const openRow = state => fieldEditor.availableBench(state,"opponent").find(blank).rowId;
   assert.equal(openRow(s), "opponent-10");
-  s = rules.selectBenchRunner(s, "second", openRow(s), "12");
-  assert.equal(s.game.runners.second.jerseyNumber, "12");
+  s = rules.selectBenchRunner(s, "first", openRow(s), "12");
+  assert.equal(s.game.runners.first.jerseyNumber, "12");
   assert.equal(s.lineupChanges.at(-1).pinchRun.scoreLogKey, rules.getScoreLogKey(s.scoreLog[4]));
   assert.equal(openRow(s), "opponent-11");
   s = rules.selectBenchBatter(s, openRow(s), "11");
   s = confirmLoggedPlate(applyFieldOut(s, "batter", "7", undefined, true));
-  const start = confirmLoggedPlate(applyFieldOut(s, "second", "1-4 T.O", "second", false, true));
-  assert.deepEqual([start.scoreLog[4].jerseyNumber, start.scoreLog[4].hitType], ["2","two-base"]);
+  assert.deepEqual([s.game.outs, s.game.runners.first.jerseyNumber], [2, "12"]);
+  const start = confirmLoggedPlate(applyFieldOut(s, "first", "1-3 T.O", "first", false, true));
+  assert.deepEqual([start.scoreLog[4].jerseyNumber, start.scoreLog[4].hitType], ["2","single"]);
+  assert.ok(start.scoreLog[4].marks.some(m => m.pickoff && m.area === "first" && m.text === "1-3 T.O"));
   assert.equal(start.scoreLog[5].pinchHitFor.unregisteredId, "opponent-3");
   assert.equal(start.scoreLog[5].jerseyNumber, "11");
   assert.deepEqual(practiceState(), initial);
 
-  // The third-out pickoff gets a separate score cell before the relay and bunt.
+  // The third-out pickoff gets a separate score cell. Play the next inning from the fourth batter.
   assert.equal(start.scoreLog.length, 7);
-  const ready = preparePracticeRelay(start);
-  assert.deepEqual([ready.game.inning, ready.game.half, ready.game.outs, ready.game.battingOrder], [2, "表", 0, 5]);
-  assert.deepEqual(ready.scoreLog.slice(0, -1), start.scoreLog);
-  const fourth = ready.game.runners.second;
-  assert.equal(fourth.battingOrder, 4);
-  assert.equal(ready.scoreLog.at(-1).hitType, "two-base");
-  assert.equal(ready.scoreLog.at(-1).pitchOwners.length, 1);
+  assert.deepEqual([start.game.inning, start.game.half, start.game.outs, start.game.battingOrder], [2, "表", 0, 4]);
+  const foul = confirmLoggedPlate(applyFieldOut(applyPitch(start, "foul"), "batter", "F3", undefined, true));
+  assert.deepEqual([foul.game.outs, foul.game.battingOrder], [1, 5]);
+  assert.ok(foul.scoreLog.at(-1).marks.some(m => m.flyOut && m.text === "F3"));
 
-  const hit = rules.advanceRunner({ ...ready, plate: rules.addDelivery(ready) }, "batter", "hit", "5・6");
-  const run = rules.moveRunnerToDestination(hit, "second", "home", "hit");
-  const tag = rules.formatBasePlay(["7", "6", "2"], "home", "tag");
-  const relay = confirmLoggedPlate(rules.applyHomeRunnerOut(run, "second", tag, fourth.id));
-  assert.deepEqual([relay.game.outs, relay.game.ownScore, relay.game.runners.first.battingOrder], [1, 0, 5]);
-  assert.ok(relay.scoreLog.at(-2).marks.some(m => m.area === "home" && m.text === "7-6-2 T.O"));
-  assert.equal(relay.scoreLog.at(-1).hitType, "single");
-
-  const bunt = rules.advanceRunner({ ...relay, plate: { ...rules.addDelivery(relay), bunt: true } }, "batter", "hit", "5");
-  const end = confirmLoggedPlate(rules.applyFieldOut(bunt, "batter", "5-3", "first"));
-  assert.deepEqual([end.game.outs, end.game.ownScore, end.game.runners.second.id], [2, 0, relay.game.runners.first.id]);
+  // No pickup or throw is needed for the clean single to right-center.
+  const single = confirmLoggedPlate(advanceRunner({ ...foul, plate: rules.addDelivery(foul) }, "batter", "hit", "8・9"));
+  assert.equal(single.game.runners.first.battingOrder, 5);
+  assert.equal(single.scoreLog.at(-1).hitType, "single");
+  assert.ok(single.scoreLog.at(-1).marks.some(m => m.kind === "hitLocation" && m.text === "8・9"));
+  const bunt = advanceRunner({ ...single, plate: { ...rules.addDelivery(single), bunt: true } }, "batter", "hit", "5");
+  const end = confirmLoggedPlate(applyFieldOut(bunt, "batter", "5-3", "first"));
+  assert.deepEqual([end.game.outs, end.game.ownScore, end.game.opponentScore], [2, 0, 0]);
+  assert.equal(end.game.runners.second.id, single.game.runners.first.id);
   assert.ok(end.scoreLog.at(-1).marks.some(m => m.text === "5-3" && m.sacrificeBunt));
 }
 // A bunt followed by a relay home on a second hit to the same gap.
