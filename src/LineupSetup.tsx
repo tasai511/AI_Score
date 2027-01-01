@@ -220,7 +220,7 @@ function OrderBoard(props: ViewProps & {
     if (slot < 0) {setError("入れ替える選手の帽子を選んでください");return;}
     const next = assignPosition(exchangePlayers(rows,i,slot),slot,pos);
     stage(practiceStep === "centerField" ? completePracticeLineup(next) : next);
-    if (practiceStep === "firstBase") props.onStep("chooseCenter");
+    if (practiceStep === "assignPitcher") props.onStep("chooseCenter");
     if (practiceStep === "centerField") props.onStep("swap");
   }
   function chooseHat(pos:string) {
@@ -255,7 +255,7 @@ function OrderBoard(props: ViewProps & {
     if (person !== null && person < 9) return place(i,person,rows[person].positionNumber);
     clear();
     if (person !== i) setPerson(i);
-    if (practiceStep === "chooseFirst") props.onStep("firstBase");
+    if (practiceStep === "chooseFirst") props.onStep("assignPitcher");
     if (practiceStep === "chooseCenter") props.onStep("centerField");
   }
   function editNumber(i:number, value:string) {

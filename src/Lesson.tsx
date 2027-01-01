@@ -17,11 +17,11 @@ const steps = {
   addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", "練習用に架空の選手を8人用意しました。9人目を追加しましょう。「＋ 追加」をタップしてください。"],
   roster: ['.setup-reserve[data-order-row="practice-18"]', "9人目を登録しよう", "背番号「3」と名前「そら」を入力して「次へ」をタップ。"],
   chooseFirst: ['.setup-assign[data-roster-id="practice-18"]', "控えから選手を選ぼう", "登録した選手はまず控えに入ります。背番号「3」の左にある上向きマークをタップしましょう。"],
-  firstBase: ['[data-defense-position="3"]', "1番はファースト", "一塁の帽子「3」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
-  chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "次は2番の選手", "1番にファーストが入りました。今度は「あおい」の背番号「5」の左にある上向きマークをタップしましょう。"],
-  centerField: ['[data-defense-position="8"]', "2番はセンター", "センターの帽子「8」をタップしましょう。残りの7人は練習用に自動で配置します。"],
+  assignPitcher: ['[data-defense-position="1"]', "1番打者はピッチャー", "ピッチャーの帽子「1」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
+  chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "次は2番打者を選ぼう", "「あおい」の背番号「5」の左にある上向きマークをタップしましょう。"],
+  centerField: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。残りの7人は練習用に自動で配置します。"],
   swap: [".setup-starters [data-slot='2']", "打順だけを入れ替えよう", "左の打順表で2番の行を1番の行までドラッグしましょう。2人を順にタップしても入れ替えられます。"],
-  confirmOrder: ['.setup-controls .order-position-confirm', "守備はそのままです", "センターが1番、一塁手が2番になりました。「確定」をタップしましょう。"],
+  confirmOrder: ['.setup-controls .order-position-confirm', "守備はそのままです", "1番打者はセンター、2番打者はピッチャーになりました。「確定」をタップしましょう。"],
   opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],
   order: ['[data-tab="score"]', "相手は未登録のまま始めよう", "チーム名も選手も空欄で大丈夫です。背番号や守備位置は打席ごとに分かった分だけ入力できます。何も入力せず「スコア入力」をタップしましょう。"],
   playBall: [".play-ball-button", "試合を始めよう", "自チームが先攻です。「プレイボール」をタップしましょう。後でオーダー表が届いたら「スタメン訂正」で試合開始時の打順と守備位置を補えます。"],
@@ -42,7 +42,7 @@ const steps = {
   memo: [".plate-memo-button", "プレーの様子をメモしよう", "今の球は暴投とも捕逸とも取れます。今回は暴投（WP）で記録し、確定前に「メモ」をタップしましょう。"],
   saveWildPitch: [confirm, "暴投のメモを残して確定", "三塁ランナーのマスには「WP」、2番の打席にはメモが残ります。「確定」をタップしましょう。"],
   short: [".pos-short", "ショートゴロ", "2番が3球目を打ちました。三塁ランナーは動きません。ゴロを取ったショートの「6」をタップしましょう。"],
-  throw: [".base-first", "ショートから一塁へ送球", "ゴロを拾ったら、打球の吹き出しはそのまま。今回は白い一塁ベースをタップしましょう。"],
+  throw: [".base-first", "ショートから一塁へ送球", "白い一塁ベースをタップしましょう。"],
   cover: [".pos-first", "誰がベースに入った？", "一塁まで送球の線が伸びました。送球を受けて一塁を踏んだファーストの帽子「3」をタップしましょう。"],
   groundOut: [retire, "一塁でアウト", "送球を受けた一塁手が先にベースを踏みました。「アウト」をタップしましょう。ここもセーフなら判定は選びません。"],
   saveGround: [confirm, "1アウト、ランナー三塁", "バッターは一塁でアウト。ランナーは三塁に残りました。「確定」をタップしましょう。"],
@@ -112,7 +112,7 @@ const steps = {
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。"]
 } satisfies Record<string, Instruction>;
 
-export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "firstBase" | "chooseCenter" | "centerField" |
+export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "assignPitcher" | "chooseCenter" | "centerField" |
   "swap" | "confirmOrder" | "opponent" | "order";
 export type OutputLesson = "runnerWP" | "note" | "explain" | "pdf" | "finish";
 
@@ -277,7 +277,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       }
       // Keep the path from first to second clear during the double.
       const panel = el?.closest<HTMLElement>(".play-decision-bubble") ??
-        (step === "double" || step === "saveDouble" ? null : scoreView?.querySelector<HTMLElement>(".play-decision-bubble[data-call]")) ?? null;
+        (waiting || step === "double" || step === "saveDouble" ? null : scoreView?.querySelector<HTMLElement>(".play-decision-bubble[data-call]")) ?? null;
       if (panel !== call) {
         clearCall();
         call = panel;

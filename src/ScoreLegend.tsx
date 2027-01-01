@@ -139,7 +139,7 @@ function LegendDialog({ Matrix, Symbol, onClose }: Graphics & { onClose: () => v
           <p>インフィールドフライやアピールアウトなど、専用の記号がないプレーにも使えます。</p>
           <div className="legend-note">
             <strong>補足欄の例</strong>
-            <p className="legend-memo-example">4回表: 一塁走者に打球が当たり、守備妨害でアウト</p>
+            <p className="legend-memo-example">4回: 一塁走者に打球が当たり、守備妨害でアウト</p>
             <p>打席メモはバッターの「補足」欄と、各打席の解説に表示されます。</p>
           </div>
         </div>

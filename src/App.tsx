@@ -336,6 +336,7 @@ export function App() {
   const historyStackRef = useRef<AppState[]>([]);
   const playSnapshotTaken = useRef(false);
   const [showIntro, setShowIntro] = useState(false);
+  const [practiceMoving, setPracticeMoving] = useState(false);
   const [orderLesson, setOrderLesson] = useState<OrderLesson>("addPlayer");
   const [pdfLessonError, setPdfLessonError] = useState("");
   const gameSetButton = useRef<HTMLButtonElement>(null);
@@ -1317,8 +1318,7 @@ export function App() {
           : lesson === "roster" ? () => setOrderLesson("chooseFirst")
           : lesson === "runnerWP" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
-        waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
-          ["saveHit","throw","unassisted","double","relayPickup","saveSingle"].includes(lesson) && !state.game.runners.first)} />;
+        waiting={practiceMoving} />;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">
@@ -1500,6 +1500,7 @@ export function App() {
             <FieldStage
               readOnly={!canScore || !!confirmDialog || !!defense}
               practicing={practicing}
+              onPracticeMotion={setPracticeMoving}
               thirdOut={fieldView.game.outs + pendingFieldOuts.length >= 3}
               practiceDestination={lesson && lessonDestination(lesson)}
               practiceFoulCatch={lesson === "saveFoulFly"}
@@ -2556,7 +2557,7 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
   const half = (state.ownTeam.battingSide === "top") === (teamKey === "own") ? "表" : "裏";
   function slotMemos(order: number) {
     const legacy = notes[teamKey + "-" + order];
-    return [legacy, ...records.filter(e => e.battingOrder === order).map(e => formatPlateMemo(e,half,state.game.tieBreakInning))]
+    return [legacy, ...records.filter(e => e.battingOrder === order).map(e => formatPlateMemo(e, state.game.tieBreakInning))]
       .filter(Boolean).join("\n");
   }
   const credits = runsBattedIn(records);
@@ -2963,6 +2964,7 @@ function CallChoice({choice, close, onError, onPitch}: {
 function FieldStage({
   readOnly,
   practicing,
+  onPracticeMotion,
   thirdOut,
   practiceFoulCatch,
   practiceDestination,
@@ -2999,6 +3001,7 @@ function FieldStage({
   state: AppState;
   readOnly: boolean;
   practicing: boolean;
+  onPracticeMotion: (moving: boolean) => void;
   thirdOut: boolean;
   practiceDestination?: RunnerDestination | BatterBox | null;
   practiceFoulCatch: boolean;
@@ -3162,6 +3165,7 @@ function FieldStage({
   const [advanceTarget, setAdvanceTarget] = useState<AdvanceTarget | null>(null);
   const [manualAdvancePlay, setManualAdvancePlay] = useState<ManualAdvancePlay | null>(null);
   const [runnerDrag, setRunnerDrag] = useState<RunnerDrag | null>(null);
+  const [pitchMoving, setPitchMoving] = useState(false);
   const [contactFlight, setContactFlight] = useState(false);
   const finishContactFlight = useCallback(() => setContactFlight(false), []);
   // Segments are appended in play order. Keep the visual cursor separate from
@@ -6124,6 +6128,16 @@ function FieldStage({
     i >= nextThrowIndex && s.kind === "throw" && !isOutfieldRecovery(s));
   const completedSegments = throwIndex < 0 ? visibleSegments : visibleSegments.slice(0, throwIndex);
 
+  // A hit, a runner and the covering fielder can move at the same time.
+  // Reveal the lesson only when the last one settles, before the next paint.
+  const practiceMoving = practicing && (pitchMoving || !!flightTarget || throwIndex >= 0 ||
+    !!pitchAdvanceRequest || runnerAnimations.length > 0 || homeRunAnimating || Object.keys(positionMovePoints).length > 0);
+  useLayoutEffect(() => {
+    if (!practiceMoving) return;
+    onPracticeMotion(true);
+    return () => onPracticeMotion(false);
+  }, [practiceMoving, onPracticeMotion]);
+
   // A runner's drag creates a base node but does not transfer the ball.
   // A hit or an actual throw takes over from the pitch immediately.
   function fieldBall() {
@@ -6149,6 +6163,7 @@ function FieldStage({
     }
     if (!fieldPlay.ballNodeId) {
       return <PitchFlight delivered={pendingPitchContext !== null} x={pitchX} pitcherY={pitcherY}
+        onMovingChange={practicing ? setPitchMoving : undefined}
         catcherY={FIELD_IMAGE_POINTS["position-2"].y * fieldArtBox.height / FIELD_IMAGE_HEIGHT}
         scale={iconScale} />;
     }
@@ -6561,7 +6576,7 @@ function FieldStage({
         </div>
       )}
 
-      <div className="field-bubble-layer">
+      <div className="field-bubble-layer" hidden={practiceMoving}>
         {decisionBubbles.map(({ node, point, shift, zIndex }) => {
           const verdict = bubbleVerdict(node);
           // Keep the original runner label for any subsequent play on the same runner.

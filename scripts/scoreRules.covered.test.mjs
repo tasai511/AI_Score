@@ -600,8 +600,8 @@ function confirmLoggedPlate(state) {
     assert.equal(e.marks.find(m=>m.kind==="hitLocation").text,loc);
     assert.equal(e.hitType,"single");
     assert.ok(rules.explainAtBat(e).play.includes(name));
-    assert.equal(rules.formatPlateMemo(e,"表"),"1回表: 記録を確認");
-    assert.equal(rules.formatPlateMemo({...e,inningPlateIndex:9},"裏"),"1回裏（2巡目）: 記録を確認");
+    assert.equal(rules.formatPlateMemo(e),"1回: 記録を確認");
+    assert.equal(rules.formatPlateMemo({...e,inningPlateIndex:9}),"1回（2巡目）: 記録を確認");
     const nextEntry = confirmLoggedPlate(single(next,"8")).scoreLog[0];
     assert.equal(nextEntry.memo, e.memo);
     assert.equal(nextEntry.marks.find(m=>m.kind==="hitLocation").text,loc);
@@ -2382,10 +2382,12 @@ for (const slot of [0, 2]) {
   // Register the ninth player, place two fielders in order and fill the remaining seven.
   const rows = clone(initial.ownOrder);
   Object.assign(rows[17], { name:"そら", jerseyNumber:"3" });
-  const first = rules.assignPosition(rules.exchangePlayers(rows, 17, 0), 0, "3");
-  const center = rules.assignPosition(rules.exchangePlayers(first, 9, 1), 1, "8");
+  const pitcher = rules.assignPosition(rules.exchangePlayers(rows, 17, 0), 0, "1");
+  const center = rules.assignPosition(rules.exchangePlayers(pitcher, 9, 1), 1, "8");
   const filled = completePracticeLineup(center);
   assert.deepEqual(filled.slice(0,2), center.slice(0,2));
+  assert.deepEqual(filled.slice(0,3).map(p => [p.jerseyNumber, p.positionNumber]),
+    [["3","1"],["5","8"],["10","3"]]);
   assert.deepEqual(filled.slice(0,9).map(p => p.positionNumber).sort().join(""), "123456789");
   assert.deepEqual(filled.slice(0,9).map(p => p.rowId).sort(), rows.slice(9,18).map(p => p.rowId).sort());
   assert.equal(new Set(filled.map(p => p.rowId)).size, 21);
@@ -2393,10 +2395,10 @@ for (const slot of [0, 2]) {
   // Swapping batting slots carries the fielding position with the player.
   let s = rules.updateLineup(initial, "own", [filled[1],filled[0],...filled.slice(2)]);
   assert.deepEqual(s.ownOrder.slice(0,2).map(p => [p.battingOrder,p.jerseyNumber,p.positionNumber]),
-    [["1","5","8"],["2","3","3"]]);
+    [["1","5","8"],["2","3","1"]]);
   assert.equal(s.ownOrder[1].name, "そら");
   assert.equal(s.game.currentBatterJerseyNumber, "5");
-  assert.ok(s.game.currentPitcherJerseyNumber);
+  assert.equal(s.game.currentPitcherJerseyNumber, "3");
   assert.ok(s.opponentOrder.every(blank));
   assert.ok(!s.lineupChanges?.length);
   s.game.gameStarted = true;
@@ -2412,8 +2414,8 @@ for (const slot of [0, 2]) {
   const [runner, batter] = s.scoreLog;
   assert.ok(runner.marks.some(m => m.area === "second" && m.text === "S"));
   assert.ok(runner.marks.some(m => m.area === "third" && m.text === "WP"));
-  assert.equal(rules.formatPlateMemo(runner,"表"), "");
-  assert.equal(rules.formatPlateMemo(batter,"表"), "1回表: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
+  assert.equal(rules.formatPlateMemo(runner), "");
+  assert.equal(rules.formatPlateMemo(batter), "1回: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
   assert.equal(s.plate.memo, undefined);
   assert.deepEqual([runner.jerseyNumber, batter.playerName], ["5","そら"]);
   const ground = applyFieldOut(s, "batter", "3A", "first");
@@ -2421,6 +2423,8 @@ for (const slot of [0, 2]) {
   assert.equal(s.game.half, "裏");
   s = fieldEditor.previewDefense(s, [{position:"1",swap:"8"}, {position:"7",swap:"9"}]).next;
   assert.equal(s.game.currentPitcherJerseyNumber, "5");
+  assert.deepEqual(s.ownOrder.slice(0,3).map(p => [p.jerseyNumber, p.positionNumber]),
+    [["5","1"],["3","8"],["10","3"]]);
   assert.equal(s.ownOrder[6].positionNumber, "9");
 
   // The unknown leadoff hitter doubles to right, then tries to score on a single.
@@ -2643,7 +2647,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.ok(state.lineupChanges.some(c => c.pinchRun?.base==="first" && c.after.jerseyNumber==="62"));
     assert.deepEqual(log.filter(e=>e.memo),[log[25]]);
     assert.match(log[25].memo,/打点は1/);
-    assert.equal(rules.formatPlateMemo(log[25],"表"), "4回表: " + log[25].memo);
+    assert.equal(rules.formatPlateMemo(log[25]), "4回: " + log[25].memo);
     assert.ok(preAtBatSnapshots.every(s=>!s.plate.memo));
     for (const [i,code] of [[7,"5-4-3"],[24,"9E"],[25,"9E-2"],[45,"3E"],[46,"6-4-3"],[66,"1-4E"]])
       assert.ok(log[i].marks.some(m=>m.text===code),code);
@@ -3037,7 +3041,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     s.plate.memo = "";
     return s;
   }).record;
-  assert.equal(rules.formatPlateMemo(clearedMemo.state.scoreLog[0], "表"), "");
+  assert.equal(rules.formatPlateMemo(clearedMemo.state.scoreLog[0]), "");
   assert.equal(startCorrection(clearedMemo,0).state.plate.memo ?? "", "");
   const last = makeWalkGame(2);
   const pinchGame = changeInCorrection(last,1,pinch).record;

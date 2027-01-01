@@ -52,11 +52,19 @@ export function BallAtPoint({point, picked, left, flight}: {point: Point; picked
 }
 
 // Animate only the artwork. A pitch must never count as a fielding throw.
-export function PitchFlight({ delivered, x, pitcherY, catcherY, scale }: {
+export function PitchFlight({ delivered, x, pitcherY, catcherY, scale, onMovingChange }: {
   delivered: boolean; x: number; pitcherY: number; catcherY: number; scale: number;
+  onMovingChange?: (moving: boolean) => void;
 }) {
   // A remount (e.g. rotating the phone) should show an already delivered pitch at the catcher.
   const [progress, setProgress] = useState(delivered ? 1 : 0);
+  const moving = delivered && progress < 1;
+  useLayoutEffect(() => {
+    if (!moving || !onMovingChange) return;
+    onMovingChange(true);
+    return () => onMovingChange(false);
+  }, [moving, onMovingChange]);
+
   useLayoutEffect(() => {
     if (!delivered || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setProgress(delivered ? 1 : 0);

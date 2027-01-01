@@ -1097,10 +1097,10 @@ export function battingTrip(entry: ScoreLogEntry, tieBreakInning?: number) {
 }
 
 /** Read the memo from the actual plate, never from the current occupant of the slot. */
-export function formatPlateMemo(entry: ScoreLogEntry, half: "表" | "裏", tieBreakInning?: number) {
+export function formatPlateMemo(entry: ScoreLogEntry, tieBreakInning?: number) {
   if (!entry.memo) return "";
   const trip = battingTrip(entry, tieBreakInning);
-  return entry.inning + "回" + half + (trip > 1 ? "（" + trip + "巡目）" : "") + ": " + entry.memo;
+  return entry.inning + "回" + (trip > 1 ? "（" + trip + "巡目）" : "") + ": " + entry.memo;
 }
 
 export function buildScoreLogEntry(

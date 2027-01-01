@@ -65,7 +65,7 @@ export const practiceMemo = "2球目はミットに当たって後ろへ。暴�
 // The learner adds #3, then places #3 and #5. Keep these fixtures independent
 // of the default club, the saved roster and the finished sample game.
 const practiceReserves = [
-  ["5", "あおい", "8"], ["10", "ひなた", "1"], ["2", "ゆう", "2"],
+  ["5", "あおい", "8"], ["10", "ひなた", "3"], ["2", "ゆう", "2"],
   ["6", "かえで", "5"], ["1", "りく", "4"], ["9", "ひかる", "7"],
   ["4", "つばさ", "6"], ["14", "なぎ", "9"]
 ] as const;
