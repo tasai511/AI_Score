@@ -2391,7 +2391,8 @@ for (const slot of [0, 2]) {
   assert.deepEqual(filled.slice(0,9).map(p => p.positionNumber).sort().join(""), "123456789");
   assert.deepEqual(filled.slice(0,9).map(p => p.rowId).sort(), rows.slice(9,18).map(p => p.rowId).sort());
   assert.equal(new Set(filled.map(p => p.rowId)).size, 21);
-  assert.ok(filled.slice(9).every(blank));
+  const bench = filled.slice(9).filter(p => !blank(p));
+  assert.deepEqual(bench.map(p => [p.name,p.jerseyNumber,p.battingOrder,p.positionNumber]), [["れん","15","",""]]);
   // Swapping batting slots carries the fielding position with the player.
   let s = rules.updateLineup(initial, "own", [filled[1],filled[0],...filled.slice(2)]);
   assert.deepEqual(s.ownOrder.slice(0,2).map(p => [p.battingOrder,p.jerseyNumber,p.positionNumber]),
@@ -2421,11 +2422,26 @@ for (const slot of [0, 2]) {
   const ground = applyFieldOut(s, "batter", "3A", "first");
   s = confirmLoggedPlate(applyFieldOut(ground, "third", "3-2 T.O", "home"));
   assert.equal(s.game.half, "裏");
-  s = fieldEditor.previewDefense(s, [{position:"1",swap:"8"}, {position:"7",swap:"9"}]).next;
+  // Swap two fielders and bring in a reserve at left, all in a single confirmation.
+  const swap = {position:"1",swap:"8"};
+  const firstMove = fieldEditor.previewDefense(s, [swap]);
+  assert.equal(firstMove.fielders["7"].name, "ひかる");
+  assert.ok(firstMove.reserves.some(p => p.rowId === bench[0].rowId));
+  const changes = fieldEditor.previewDefense(s, [swap, {position:"7",rowId:bench[0].rowId}]);
+  assert.equal(changes.error, "");
+  assert.equal(changes.fielders["7"].name, "れん");
+  assert.equal(changes.battingOrders["7"], 7);
+  assert.equal(changes.fielders["9"].name, "なぎ");
+  assert.equal(s.ownOrder[6].name, "ひかる");
+  s = changes.next;
   assert.equal(s.game.currentPitcherJerseyNumber, "5");
   assert.deepEqual(s.ownOrder.slice(0,3).map(p => [p.jerseyNumber, p.positionNumber]),
     [["5","1"],["3","8"],["10","3"]]);
-  assert.equal(s.ownOrder[6].positionNumber, "9");
+  assert.deepEqual(s.ownOrder.slice(6,9).map(p => [p.jerseyNumber,p.positionNumber]),
+    [["15","7"],["4","6"],["14","9"]]);
+  assert.deepEqual(fieldEditor.availableBench(s,"own").filter(p => !blank(p)).map(p => p.name), ["ひかる"]);
+  assert.deepEqual(s.lineupChanges.map(c => [c.slot,c.before.jerseyNumber,c.after.jerseyNumber,c.defense.pitch]),
+    [[1,"5","5",0],[2,"3","3",0],[7,"9","15",0]]);
 
   // The unknown leadoff hitter doubles to right, then tries to score on a single.
   const right = advanceRunner({ ...s, plate: rules.addDelivery(s) }, "batter", "hit", "9");
@@ -2466,6 +2482,8 @@ for (const slot of [0, 2]) {
   // The third-out pickoff gets a separate score cell. Play the next inning from the fourth batter.
   assert.equal(start.scoreLog.length, 7);
   assert.deepEqual([start.game.inning, start.game.half, start.game.outs, start.game.battingOrder], [2, "表", 0, 4]);
+  assert.deepEqual(rules.getBatterHistory(start.scoreLog, "own", 7, start.lineupChanges, start).players
+    .map(p => [p.playerName,p.positions]), [["ひかる",["7"]],["れん",["7"]]]);
   const foul = confirmLoggedPlate(applyFieldOut(applyPitch(start, "foul"), "batter", "F3", undefined, true));
   assert.deepEqual([foul.game.outs, foul.game.battingOrder], [1, 5]);
   assert.ok(foul.scoreLog.at(-1).marks.some(m => m.flyOut && m.text === "F3"));

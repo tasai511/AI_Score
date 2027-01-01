@@ -70,6 +70,9 @@ const practiceReserves = [
   ["4", "つばさ", "6"], ["14", "なぎ", "9"]
 ] as const;
 
+// Add this player only after the learner has registered the ninth starter.
+export const practiceSubstitute = { rowId: "practice-19", jerseyNumber: "15", name: "れん" } as const;
+
 export function practiceState() {
   const s = structuredClone(initialState);
   s.ownTeam = { name: "自チーム", color: "red", colorHex: "#ff4048", battingSide: "top" };
@@ -84,11 +87,12 @@ export function practiceState() {
 }
 
 export function completePracticeLineup(rows: Player[]) {
-  return practiceReserves.slice(1).reduce((order, [number, , position], index) => {
+  const filled = practiceReserves.slice(1).reduce((order, [number, , position], index) => {
     const bench = order.findIndex(p => p.jerseyNumber === number);
     const slot = index + 2;
     return assignPosition(exchangePlayers(order, bench, slot), slot, position);
   }, rows);
+  return filled.map(p => p.rowId === practiceSubstitute.rowId ? { ...p, ...practiceSubstitute } : p);
 }
 
 // Replay through the same rules as a live game so every cell remains editable.

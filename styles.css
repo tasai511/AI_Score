@@ -3981,8 +3981,16 @@ aside.lesson-coach[data-above-row] {
 .jersey-actions button[type=submit] { background: #186749; }
 .jersey-actions button:disabled { opacity: .45; }
 
-/* Only the three guided jersey entries move with the software keyboard. */
-.batter-dialog-panel[data-practice-jersey] { bottom: var(--keyboard-inset, 0px); }
+/* The guided jersey form, spotlight and coach share document coordinates.
+   Start near the top, before iOS pans the page to focus the input. */
+.batter-dialog:has(> [data-practice-jersey]) {
+  position: absolute;
+  align-items: start;
+}
+.batter-dialog-panel[data-practice-jersey] {
+  top: var(--jersey-top, 12vh);
+  border-radius: 16px;
+}
 .batter-dialog-panel[data-practice-jersey][data-short] { padding: 8px 10px 10px; }
 .batter-dialog-panel[data-practice-jersey][data-short] :is(header, .jersey-skip:disabled, .opponent-registration-help:not([role=alert])) {
   display: none;

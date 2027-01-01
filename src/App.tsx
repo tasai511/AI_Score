@@ -6698,6 +6698,10 @@ function PlayerDialog({
   setOpponentPitcher: (jerseyNumber: string) => void;
 }) {
   const [jerseyNumber, setJerseyNumber] = useState("");
+  const jerseyInput = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (practiceJersey) jerseyInput.current?.focus({ preventScroll: true });
+  }, [practiceJersey]);
   const candidates = availableBench(state, ownBatting ? "own" : "opponent");
   const openRow = candidates.find(p => !hasPlayerInfo(p));
   const bench = candidates.filter(p => hasPlayerInfo(p) || p === openRow || p.rowId === state.plate.pinchHit?.original.rowId);
@@ -6773,8 +6777,8 @@ function PlayerDialog({
             <div className={registeringBatter ? "opponent-registration" : undefined}>
               <label>
                 背番号
-                <input type="number" inputMode="numeric" min="0" value={selectedNumber}
-                  readOnly={!!knownNumber && !unnumberedSub} autoFocus={!knownNumber && !practiceSkip} onChange={(event) => setJerseyNumber(event.target.value)} />
+                <input ref={jerseyInput} type="number" inputMode="numeric" min="0" value={selectedNumber}
+                  readOnly={!!knownNumber && !unnumberedSub} autoFocus={!knownNumber && !practiceSkip && !practiceJersey} onChange={(event) => setJerseyNumber(event.target.value)} />
               </label>
               {registeringBatter && <label>
                 守備位置

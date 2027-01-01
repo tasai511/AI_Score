@@ -1,6 +1,7 @@
 import { useMarks } from "./preferences";
 import { useLayoutEffect, useRef } from "react";
 import { bindSingleTap } from "./singleTap";
+import { practiceSubstitute } from "./sample";
 import type { AppState, BatterBox, RunnerDestination, TabKey } from "./types";
 
 const confirm = ".plate-confirm-button";
@@ -19,7 +20,7 @@ const steps = {
   chooseFirst: ['.setup-assign[data-roster-id="practice-18"]', "控えから選手を選ぼう", "登録した選手はまず控えに入ります。背番号「3」の左にある上向きマークをタップしましょう。"],
   assignPitcher: ['[data-defense-position="1"]', "1番打者はピッチャー", "ピッチャーの帽子「1」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
   chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "次は2番打者を選ぼう", "「あおい」の背番号「5」の左にある上向きマークをタップしましょう。"],
-  centerField: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。残りの7人は練習用に自動で配置します。"],
+  centerField: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。残りの7人は自動で配置し、控えを1人追加します。"],
   swap: [".setup-starters [data-slot='2']", "打順だけを入れ替えよう", "左の打順表で2番の行を1番の行までドラッグしましょう。2人を順にタップしても入れ替えられます。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "守備はそのままです", "1番打者はセンター、2番打者はピッチャーになりました。「確定」をタップしましょう。"],
   opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],
@@ -56,12 +57,12 @@ const steps = {
   tagHome: ['[data-play-key="base-home"] .danger-text', "ホームでタッグアウト", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
   saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
   skipFirst: [".opponent-batter-form .jersey-skip", "相手の1番はまだ不明", "背番号も守備位置も分からないときは「スキップ」をタップします。後からオーダー画面で入力できます。"],
-  defense: [".defense-toggle", "1回裏、守備交代", "ピッチャーとセンター、レフトとライトが入れ替わります。「守備交代」をタップしましょう。"],
+  defense: [".defense-toggle", "1回裏、守備交代", "守備位置の入れ替えと選手交代をまとめて記録します。「守備交代」をタップしましょう。"],
   selectPitcher: ['[data-defense-position="1"]', "ピッチャーとセンターを入れ替えよう", "まず「1」の帽子をタップしましょう。"],
   selectCenter: ['[data-defense-position="8"]', "次はセンター", "センターの帽子「8」をタップしましょう。打順はそのままで、2人の守備位置が入れ替わります。"],
-  selectLeft: ['[data-defense-position="7"]', "続けてレフトとライトを入れ替えよう", "まだ「確定」は押さず、レフトの帽子「7」をタップしましょう。"],
-  selectRight: ['[data-defense-position="9"]', "次はライト", "控えと替えるときは、下の一覧で選手の左にある上向きマークをタップします。今回は「9」の帽子をタップしましょう。"],
-  confirmDefense: [".defense-confirm", "守備交代をまとめて記録", "2組の入れ替えを矢印で確認し、「確定」をタップしましょう。あとで直すには、スコア出力で交代した打席のマスから「修正」→「守備交代」を選びます。"],
+  selectLeft: ['[data-defense-position="7"]', "レフトを控え選手と交代しよう", "レフトの帽子「7」をタップしましょう。"],
+  selectReserve: [`.defense-reserve[data-roster-id="${practiceSubstitute.rowId}"]`, `控えの「${practiceSubstitute.name}」を選ぼう`, `背番号「${practiceSubstitute.jerseyNumber}」の左にある上向きマークをタップしましょう。`],
+  confirmDefense: [".defense-confirm", "守備交代をまとめて記録", "矢印とレフトの「IN」を確認し、「確定」をタップしましょう。"],
   rightHit: [".pos-right", "相手の1番がライトへヒット", "ライトの手前でワンバウンド。ボールを拾ったライトの帽子「9」をタップしましょう。"],
   double: [".runner-button.runner-first", "一塁を回って二塁へ", "バッターはそのまま二塁を狙います。一塁のランナーを二塁まで動かしましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の1番は二塁でセーフ！「確定」をタップしましょう。"],
@@ -94,7 +95,7 @@ const steps = {
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   single: [".hit-zone.right-center", "5番が右中間にヒット", "打球がライトとセンターの間に落ちました。「8」と「9」の間のサークルをタップしましょう。"],
-  saveSingle: [confirm, "送球のないヒット", "バッターは一塁でセーフ。送球もエラーもないので、拾った選手の帽子はタップせず、そのまま「確定」をタップしましょう。"],
+  saveSingle: [confirm, "ライトから一塁へ送球、セーフ！", "スコアに残るのは右中間へのヒットだけです。送球の入力は省いて「確定」をタップしましょう。"],
   bunt: [".hit-zone.bt-left", "三塁側に送りバント", "6番が送りバント。三塁側の「BT」をタップしましょう。中央のサークルは、普通に打ったゴロがピッチャーの手前に転がったときに使います。"],
   buntPickup: [".pos-third", "誰が拾った？", "転がったボールをサードが拾いました。帽子の「5」をタップしましょう。"],
   buntThrow: [".base-first", "サードから一塁へ送球", "サードが一塁へ投げました。白い一塁ベースをタップしましょう。"],
@@ -161,10 +162,10 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (dialog === "register" || !state.promptedBatterKeys.length) return "skipFirst";
       if (defense) {
         if (defense.count === 0) return defense.selected === "1" ? "selectCenter" : "selectPitcher";
-        if (defense.count === 1) return defense.selected === "7" ? "selectRight" : "selectLeft";
+        if (defense.count === 1) return defense.selected === "7" ? "selectReserve" : "selectLeft";
         return "confirmDefense";
       }
-      if (state.game.currentPitcherJerseyNumber !== "5" || state.ownOrder[6].positionNumber !== "9") return "defense";
+      if (state.game.currentPitcherJerseyNumber !== "5" || state.ownOrder[6].rowId !== practiceSubstitute.rowId) return "defense";
       if (!pending) return "rightHit";
       return runners.second ? "saveDouble" : "double";
     case 4:
@@ -256,7 +257,15 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
         target?.removeAttribute("data-lesson-target");
         target = el;
         if (el?.matches(".play-decision-actions button")) el.dataset.lessonTarget = "";
+        const defense = el?.closest<HTMLDialogElement>(".order-position-dialog");
         if (step === "pdf") window.scrollTo({ top: 0, behavior: "instant" });
+        else if (defense && el) {
+          // In landscape the bench can be below the fold in the modal.
+          // Return to the diamond for the preview without scrolling the game.
+          if (step === "confirmDefense") defense.scrollTop = 0;
+          const offset = el.getBoundingClientRect().bottom - defense.getBoundingClientRect().bottom;
+          if (offset > -10) defense.scrollTop += offset + 10;
+        }
         else if (el && !jersey && (centerTarget || !el.contains(document.activeElement)) && !el.closest(".main-tabs, .is-dragging, .score-view")) {
           el.scrollIntoView({block:"center", inline:sheetTarget ? "end" : "nearest", behavior:"instant"});
         }
@@ -266,14 +275,16 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       const height = viewport?.height ?? innerHeight;
       const visibleBottom = visibleTop + height;
       if (jersey) {
-        // Safari pans the visual viewport independently of the fixed dialog.
-        // Lift the panel first so the ring and prompt follow the actual inputs.
+        // Keep the input near the top even before Safari reports the keyboard.
+        // A panned visual viewport can still end at the original document bottom.
         const dialog = jersey.parentElement!.getBoundingClientRect();
-        // Leave room for the keyboard accessory bar when the screen permits.
-        const spare = height - (landscape.matches ? 140 : 235);
-        const gap = dialog.height - height > 80 ? Math.min(56, Math.max(0, spare)) : 0;
-        jersey.style.setProperty("--keyboard-inset", (dialog.bottom - visibleBottom + gap) + "px");
-        jersey.toggleAttribute("data-short", height - gap < (landscape.matches ? 250 : 395));
+        const split = landscape.matches;
+        const gap = Math.min(56, Math.max(8, height - (split ? 140 : 250)));
+        jersey.toggleAttribute("data-short", height - gap < (split ? 250 : 395));
+        const latest = visibleBottom - gap - jersey.offsetHeight;
+        const top = split ? visibleTop + (height - gap - jersey.offsetHeight) / 2
+          : visibleTop + Math.min(200, Math.max(166, height * .48));
+        jersey.style.setProperty("--jersey-top", Math.max(0, Math.min(top, latest) - dialog.top) + "px");
       }
       // Keep the path from first to second clear during the double.
       const panel = el?.closest<HTMLElement>(".play-decision-bubble") ??
@@ -331,8 +342,10 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           const rightColumn = (sheetTarget || step === "roster") && r.left < innerWidth - r.right;
           const space = editing ? innerWidth / 2 : Math.max(r.left, innerWidth - r.right);
           const defenseDialog = el?.closest(".order-position-dialog");
-          const other = defenseDialog && getComputedStyle(defenseDialog).display === "grid"
-            ? defenseDialog.querySelector(el?.closest(".defense-ground") ? ".defense-controls" : ".defense-ground")?.getBoundingClientRect()
+          const fieldLeft = step === "confirmDefense" && landscape.matches
+            ? defenseDialog?.querySelector(".defense-ground")?.getBoundingClientRect().left : undefined;
+          const other = fieldLeft && fieldLeft >= 228
+            ? new DOMRect(0, visibleTop, fieldLeft, height)
             : splitEntry
             ? new DOMRect(rightColumn ? r.right : 0, visibleTop, space, height)
             : !defenseDialog && landscape.matches && el?.closest(".score-view")
@@ -348,7 +361,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
             : other ? other.left + (other.width - coach.offsetWidth) / 2 + dx + "px" : "";
           coach.style.right = other ? "auto" : "";
           const jerseyTop = jersey && !splitEntry ? jersey.getBoundingClientRect().top : undefined;
-          coach.style.maxHeight = Math.max(80, jerseyTop === undefined ? height - 24 : jerseyTop - visibleTop - 22) + "px";
+          const availableHeight = jersey && splitEntry ? height - 16 : height - 24;
+          coach.style.maxHeight = Math.max(80, jerseyTop === undefined ? availableHeight : jerseyTop - visibleTop - 22) + "px";
           box.current.toggleAttribute("data-compact", aboveRow || (editing && height < 560));
           let h = box.current.offsetHeight;
           if (path.current && base) {
@@ -452,9 +466,18 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       clearTimeout(settleRotation);
       settleRotation = window.setTimeout(reflow, 400);
     };
+    // Track the keyboard immediately even when animation frames are throttled.
+    // Safari may finish panning after its last resize event.
+    let settleInput = 0;
+    const onEntry = () => {
+      place();
+      clearTimeout(settleInput);
+      settleInput = window.setTimeout(place, 400);
+    };
+    const onPan = registration ? onEntry : update;
     const onResize = () => {
       if (innerWidth !== layoutWidth) onRotate();
-      else update();
+      else onPan();
     };
     // WebKit may hit-test the previous layout or omit the compatibility click
     // after rotating. Resolve a single tap against the visible lesson controls.
@@ -538,9 +561,14 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     const { resetTap, unbind } = bindSingleTap(window, buttonAt);
     window.addEventListener("orientationchange",onRotate);
     viewport?.addEventListener("resize",onResize);
-    viewport?.addEventListener("scroll",update);
+    viewport?.addEventListener("scroll",onPan);
+    if (registration) {
+      window.addEventListener("focusin", onEntry, true);
+      window.addEventListener("input", onEntry, true);
+      onEntry();
+    }
     window.addEventListener("resize",onResize);
-    window.addEventListener("scroll",update,true);
+    window.addEventListener("scroll",onPan,true);
     window.addEventListener("keydown",keys,true);
     for (const name of ["click","pointerdown","focusin"]) window.addEventListener(name,guard,true);
     return () => {
@@ -551,12 +579,15 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       resize.disconnect();
       cancelAnimationFrame(frame);
       clearTimeout(settleRotation);
+      clearTimeout(settleInput);
+      window.removeEventListener("focusin", onEntry, true);
+      window.removeEventListener("input", onEntry, true);
       unbind();
       window.removeEventListener("orientationchange",onRotate);
       viewport?.removeEventListener("resize",onResize);
-      viewport?.removeEventListener("scroll",update);
+      viewport?.removeEventListener("scroll",onPan);
       window.removeEventListener("resize",onResize);
-      window.removeEventListener("scroll",update,true);
+      window.removeEventListener("scroll",onPan,true);
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
     };
