@@ -30,6 +30,45 @@ function playerName(player?: Player) {
 
 const positions = ["1","2","3","4","5","6","7","8","9"];
 
+// Shared field, caps and coordinate system for position selection and substitutions.
+export function DefenseField({ fielders, cap, points, positionName, selected, onChoose, origins, battingOrders }: {
+  fielders: Record<string, Player | undefined>;
+  cap: string;
+  points: Record<string, { x: number; y: number }>;
+  positionName: (number: string) => string;
+  selected: string;
+  onChoose: (position: string) => void;
+  origins?: ReturnType<typeof defenseOrigins>;
+  battingOrders?: Record<string, number>;
+}) {
+  return <div className="defense-ground">
+      <div className="defense-plot">
+        <img className="defense-turf" src="assets/school-field.svg" alt="" />
+        {origins && <DefenseArrows origins={origins} points={points} />}
+        {positions.map(position => {
+          const {x, y} = points["position-" + position];
+          const player = fielders[position];
+          const name = playerName(player);
+          const incoming = origins?.[position] === "";
+          const changed = (origins?.[position] ?? position) !== position;
+          return <button type="button" key={position} className="defense-fielder"
+            data-defense-position={position} data-changed={changed || undefined}
+            aria-pressed={selected === position} aria-label={[position + " " + positionName(position), battingOrders?.[position] ? battingOrders[position] + "番" : "", name, incoming ? "控えから出場" : ""].filter(Boolean).join("　")}
+            style={{left: x / 1254 * 100 + "%", top: y / 1380 * 100 + "%"}}
+            onClick={() => onChoose(position)}>
+            <span className="defense-cap" style={{backgroundImage: cap}}>{position}</span>
+            {incoming && <span className="defense-in" aria-hidden="true">IN</span>}
+            {!name && player && <span className="defense-label">{battingOrders?.[position] ? battingOrders[position] + "番" : "未登録"}</span>}
+            {name && <span className="defense-label">
+              {formatJerseyNumber(player?.jerseyNumber)}
+              <span className={player?.jerseyNumber ? "defense-optional-name" : ""}> {player?.name}</span>
+            </span>}
+          </button>;
+        })}
+      </div>
+    </div>;
+}
+
 export function DefenseEditor({
   draft, fielders, reserves, cap, points, positionName, onChange, onCancel, onConfirm, error, revision
 }: DefenseEditorProps) {
@@ -67,32 +106,8 @@ export function DefenseEditor({
   }}>＋ 控え選手登録</button> : <p>控え選手の登録枠に空きがありません。</p>;
 
   return <section className="defense-editor" aria-label="守備交代">
-    <div className="defense-ground">
-      <div className="defense-plot">
-        <img className="defense-turf" src="assets/school-field.svg" alt="" />
-        <DefenseArrows origins={origins} points={points} />
-        {positions.map(position => {
-          const {x, y} = points["position-" + position];
-          const player = fielders[position];
-          const name = playerName(player);
-          const incoming = origins[position] === "";
-          const changed = (origins[position] ?? position) !== position;
-          return <button type="button" key={position} className="defense-fielder"
-            data-defense-position={position} data-changed={changed || undefined}
-            aria-pressed={selected === position} aria-label={label(position) + (incoming ? "　控えから出場" : "")}
-            style={{left: x / 1254 * 100 + "%", top: y / 1380 * 100 + "%"}}
-            onClick={() => choose(position)}>
-            <span className="defense-cap" style={{backgroundImage: cap}}>{position}</span>
-            {incoming && <span className="defense-in" aria-hidden="true">IN</span>}
-            {!name && player && <span className="defense-label">未登録</span>}
-            {name && <span className="defense-label">
-              {formatJerseyNumber(player?.jerseyNumber)}
-              <span className={player?.jerseyNumber ? "defense-optional-name" : ""}> {player?.name}</span>
-            </span>}
-          </button>;
-        })}
-      </div>
-    </div>
+    <DefenseField fielders={fielders} cap={cap} points={points} positionName={positionName}
+      selected={selected} onChoose={choose} origins={origins} />
 
     <div className="defense-controls">
       {revision && <div className="defense-revision">

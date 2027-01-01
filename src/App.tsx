@@ -1,4 +1,4 @@
-import { DefenseEditor } from "./DefenseEditor";
+import { DefenseEditor, DefenseField } from "./DefenseEditor";
 import { availableBench, pendingFielders, previewDefense, observeUnlinkedOpponentPitcher, type DefenseDraft } from "./defense";
 ﻿import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SettingsButton, TeamColorDialog } from "./Settings";
@@ -2064,25 +2064,86 @@ function OrderList({
               onChange={(event) => updateOrderValue(teamKey, player.rowId, "jerseyNumber", event.target.value)}
             />
           </div>
-          {!lineupLocked && active && !bench &&
-            <div className="position-options" role="group" aria-label={`${index+1}番の守備位置`}>
-              {positionNames.map((name,n) => {
-                const owner = n ? rows.slice(0,9).findIndex(p => p.positionNumber === String(n)) : -1;
-                const current = owner === index;
-                const hint = current ? "選択中" : owner >= 0 ? (owner + 1) + (position ? "番と入替" : "番から") : "";
-                return <button type="button" key={n} aria-pressed={current} disabled={!n && !position}
-                  onClick={() => selectOrderRow(teamKey,index,n ? String(n) : "")}>
-                  {n ? n + " " + name[0] : "解除"}
-                  {hint && <small>{hint}</small>}
-                </button>;
-              })}
-            </div>}
+
           </Fragment>
         );
       })}
     </div>
+    {!lineupLocked && selected?.team === teamKey && selected.index < 9 &&
+      <OrderPositionDialog key={rows[selected.index].rowId} team={teamKey} rows={rows} index={selected.index}
+        onChoose={position => selectOrderRow(teamKey, selected.index, position)}
+        onExchange={index => selectOrderRow(teamKey, index)}
+        onClose={() => selectOrderRow(teamKey, selected.index)} />}
     </>
   );
+}
+
+function OrderPositionDialog({ team, rows, index, onChoose, onExchange, onClose }: {
+  team: TeamKey;
+  rows: Player[];
+  index: number;
+  onChoose: (position: string) => void;
+  onExchange: (index: number) => void;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const [showReserves, setShowReserves] = useState(false);
+  const player = rows[index];
+  const current = normalizeNumber(player.positionNumber);
+  const fielders: Record<string, Player | undefined> = {};
+  const battingOrders: Record<string, number> = {};
+  rows.slice(0, 9).forEach((row, i) => {
+    const position = normalizeNumber(row.positionNumber);
+    if (positionName(position) && !fielders[position]) {
+      fielders[position] = row;
+      battingOrders[position] = i + 1;
+    }
+  });
+  const reserves = rows.slice(9).map((row, i) => ({ row, index: i + 9 })).filter(({row}) =>
+    team === "opponent" || !!(row.name || row.jerseyNumber));
+  const identity = [formatJerseyNumber(player.jerseyNumber), player.name.trim()].filter(Boolean).join(" ");
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+
+  return <dialog ref={dialog} className="order-position-dialog" aria-labelledby={heading}
+    onCancel={event => {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const r = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) onClose();
+    }}>
+    <div className="order-position-dialog-header">
+      <strong id={heading}>{index + 1}番{identity && " " + identity} · {showReserves ? "控えと入替" : "守備位置"}</strong>
+      <button type="button" className="order-position-close" aria-label="守備位置の選択を閉じる" onClick={onClose} autoFocus>×</button>
+    </div>
+    {showReserves ? <>
+      <div className="order-position-reserves">
+        {reserves.map(({row, index: reserveIndex}) =>
+          <button type="button" key={row.rowId} onClick={() => onExchange(reserveIndex)}>
+            {[formatJerseyNumber(row.jerseyNumber), row.name.trim()].filter(Boolean).join(" ") || "控え " + (reserveIndex - 8) + "（未登録）"}
+          </button>)}
+      </div>
+      <div className="order-position-dialog-actions">
+        <button type="button" onClick={() => setShowReserves(false)}>守備位置に戻る</button>
+      </div>
+    </> : <>
+      <DefenseField fielders={fielders} battingOrders={battingOrders}
+        cap={team === "own" ? 'var(--own-cap, url("assets/cap-red.svg"))' : 'var(--opponent-cap, url("assets/cap-blue.svg"))'}
+        points={FIELD_IMAGE_POINTS} positionName={positionName} selected={current} onChoose={onChoose} />
+      <div className="order-position-dialog-actions">
+        <button type="button" disabled={!positionName(current)} onClick={() => onChoose("")}>守備解除</button>
+        <button type="button" disabled={!reserves.length} onClick={() => setShowReserves(true)}>控えと入替</button>
+      </div>
+    </>}
+  </dialog>;
 }
 
 const SCORE_MATRIX_BASE_PATHS: Record<RunnerDestination, { x1: number; y1: number; x2: number; y2: number }> = {
@@ -2591,7 +2652,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v216</small>
+      <small className="app-version">v217</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
