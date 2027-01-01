@@ -235,6 +235,9 @@
   padding:1px 3px;
   pointer-events:none;
 }
+.order-view .setup-field .defense-fielder:not([data-vacant]) .defense-label {
+  font-size:clamp(10px,4.3cqw,12px);
+}
 .setup-field .defense-fielder[data-vacant]:not([aria-pressed=true]) .defense-label {
   background:transparent;
   text-shadow:0 0 4px #fffdf3;
