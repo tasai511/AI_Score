@@ -31,7 +31,7 @@ function playerName(player?: Player) {
 const positions = ["1","2","3","4","5","6","7","8","9"];
 
 // Shared field, caps and coordinate system for position selection and substitutions.
-export function DefenseField({ fielders, cap, points, positionName, selected, onChoose, origins, battingOrders }: {
+export function DefenseField({ fielders, cap, points, positionName, selected, onChoose, origins, battingOrders, showVacant }: {
   fielders: Record<string, Player | undefined>;
   cap: string;
   points: Record<string, { x: number; y: number }>;
@@ -40,6 +40,7 @@ export function DefenseField({ fielders, cap, points, positionName, selected, on
   onChoose: (position: string) => void;
   origins?: ReturnType<typeof defenseOrigins>;
   battingOrders?: Record<string, number>;
+  showVacant?: boolean;
 }) {
   return <div className="defense-ground">
       <div className="defense-plot">
@@ -52,8 +53,8 @@ export function DefenseField({ fielders, cap, points, positionName, selected, on
           const incoming = origins?.[position] === "";
           const changed = (origins?.[position] ?? position) !== position;
           return <button type="button" key={position} className="defense-fielder"
-            data-defense-position={position} data-changed={changed || undefined}
-            aria-pressed={selected === position} aria-label={[position + " " + positionName(position), battingOrders?.[position] ? battingOrders[position] + "番" : "", name, incoming ? "控えから出場" : ""].filter(Boolean).join("　")}
+            data-defense-position={position} data-changed={changed || undefined} data-vacant={showVacant && !player || undefined}
+            aria-pressed={selected === position} aria-label={[position + " " + positionName(position), battingOrders?.[position] ? battingOrders[position] + "番" : "", name, showVacant && !player ? "未配置" : "", incoming ? "控えから出場" : ""].filter(Boolean).join("　")}
             style={{left: x / 1254 * 100 + "%", top: y / 1380 * 100 + "%"}}
             onClick={() => onChoose(position)}>
             <span className="defense-cap" style={{backgroundImage: cap}}>{position}</span>

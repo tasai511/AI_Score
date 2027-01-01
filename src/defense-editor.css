@@ -331,7 +331,7 @@
 /* Compact shared-field picker. Keep the underlying order rows in place. */
 .order-position-dialog {
   box-sizing: border-box;
-  width: min(350px, calc(100vw - 20px), max(226px, calc(90dvh - 77px)));
+  width: min(350px, calc(100vw - 20px));
   max-width: calc(100vw - 20px - 2 * var(--side-inset, 0px));
   max-height: calc(100dvh - var(--safe-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px);
   margin: auto;
@@ -348,6 +348,8 @@
 }
 
 .order-position-dialog[open] { display: flex; flex-direction: column; gap: 5px; }
+.order-position-dialog[data-team="own"] { --defense-color: var(--own-ink, #ab3025); }
+.order-position-dialog[data-team="opponent"] { --defense-color: var(--opponent-ink, #214d91); }
 .order-position-dialog::backdrop { background: rgb(10 29 34 / 48%); }
 .order-position-dialog-header {
   display: flex;
@@ -378,6 +380,7 @@
   width: 100%;
   aspect-ratio: 1254 / 1380;
   flex: none;
+  align-self: center;
   grid-area: auto;
   border-radius: 8px;
 }
@@ -389,6 +392,8 @@
   -webkit-tap-highlight-color: transparent;
 }
 .order-position-dialog .defense-label { max-width: 23cqw; }
+.order-position-dialog .defense-fielder[data-vacant] .defense-cap { opacity: .38; }
+.order-position-dialog .defense-fielder[data-vacant][aria-pressed=true] .defense-cap { opacity: 1; }
 .order-position-dialog-actions {
   display: flex;
   gap: 5px;
@@ -423,12 +428,71 @@
   white-space: nowrap;
 }
 
-/* Short landscape screens: let the field use the height, with actions beside it. */
+
+.order-position-body {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  flex: none;
+}
+.order-position-instruction {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--paper-green);
+  min-height: 17px;
+  text-align: center;
+}
+.order-position-instruction[role="alert"] { color: #a1241b; }
+.order-position-unplaced { display: grid; gap: 3px; }
+.order-position-unplaced > span { font-size: 11px; color: var(--paper-green); font-weight: 700; }
+.order-position-unplaced-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-rows: 34px;
+  grid-template-rows: 34px;
+  gap: 4px;
+}
+.order-position-unplaced-grid[data-rows-portrait="2"] { grid-template-rows: repeat(2, 34px); }
+.order-position-unplaced-grid button {
+  min-width: 0;
+  min-height: 29px;
+  padding: 3px 2px;
+  border: 1px solid var(--paper-green);
+  border-radius: 7px;
+  color: var(--paper-ink);
+  background: var(--paper-card);
+  font-size: 12px;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.order-position-unplaced-grid button small { display: block; font-size: 10px; text-overflow: ellipsis; overflow: hidden; }
+.order-position-unplaced-grid button[aria-pressed="true"] {
+  background: #ffdc78;
+  border-color: #bc850c;
+}
+.order-position-final-actions { display: grid; grid-template-columns: 1fr 1.3fr 1.3fr; }
+.order-position-confirm:not(:disabled) {
+  background: var(--paper-green);
+  border-color: var(--paper-green);
+  color: white;
+}
+/* Keep the unplaced list and confirmation reachable on short portrait displays. */
+@media (orientation: portrait) and (max-height: 660px) {
+  .order-position-dialog .defense-ground { width: min(100%, max(205px, calc(90dvh - 150px))); }
+  .order-position-dialog:has(.order-position-unplaced) .defense-ground {
+    width: min(100%, max(205px, calc(90dvh - 255px)));
+  }
+}
+/* Landscape: use the full height for the field; place all editing controls beside it. */
 @media (orientation: landscape) and (min-width: 480px) and (max-height: 470px) {
   .order-position-dialog[open]:has(.defense-ground) {
     display: grid;
-    width: min(460px, calc(90dvh + 120px - var(--safe-top, 0px) - env(safe-area-inset-bottom, 0px)));
-    grid-template-columns: minmax(0, 1fr) 130px;
+    width: min(540px, calc(90dvh + 202px - var(--safe-top, 0px) - env(safe-area-inset-bottom, 0px)));
+    grid-template-columns: minmax(0, 1fr) 208px;
     grid-template-rows: auto 1fr;
     column-gap: 8px;
   }
@@ -436,15 +500,13 @@
   .order-position-dialog:has(.defense-ground) .order-position-dialog-header {
     grid-area: 1 / 2 / 2 / 3;
     align-self: start;
-    align-items: flex-start;
   }
-  .order-position-dialog:has(.defense-ground) .order-position-dialog-header strong {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .order-position-dialog:has(.defense-ground) .order-position-dialog-actions {
+  .order-position-dialog:has(.defense-ground) .order-position-body {
     grid-area: 2 / 2 / 3 / 3;
     align-self: end;
-    flex-direction: column;
   }
+  .order-position-unplaced-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .order-position-unplaced-grid[data-rows-landscape="1"] { grid-template-rows: 34px; }
+  .order-position-unplaced-grid[data-rows-landscape="2"] { grid-template-rows: repeat(2, 34px); }
+  .order-position-unplaced-grid[data-rows-landscape="3"] { grid-template-rows: repeat(3, 34px); }
 }

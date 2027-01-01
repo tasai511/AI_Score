@@ -309,7 +309,7 @@ export function App() {
   const [pinchBase, setPinchBase] = useState<BaseKey | null>(null);
   const [defense, setDefense] = useState<DefenseDraft | null>(null);
   const [forceRegistration, setForceRegistration] = useState(false);
-  const [selected, setSelected] = useState<{team: TeamKey; index: number} | null>(null);
+  const [selected, setSelected] = useState<OrderActions["selected"]>(null);
   const [dragging, setDragging] = useState<{ teamKey: TeamKey; rowId: string } | null>(null);
   const [fieldSelection, setFieldSelection] = useState<string | null>(null);
   const [needsPlateConfirm, setNeedsPlateConfirm] = useState(false);
@@ -410,7 +410,7 @@ export function App() {
   const starterCorrection: StarterCorrection | undefined =
     !currentGameId || practicing || !state.game.gameStarted || needsPlateConfirm || pitchAdvanceRequest || correctionActive
       ? undefined : {
-        description: "試合開始時の打順・守備位置を直します。途中の交代はそのまま反映されます。",
+        description: "試合開始時の打順・守備位置を直します。",
         get: team => getStarters(currentRecord(), team),
         apply(team, rows) {
           const result = correctStarters(currentRecord(), team, rows, historyStackRef.current);
@@ -795,16 +795,15 @@ export function App() {
     updateTeamOrder(teamKey, rows => rows.map(row => row.rowId === rowId ? { ...row, [field]: input } : row));
   }
 
-  function selectOrderRow(team: TeamKey, index: number, position?: string) {
+  function selectOrderRow(team: TeamKey, index: number) {
     if (state.game.gameStarted || state.game.gameEnded) return;
-    const rows = team === "own" ? state.ownOrder : state.opponentOrder;
-    const first = selected?.team === team ? selected.index : -1;
+    setSelected(current => selectOrderTarget(current, team, index));
+  }
+
+  function commitOrder(team: TeamKey, rows: Player[]) {
+    if (state.game.gameStarted || state.game.gameEnded) return;
+    updateTeamOrder(team, () => rows, false);
     setSelected(null);
-    if (position !== undefined) updateTeamOrder(team, current => assignPosition(current,index,position), false);
-    else if (first !== index) {
-      if (first < 0 || pickAnotherRow(rows, first, index)) setSelected({team,index});
-      else updateTeamOrder(team, current => exchangePlayers(current, first, index), false);
-    }
   }
 
   function reorder(teamKey: TeamKey, fromRowId: string, to: number) {
@@ -1405,6 +1404,7 @@ export function App() {
             opponentPositionDuplicates={opponentPositionDuplicates}
             selected={selected}
             selectOrderRow={selectOrderRow}
+            commitOrder={commitOrder}
             setDragging={value => { setSelected(null); setDragging(value); }}
             reorder={state.game.gameStarted || state.game.gameEnded ? undefined : reorder}
             updateOrderValue={updateOrderValue}
@@ -1641,8 +1641,9 @@ export function App() {
 }
 
 type OrderActions = {
-  selected: {team: TeamKey; index: number} | null;
-  selectOrderRow: (team: TeamKey, index: number, position?: string) => void;
+  selected: {team: TeamKey; index: number; reserveIndex?: number} | null;
+  selectOrderRow: (team: TeamKey, index: number) => void;
+  commitOrder: (team: TeamKey, rows: Player[]) => void;
   reorder?: (teamKey: TeamKey, fromRowId: string, to: number) => void;
 };
 
@@ -1653,7 +1654,7 @@ type StarterCorrection = {
 };
 
 function OrderView({
-  selected, selectOrderRow, rememberOrder, onClearPlayers, onAddReserve, starterCorrection,
+  selected, selectOrderRow, commitOrder, rememberOrder, onClearPlayers, onAddReserve, starterCorrection,
   state,
   dragging,
   ownPositionDuplicates,
@@ -1743,6 +1744,7 @@ function OrderView({
           teamKey="own"
           selected={selected}
           selectOrderRow={selectOrderRow}
+          commitOrder={commitOrder}
           rows={state.ownOrder}
           duplicates={ownPositionDuplicates}
           dragging={dragging}
@@ -1780,6 +1782,7 @@ function OrderView({
           teamKey="opponent"
           selected={selected}
           selectOrderRow={selectOrderRow}
+          commitOrder={commitOrder}
           rows={state.opponentOrder}
           duplicates={opponentPositionDuplicates}
           dragging={dragging}
@@ -1816,13 +1819,10 @@ function StarterDialog({ team, correction, onClose }: {
     setRows(next);
     setError("");
   }
-  function selectRow(side: TeamKey, index: number, position?: string) {
-    const first = selected?.index;
-    setSelected(null);
-    if (position !== undefined) change(assignPosition(rows, index, position));
-    else if (first === undefined || (first !== index && pickAnotherRow(rows, first, index))) setSelected({team:side, index});
-    else if (first !== index) change(exchangePlayers(rows, first, index));
+  function selectRow(side: TeamKey, index: number) {
+    setSelected(current => selectOrderTarget(current, side, index));
   }
+
   function submit() {
     const warning = correction.apply(team, rows.map((row, index) => ({
       ...row, battingOrder: index < 9 ? String(index + 1) : "", positionNumber: index < 9 ? row.positionNumber : ""
@@ -1840,6 +1840,7 @@ function StarterDialog({ team, correction, onClose }: {
       <OrderError duplicates={duplicates}/>
       <OrderList teamKey={team} rows={rows} duplicates={duplicates}
         selected={selected} selectOrderRow={selectRow} dragging={dragging}
+        commitOrder={(_, next) => { change(next); setSelected(null); }}
         setDragging={value => { setSelected(null); setDragging(value); }}
         reorder={(_, id, to) => {
           const from = rows.findIndex(row => row.rowId === id);
@@ -1873,14 +1874,14 @@ function OrderError({ duplicates }: { duplicates: Set<string> }) {
   );
 }
 
-// Two empty rows have nothing to exchange. Move the picker to the second row instead.
-function pickAnotherRow(rows: Player[], first: number, index: number) {
-  return (first >= 9 && index >= 9) || (first < 9 && index < 9 &&
-    !rows[first].positionNumber && !rows[index].positionNumber);
+// A reserve-first shortcut still opens a draft: no order changes before Confirm.
+function selectOrderTarget(current: OrderActions["selected"], team: TeamKey, index: number): OrderActions["selected"] {
+  if (current?.team === team && current.index === index) return null;
+  return {team, index, reserveIndex: current?.team === team && current.index >= 9 && index < 9 ? current.index : undefined};
 }
 
 function OrderList({
-  selected, selectOrderRow, ended, assignments,
+  selected, selectOrderRow, commitOrder, ended, assignments,
   teamKey,
   rows,
   duplicates,
@@ -2009,7 +2010,7 @@ function OrderList({
         return (
           <Fragment key={player.rowId}>
           {index === 9 && !!waiting.length && <div className="order-instructions bench-title">出場中（打順未登録）</div>}
-          {index === 9 + waiting.length && <div className="order-instructions bench-title">控え選手{!lineupLocked && <span>守備欄と「入替」をタップ</span>}</div>}
+          {index === 9 + waiting.length && <div className="order-instructions bench-title">控え選手{!lineupLocked && <span>守備欄からまとめて入替</span>}</div>}
           <div
             data-order-row={player.rowId}
             data-order-team={teamKey}
@@ -2071,76 +2072,142 @@ function OrderList({
     </div>
     {!lineupLocked && selected?.team === teamKey && selected.index < 9 &&
       <OrderPositionDialog key={rows[selected.index].rowId} team={teamKey} rows={rows} index={selected.index}
-        onChoose={position => selectOrderRow(teamKey, selected.index, position)}
-        onExchange={index => selectOrderRow(teamKey, index)}
+        reserveIndex={selected.reserveIndex}
+        onCommit={next => commitOrder(teamKey, next)}
         onClose={() => selectOrderRow(teamKey, selected.index)} />}
     </>
   );
 }
 
-function OrderPositionDialog({ team, rows, index, onChoose, onExchange, onClose }: {
+function OrderPositionDialog({ team, rows, index, reserveIndex, onCommit, onClose }: {
   team: TeamKey;
   rows: Player[];
   index: number;
-  onChoose: (position: string) => void;
-  onExchange: (index: number) => void;
+  reserveIndex?: number;
+  onCommit: (rows: Player[]) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  const [history, setHistory] = useState<Player[][]>(() =>
+    reserveIndex === undefined ? [rows] : [rows, exchangePlayers(rows, index, reserveIndex)]);
+  const [selected, setSelected] = useState<number | null>(reserveIndex === undefined ? index : null);
   const [showReserves, setShowReserves] = useState(false);
-  const player = rows[index];
-  const current = normalizeNumber(player.positionNumber);
+  const draft = history[history.length - 1];
   const fielders: Record<string, Player | undefined> = {};
   const battingOrders: Record<string, number> = {};
-  rows.slice(0, 9).forEach((row, i) => {
+  const origins: Record<string, string> = {};
+  const unplaced: number[] = [];
+  const starters = draft.slice(0, 9);
+  starters.forEach((row, i) => {
     const position = normalizeNumber(row.positionNumber);
-    if (positionName(position) && !fielders[position]) {
-      fielders[position] = row;
-      battingOrders[position] = i + 1;
+    if (!positionName(position) || fielders[position]) {
+      unplaced.push(i);
+      return;
     }
+    fielders[position] = row;
+    battingOrders[position] = i + 1;
+    const before = rows.findIndex(p => p.rowId === row.rowId);
+    origins[position] = before >= 9 ? "" : positionName(rows[before]?.positionNumber ?? "") ?
+      rows[before].positionNumber : position;
   });
-  const reserves = rows.slice(9).map((row, i) => ({ row, index: i + 9 })).filter(({row}) =>
+  // Retain the largest unplaced panel in this draft so the field does not
+  // jump under the user's finger as unregistered players are assigned.
+  const maxUnplaced = Math.max(...history.map(order =>
+    9 - new Set(order.slice(0, 9).map(row => normalizeNumber(row.positionNumber)).filter(positionName)).size));
+  const reserves = draft.slice(9).map((row, i) => ({ row, index: i + 9 })).filter(({row}) =>
     team === "opponent" || !!(row.name || row.jerseyNumber));
-  const identity = [formatJerseyNumber(player.jerseyNumber), player.name.trim()].filter(Boolean).join(" ");
+  const currentPosition = selected === null || unplaced.includes(selected) ? "" : normalizeNumber(starters[selected].positionNumber);
+  const identity = (row: Player) => [formatJerseyNumber(row.jerseyNumber), row.name.trim()].filter(Boolean).join(" ");
+  const duplicates = getDuplicateValues(starters, "positionNumber");
+  const changed = draft.some((row, i) => row.rowId !== rows[i]?.rowId || row.positionNumber !== rows[i]?.positionNumber);
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
     return () => el.close();
   }, []);
 
-  return <dialog ref={dialog} className="order-position-dialog" aria-labelledby={heading}
-    onCancel={event => {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    }}
+  function stage(next: Player[]) {
+    if (next.some((row, i) => row !== draft[i])) setHistory(previous => [...previous, next]);
+    setSelected(null);
+    setShowReserves(false);
+  }
+  function choose(position: string) {
+    const owner = (battingOrders[position] ?? 0) - 1;
+    if (selected === null) {
+      if (owner >= 0) setSelected(owner);
+      return;
+    }
+    if (owner === selected) { setSelected(null); return; }
+    // Duplicate positions in imported/old orders are shown in the unplaced list.
+    // Treat the hidden duplicate as unassigned when moving it elsewhere.
+    const base = unplaced.includes(selected) && starters[selected].positionNumber ?
+      assignPosition(draft, selected, "") : draft;
+    stage(assignPosition(base, selected, position));
+  }
+  function undo() {
+    setHistory(previous => previous.length > 1 ? previous.slice(0, -1) : previous);
+    setSelected(null);
+    setShowReserves(false);
+  }
+
+  return <dialog ref={dialog} className="order-position-dialog" data-team={team}
+    aria-labelledby={heading}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}
     onClick={event => {
       if (event.target !== event.currentTarget) return;
       const r = event.currentTarget.getBoundingClientRect();
       if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) onClose();
     }}>
     <div className="order-position-dialog-header">
-      <strong id={heading}>{index + 1}番{identity && " " + identity} · {showReserves ? "控えと入替" : "守備位置"}</strong>
-      <button type="button" className="order-position-close" aria-label="守備位置の選択を閉じる" onClick={onClose} autoFocus>×</button>
+      <strong id={heading}>{showReserves ? "控え選手を選択" : (team === "own" ? "自チーム" : "相手チーム") + "の守備配置"}</strong>
+      <button type="button" className="order-position-close" aria-label="守備配置を取消" onClick={onClose} autoFocus>×</button>
     </div>
     {showReserves ? <>
       <div className="order-position-reserves">
         {reserves.map(({row, index: reserveIndex}) =>
-          <button type="button" key={row.rowId} onClick={() => onExchange(reserveIndex)}>
-            {[formatJerseyNumber(row.jerseyNumber), row.name.trim()].filter(Boolean).join(" ") || "控え " + (reserveIndex - 8) + "（未登録）"}
+          <button type="button" key={row.rowId} onClick={() => {
+            if (selected !== null) stage(exchangePlayers(draft, selected, reserveIndex));
+          }}>
+            {identity(row) || "控え " + (reserveIndex - 8) + "（未登録）"}
           </button>)}
       </div>
       <div className="order-position-dialog-actions">
-        <button type="button" onClick={() => setShowReserves(false)}>守備位置に戻る</button>
+        <button type="button" onClick={() => setShowReserves(false)}>戻る</button>
       </div>
     </> : <>
-      <DefenseField fielders={fielders} battingOrders={battingOrders}
+      <DefenseField fielders={fielders} battingOrders={battingOrders} origins={origins} showVacant
         cap={team === "own" ? 'var(--own-cap, url("assets/cap-red.svg"))' : 'var(--opponent-cap, url("assets/cap-blue.svg"))'}
-        points={FIELD_IMAGE_POINTS} positionName={positionName} selected={current} onChoose={onChoose} />
-      <div className="order-position-dialog-actions">
-        <button type="button" disabled={!positionName(current)} onClick={() => onChoose("")}>守備解除</button>
-        <button type="button" disabled={!reserves.length} onClick={() => setShowReserves(true)}>控えと入替</button>
+        points={FIELD_IMAGE_POINTS} positionName={positionName} selected={currentPosition} onChoose={choose} />
+      <div className="order-position-body">
+        <div className="order-position-instruction" aria-live="polite">
+          {selected !== null ? <><strong>{selected + 1}番 {identity(starters[selected])}</strong><span>　守備位置を選択</span></> :
+            <span>{unplaced.length ? "帽子または未配置の選手を選択" : "入れ替える帽子を2つ選択"}</span>}
+        </div>
+        {maxUnplaced > 0 && <div className="order-position-unplaced">
+          <span>{unplaced.length ? "守備未配置" : "全員配置済み"}</span>
+          <div className="order-position-unplaced-grid" data-rows-portrait={Math.ceil(maxUnplaced / 5)}
+            data-rows-landscape={Math.ceil(maxUnplaced / 3)}>
+            {unplaced.map(i => <button type="button" key={starters[i].rowId} aria-pressed={selected === i}
+              data-order-slot={i + 1} aria-label={i + 1 + "番 " + identity(starters[i]) + " 守備未配置"}
+              onClick={() => setSelected(current => current === i ? null : i)}>
+              <b>{i + 1}番</b>{identity(starters[i]) && <small>{identity(starters[i])}</small>}
+            </button>)}
+          </div>
+        </div>}
+        {!!duplicates.size && <div role="alert" className="order-position-instruction">重複している守備位置を直してください</div>}
+        <div className="order-position-dialog-actions">
+          <button type="button" disabled={selected === null || !starters[selected].positionNumber} onClick={() => {
+            if (selected !== null) stage(assignPosition(draft, selected, ""));
+          }}>守備解除</button>
+          <button type="button" disabled={selected === null || !reserves.length} onClick={() => setShowReserves(true)}>控えと入替</button>
+        </div>
+        <div className="order-position-dialog-actions order-position-final-actions">
+          <button type="button" onClick={onClose}>取消</button>
+          <button type="button" disabled={history.length <= 1} onClick={undo}>1つ戻す</button>
+          <button type="button" className="order-position-confirm" disabled={!changed || !!duplicates.size}
+            onClick={() => onCommit(draft)}>確定</button>
+        </div>
       </div>
     </>}
   </dialog>;
@@ -2652,7 +2719,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v217</small>
+      <small className="app-version">v218</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
