@@ -1,4 +1,4 @@
-import { LineupSetup, OrderTeamTabs, StarterDialog, type StarterCorrection } from "./LineupSetup";
+import { LineupSetup, type StarterCorrection } from "./LineupSetup";
 import { StarterPicker, positionNames } from "./StarterPicker";
 import { DefenseEditor } from "./DefenseEditor";
 import { buildDefensePreview, applyDefenseInfo, type DefenseInfoEdit } from "./defenseInfo";
@@ -37,9 +37,9 @@ import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OrderLesson, type OutputLesson } from "./Lesson";
 import { practiceId, practiceMemo, practiceState, preparePracticeRelay, sampleId } from "./sample";
-import { hasPlayerInfo, hasRosterSpace, initialState, maxOrderRows } from "./data";
+import { hasPlayerInfo, initialState } from "./data";
 import {
-  addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder, prepareForPlay
+  addReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder, prepareForPlay
 } from "./startingOrder";
 import { reviseDefense } from "./orderCorrection";
 import { defenseRevisions, restoreCorrectionDefense, type DefenseRevision } from "./defenseRevision";
@@ -311,6 +311,7 @@ export function App() {
   const preAtBatSnapshotRef = useRef<StateSnapshot>(stripScoreLog(initialState));
   const openingOrders = useRef<GameRecord["openingOrders"]>(undefined);
   const [confirmDialog, setConfirmDialog] = useState<{ message: string; confirmLabel?: string; onConfirm: () => void } | null>(null);
+  const [correctingStarters, setCorrectingStarters] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("score");
   const [outputTeamKey, setOutputTeamKey] = useState<TeamKey | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
@@ -417,7 +418,7 @@ export function App() {
   const starterCorrection: StarterCorrection | undefined =
     !currentGameId || practicing || !state.game.gameStarted || needsPlateConfirm || pitchAdvanceRequest || correctionActive
       ? undefined : {
-        description: "試合開始時の打順・守備位置を直します。",
+        onEditingChange: setCorrectingStarters,
         get: team => getStarters(currentRecord(), team),
         apply(team, rows) {
           const result = correctStarters(currentRecord(), team, rows, historyStackRef.current);
@@ -765,9 +766,6 @@ export function App() {
   useEffect(() => {
     if (canScore && state.plate.result) setNeedsPlateConfirm(true);
   }, [canScore, state.plate.result]);
-
-  const ownPositionDuplicates = useMemo(() => getDuplicateValues(state.ownOrder.slice(0,9), "positionNumber"), [state.ownOrder]);
-  const opponentPositionDuplicates = useMemo(() => getDuplicateValues(state.opponentOrder.slice(0,9), "positionNumber"), [state.opponentOrder]);
 
   function getCurrentBatterPromptKey(current: AppState) {
     return `${getBattingTeamKey(current)}-${current.game.inning}-${current.game.half}-${current.game.battingOrder}`;
@@ -1373,7 +1371,7 @@ export function App() {
             onClick={() => needsPlateConfirm ? handleConfirmPlate(true) : finishCorrection(state)}>確定</button>
         </nav>
       ) : (
-      <nav className="main-tabs" inert={!!defense} aria-label="メインメニュー">
+      <nav className="main-tabs" inert={!!defense || correctingStarters} aria-label="メインメニュー">
         <button type="button" className="main-tabs-home" aria-label="試合一覧に戻る" onClick={handleReturnToTitle}>
           {"‹"}
         </button>
@@ -1419,9 +1417,7 @@ export function App() {
             onClearPlayers={() => requestConfirm("この試合の自チームの選手と配置をクリアしますか？ 保存済みの名簿とほかの試合の記録は残ります。", () => {
               updateTeamOrder("own", blankOwnOrder, false);
             })}
-            onAddReserve={!practicing && !state.game.gameEnded ? () => updateTeamOrder("own", addOwnReserve, false) : undefined}
-            ownPositionDuplicates={ownPositionDuplicates}
-            opponentPositionDuplicates={opponentPositionDuplicates}
+            onAddReserve={!practicing && !state.game.gameEnded ? team => updateTeamOrder(team, rows => addReserve(rows, team), false) : undefined}
             commitOrder={commitOrder}
             updateOrderValue={updateOrderValue}
             setState={setState}
@@ -1673,8 +1669,6 @@ export function App() {
 function OrderView({
   commitOrder, practiceStep, onStep, onClearPlayers, onAddReserve, starterCorrection,
   state,
-  ownPositionDuplicates,
-  opponentPositionDuplicates,
   updateOrderValue,
   setState
 }: {
@@ -1683,181 +1677,26 @@ function OrderView({
   practiceStep?: React.ComponentProps<typeof LineupSetup>["practiceStep"];
   onStep: React.ComponentProps<typeof LineupSetup>["onStep"];
   onClearPlayers: () => void;
-  onAddReserve?: () => void;
+  onAddReserve?: (team: TeamKey) => void;
   starterCorrection?: StarterCorrection;
-  ownPositionDuplicates: Set<string>;
-  opponentPositionDuplicates: Set<string>;
   updateOrderValue: (teamKey: TeamKey, rowId: string, field: PlayerInfoField, value: string) => void;
   setState: Dispatch<SetStateAction<AppState>>;
 }) {
   const [colorSide, setColorSide] = useState<TeamKey | null>(null);
-  const [team, setTeam] = useState<TeamKey>("own");
-  const [editingTeam, setEditingTeam] = useState<TeamKey | null>(null);
-  if (!state.game.gameStarted && !state.game.gameEnded) return <>
+  return <>
     {colorSide && <TeamColorDialog side={colorSide} onClose={() => setColorSide(null)} />}
-    <LineupSetup state={state} onChange={commitOrder}
+    <LineupSetup state={state} onChange={commitOrder} starterCorrection={starterCorrection}
+      updateOrderValue={updateOrderValue} onAddReserve={onAddReserve}
       onClear={onClearPlayers} onColor={setColorSide} practiceStep={practiceStep} onStep={onStep}
       onName={(team, name) => setState(s => team === "own"
         ? { ...s, ownTeam:ownTeamWithName(s.ownTeam,name) }
         : { ...s, opponentTeam:{...s.opponentTeam,name} })}
       onSide={battingSide => setState(s => ({...s,ownTeam:{...s.ownTeam,battingSide}}))}/>
   </>;
-
-  const own = team === "own";
-  const rows = own ? state.ownOrder : state.opponentOrder;
-  const duplicates = own ? ownPositionDuplicates : opponentPositionDuplicates;
-  const info = own ? state.ownTeam : state.opponentTeam;
-  const label = own ? "自チーム" : "相手チーム";
-  const assignments = pendingFielders(state,team);
-  const unusedRows = new Set(availableBench(state,team).filter(p => !hasPlayerInfo(p)).map(p => p.rowId));
-  const number = own ? state.game.currentPitcherJerseyNumber : state.game.currentOpponentPitcherJerseyNumber;
-  // A known pitcher can still be waiting for a batting slot.
-  const observed = number && rows.slice(9).find(p => p.jerseyNumber === number);
-  if (observed && !rows.slice(0,9).some(p => p.positionNumber === "1") &&
-      ![...assignments.values()].some(p => p.positionNumber === "1")) {
-    assignments.set("pitcher",{ playerRowId:observed.rowId, jerseyNumber:number, playerName:observed.name,
-      positionNumber:"1", batterBox:observed.batterBox });
-  }
-  return (
-    <section className="view order-view">
-      {colorSide && <TeamColorDialog side={colorSide} onClose={() => setColorSide(null)} />}
-      {editingTeam && starterCorrection && <StarterDialog state={state} team={editingTeam} correction={starterCorrection}
-        onClose={() => setEditingTeam(null)} />}
-      <OrderTeamTabs team={team} state={state} onChoose={setTeam}/>
-      <section className={"order-team "+team+"-order"} key={team} role="tabpanel" aria-label={label+"オーダー"}>
-        <header>
-          <button type="button" className="team-color-button" aria-haspopup="dialog"
-            aria-label={label+"の帽子の色を変更"} onClick={() => setColorSide(team)}>{label}</button>
-          <div className="own-team-header-controls">
-            <input className="team-name-input" type="text" aria-label={label+"名"} placeholder="未設定"
-              value={info.name} onChange={event => {
-                const name = event.currentTarget.value;
-                setState(s=>own ? {...s,ownTeam:ownTeamWithName(s.ownTeam,name)} :
-                  {...s,opponentTeam:{...s.opponentTeam,name}});
-              }} />
-            <select className="batting-side-select" aria-label="先攻後攻" disabled
-              value={(state.ownTeam.battingSide==="top")===own ? "top" : "bottom"}>
-              <option value="top">先攻</option><option value="bottom">後攻</option>
-            </select>
-          </div>
-        </header>
-        {starterCorrection && <>
-          <button type="button" className="starter-edit" aria-haspopup="dialog" aria-describedby="starter-note"
-            onClick={() => setEditingTeam(team)}><Pencil/>スタメン訂正</button>
-          <p className="starter-note" id="starter-note">
-            名前・背番号・打席はいつでも変更できます。<br/>
-            先発の打順・守備位置は「スタメン訂正」で直せます。
-          </p>
-        </>}
-        <OrderError duplicates={duplicates}/>
-        <OrderList ended={state.game.gameEnded} assignments={assignments} unusedRows={unusedRows} teamKey={team} rows={rows}
-          updateOrderValue={updateOrderValue}/>
-        {own && onAddReserve && rows.length < maxOrderRows &&
-          <button type="button" className="add-reserve" onClick={onAddReserve}>＋ 控え選手を追加</button>}
-      </section>
-    </section>
-  );
 }
 
 function positionName(number: string) {
   return /^[1-9]$/.test(number) ? positionNames[Number(number)] : "";
-}
-
-function OrderError({ duplicates }: { duplicates: Set<string> }) {
-  const values = [...duplicates];
-  return (
-    <p className="order-error" role="alert" hidden={values.length === 0}>
-      {values.length > 0 ? `守備位置 ${values.map(n => n + positionName(n).slice(0, 1)).join("・")} が重複しています` : ""}
-    </p>
-  );
-}
-
-function OrderList({ ended, assignments, unusedRows, teamKey, rows, updateOrderValue }: {
-  ended?: boolean;
-  assignments?: ReturnType<typeof pendingFielders>;
-  unusedRows?: Set<string>;
-  teamKey: TeamKey;
-  rows: Player[];
-  updateOrderValue: (teamKey: TeamKey, rowId: string, field: PlayerInfoField, value: string) => void;
-}) {
-  const duplicateNumbers = getDuplicateValues(rows, "jerseyNumber");
-  // A reserve who has entered without a known batting slot is already on defense.
-  const activePositions = new Map<string,string>();
-  for (const player of assignments?.values() ?? []) {
-    if (player.playerRowId) activePositions.set(player.playerRowId, player.positionNumber);
-  }
-  const waiting = rows.slice(9).filter(p => activePositions.has(p.rowId));
-  const firstUnused = !ended && hasRosterSpace(rows) ? unusedRows?.values().next().value : undefined;
-  // Extra placeholders for unidentified starters are not additional bench players.
-  // Keep every used row available for later edits, and one fresh input at the end.
-  const displayRows = [...rows.slice(0,9), ...waiting,
-    ...rows.slice(9).filter(p => !activePositions.has(p.rowId) &&
-      (hasPlayerInfo(p) || !unusedRows?.has(p.rowId) || p.rowId === firstUnused))];
-  return (
-    <>
-      {duplicateNumbers.size > 0 && <p className="order-error" role="alert">
-        背番号 {[...duplicateNumbers].join("・")} が重複しています
-      </p>}
-      <div className="order-instructions">出場選手<span>{ended ? "試合終了" : "選手交代は「スコア入力」で"}</span></div>
-    <div className="order-list" data-fixed>
-      <div className="order-row order-header">
-        <span>打順</span>
-        <span>守備</span>
-        <span>打席</span>
-        <span>名前</span>
-        <span>背番号</span>
-      </div>
-      {displayRows.map((player, index) => {
-        const bench = index >= 9;
-        const waitingPosition = activePositions.get(player.rowId);
-        const positionNumber = waitingPosition || normalizeNumber(player.positionNumber);
-        const position = positionName(positionNumber);
-        return (
-          <Fragment key={player.rowId}>
-          {index === 9 && !!waiting.length && <div className="order-instructions bench-title">出場中（打順未登録）</div>}
-          {index === 9 + waiting.length && <div className="order-instructions bench-title">控え選手</div>}
-          <div
-            data-order-row={player.rowId}
-            data-order-team={teamKey}
-            className={`order-row${bench ? " bench-row" : ""}`}
-          >
-            {waitingPosition ? <span className="order-readonly order-position">{waitingPosition} {position[0]}</span> :
-             bench ? <span className="order-bench-space" aria-hidden="true" /> : <>
-              <span className="order-readonly order-batting">{index + 1}</span>
-              <span className="order-readonly order-position" aria-label={position || "守備未設定"}>
-                {position ? positionNumber + " " + position[0] : "—"}
-              </span>
-            </>}
-            <select
-              className={`order-input order-batter-box batter-box-text ${player.batterBox}`}
-              value={player.batterBox}
-              aria-label="打席"
-              onChange={(event) => updateOrderValue(teamKey, player.rowId, "batterBox", event.target.value)}
-            >
-              <option value="right">右</option>
-              <option value="left">左</option>
-            </select>
-            <input
-              className="order-input order-name"
-              value={player.name}
-              aria-label="名前"
-              onChange={(event) => updateOrderValue(teamKey, player.rowId, "name", event.target.value)}
-            />
-            <input
-              className={`order-input order-jersey${duplicateNumbers.has(player.jerseyNumber) ? " is-invalid" : ""}`}
-              value={player.jerseyNumber}
-              inputMode="numeric"
-              aria-label="背番号"
-              onChange={(event) => updateOrderValue(teamKey, player.rowId, "jerseyNumber", event.target.value)}
-            />
-          </div>
-
-          </Fragment>
-        );
-      })}
-    </div>
-    </>
-  );
 }
 
 const SCORE_MATRIX_BASE_PATHS: Record<RunnerDestination, { x1: number; y1: number; x2: number; y2: number }> = {

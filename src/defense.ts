@@ -44,14 +44,12 @@ export function availableBench(state: AppState, team: TeamKey) {
 type Assignment = { slot: number; pendingId: string; before: BatterRecord; player?: Player };
 const positions = ["1","2","3","4","5","6","7","8","9"];
 
-export function previewDefense(state: AppState, moves: DefenseMove[]) {
-  const team = getBattingTeamKey(state) === "own" ? "opponent" : "own";
+function initialDefense(state: AppState, team: TeamKey) {
   const own = team === "own";
   const order = [...(own ? state.ownOrder : state.opponentOrder)];
   const pitcher = own ? state.game.currentPitcherJerseyNumber : state.game.currentOpponentPitcherJerseyNumber;
   const pending = [...pendingFielders(state, team)];
   const hats: Record<string, Assignment> = {};
-  let error = "";
   for (const position of positions) {
     const slot = order.findIndex((p,i) => i < 9 && p.positionNumber === position);
     const prior = pending.find(([,p]) => p.positionNumber === position);
@@ -61,6 +59,37 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
       { ...batterRecord(), positionNumber:position, jerseyNumber: prior?.[1].jerseyNumber || (position === "1" ? pitcher : "") };
     hats[position] = { slot, pendingId, before, player };
   }
+  return { hats, order };
+}
+
+function defenseDisplay({ hats, order }: ReturnType<typeof initialDefense>) {
+  const fielders: Record<string, Player | undefined> = {};
+  const battingOrders: Record<string, number> = {};
+  for (const positionNumber of positions) {
+    const { slot, before, pendingId, player } = hats[positionNumber];
+    if (player) fielders[positionNumber] = { ...player, positionNumber, battingOrder: slot >= 0 ? String(slot + 1) : "" };
+    else if (before.jerseyNumber) {
+      // Display a known pitcher's name without assigning a slot or recording
+      // a substitution. The pending lineage is linked at their first at-bat.
+      const known = order.slice(9).find(p => p.jerseyNumber === before.jerseyNumber);
+      fielders[positionNumber] = known ? { ...known, positionNumber } : { rowId:pendingId, name:"", battingOrder:"",
+        positionNumber, jerseyNumber:before.jerseyNumber, batterBox:before.batterBox };
+    }
+    if (slot >= 0) battingOrders[positionNumber] = slot + 1;
+  }
+  return { fielders, battingOrders };
+}
+
+// The order tab can show either side, even while that team is batting.
+export function currentDefense(state: AppState, team: TeamKey) {
+  return defenseDisplay(initialDefense(state, team));
+}
+
+export function previewDefense(state: AppState, moves: DefenseMove[]) {
+  const team = getBattingTeamKey(state) === "own" ? "opponent" : "own";
+  const own = team === "own";
+  const { hats, order } = initialDefense(state, team);
+  let error = "";
   // A blank jersey can belong to a real former player. Never allocate that
   // identity to a new anonymous substitute, including within the same draft.
   const used = usedPlayerIds(state,team);
@@ -108,21 +137,11 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
     }
     place.player = incoming;
   }
-  const fielders: Record<string, Player | undefined> = {};
-  const battingOrders: Record<string, number> = {};
+  const { fielders, battingOrders } = defenseDisplay({ hats, order });
   const anonymous: LineupChange[] = [];
   for (const positionNumber of positions) {
     const { slot, before, pendingId, player } = hats[positionNumber];
-    if (player) fielders[positionNumber] = { ...player, positionNumber, battingOrder: slot >= 0 ? String(slot + 1) : "" };
-    else if (before.jerseyNumber) {
-      // Display a known pitcher's name without assigning a slot or recording
-      // a substitution. The pending lineage is linked at their first at-bat.
-      const known = order.slice(9).find(p => p.jerseyNumber === before.jerseyNumber);
-      fielders[positionNumber] = known ? { ...known, positionNumber } : { rowId:pendingId, name:"", battingOrder:"",
-        positionNumber, jerseyNumber:before.jerseyNumber, batterBox:before.batterBox };
-    }
     if (slot >= 0) {
-      battingOrders[positionNumber] = slot + 1;
       order[slot] = { ...order[slot], positionNumber };
     } else if (before.positionNumber !== positionNumber || player?.rowId !== before.playerRowId) {
       anonymous.push({ team, slot:0, pendingId, before, at:state.scoreLog.length,

@@ -345,10 +345,6 @@ html:has(.order-position-dialog[open]) { overflow:hidden; }
   box-shadow:none;
   border-radius:0;
 }
-.order-position-dialog .setup-hint[role=alert] span {
-  white-space:normal;
-  overflow-wrap:anywhere;
-}
 .order-position-dialog .setup-bench {
   align-content:start;
   overflow-y:auto;
@@ -375,7 +371,7 @@ html:has(.order-position-dialog[open]) { overflow:hidden; }
 .order-position-dialog .setup-slot:disabled {opacity:1; cursor:default;}
 .order-position-dialog .setup-slot:disabled b {background:#e2ece6; border-color:#b5cbbf;}
 .order-position-dialog .setup-box:disabled {opacity:.75;}
-.order-position-dialog .entered-label {
+.lineup-setup .entered-label {
   grid-column:1/-1;
   padding:5px 8px;
   background:#e3efe6;

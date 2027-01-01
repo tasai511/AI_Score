@@ -1,12 +1,14 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { DefenseField, PositionActions, PositionDialog } from "./DefenseEditor";
+import { DefenseField, PositionActions } from "./DefenseEditor";
 import { getDuplicateValues, assignPosition, exchangePlayers } from "./scoreRules";
 import { enterStarterNumber, ensureVacantReserve, hasRosterSpace, saveStartingOrder } from "./startingOrder";
 import { BattingStrip, BenchMark, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
 import { completePracticeLineup } from "./sample";
 import type { OrderLesson } from "./Lesson";
-import { protectedSubstitutes } from "./starterCorrection";
+import { currentDefense, usedPlayerIds } from "./defense";
+import { maxLineupRows } from "./data";
+import { protectedSubstitutes, type PlayerInfoField } from "./starterCorrection";
 import type { AppState, Player, TeamKey } from "./types";
 import "./lineup-setup.css";
 
@@ -39,79 +41,88 @@ type ViewProps = {
   onSide: (side: "top" | "bottom") => void;
   onChange: (team: TeamKey, next: Player[]) => void;
   onClear: () => void;
+  starterCorrection?: StarterCorrection;
+  updateOrderValue: (team:TeamKey, rowId:string, field:PlayerInfoField, value:string) => void;
+  onAddReserve?: (team:TeamKey) => void;
   onColor: (team: TeamKey) => void;
   practiceStep?: OrderLesson;
   onStep: (step: OrderLesson) => void;
 };
 
-export function OrderTeamTabs({state,team,onChoose}: {state:AppState; team:TeamKey; onChoose:(team:TeamKey)=>void}) {
+function OrderTeamTabs({state,team,onChoose,draft}: {
+  state:AppState; team:TeamKey; onChoose:(team:TeamKey)=>void; draft?:Player[];
+}) {
   return (
     <div role="tablist" aria-label="チーム切替" className="setup-tabs">
       {(["own","opponent"] as const).map(t => <button type="button" role="tab" key={t}
         className={t+"-order"} aria-selected={t===team} aria-label={t==="own" ? "自チーム" : "相手チーム"}
-        onClick={()=>onChoose(t)}>
+        disabled={!!draft} onClick={()=>onChoose(t)}>
         <i aria-hidden="true"/>{t==="own" ? "自チーム" : "相手チーム"}
-        <small>{(t==="own" ? state.ownOrder : state.opponentOrder).filter(occupied).length}人</small>
+        <small>{(draft && t===team ? draft : t==="own" ? state.ownOrder : state.opponentOrder).filter(occupied).length}人</small>
       </button>)}
     </div>
   );
 }
 
+export type StarterCorrection = {
+  get: (team: TeamKey) => Player[];
+  apply: (team: TeamKey, rows: Player[]) => string | undefined;
+  onEditingChange: (editing: boolean) => void;
+};
+
+type CorrectionDraft = { rows: Player[]; protectedIds: ReadonlySet<string> };
+
 export function LineupSetup(props: ViewProps) {
-  const [side, setSide] = useState<TeamKey>("own");
-  const {state,practiceStep} = props;
+  const [side,setSide] = useState<TeamKey>("own");
+  const [draft,setDraft] = useState<CorrectionDraft>();
+  const {state,practiceStep,starterCorrection} = props;
   const team = practiceStep === "order" ? "opponent" : side;
+  // The visible order includes substitutions. Load the opening nine only on request.
+  function start() {
+    if (!starterCorrection) return;
+    const rows = starterCorrection.get(team);
+    setDraft({rows,protectedIds:protectedSubstitutes(state,team,rows)});
+    starterCorrection.onEditingChange(true);
+  }
+  function close() {
+    setDraft(undefined);
+    starterCorrection?.onEditingChange(false);
+  }
   return <section className="view order-view lineup-setup">
-    <OrderTeamTabs state={state} team={team} onChoose={next=>{
+    <OrderTeamTabs state={state} team={team} draft={draft?.rows} onChoose={next=>{
       setSide(next);
       if (practiceStep==="opponent" && next==="opponent") props.onStep("order");
     }}/>
-    <OrderBoard key={team} team={team} state={state} onChange={props.onChange} setup={props}/>
+    <OrderBoard {...props} key={team+(draft ? "-opening" : "")} team={team}
+      onStart={start} onCancel={close} correction={draft}
+      onChange={draft ? (_,rows)=>setDraft({...draft,rows}) : props.onChange}/>
   </section>;
 }
 
-export type StarterCorrection = {
-  description: string;
-  get: (team: TeamKey) => Player[];
-  apply: (team: TeamKey, rows: Player[]) => string | undefined;
-};
-
-type CorrectionDraft = {
-  rows: Player[];
-  protectedIds: ReadonlySet<string>;
-  onCancel: () => void;
-  onApply: (rows: Player[]) => string | undefined;
-};
-
-// Correction owns a draft. Only the existing replay path may write to a running match.
-export function StarterDialog({state, team, correction, onClose}: {
-  state:AppState; team:TeamKey; correction:StarterCorrection; onClose:()=>void;
+function OrderBoard(props: ViewProps & {
+  team:TeamKey; correction?:CorrectionDraft; onStart:()=>void; onCancel:()=>void;
 }) {
-  const [rows,setRows] = useState(()=>correction.get(team));
-  const [protectedIds] = useState(()=>protectedSubstitutes(state,team,rows));
-  return <PositionDialog team={team} title={(team==="own" ? "自チーム" : "相手チーム")+"のスタメン訂正"} onClose={onClose}>
-    <div className="lineup-setup lineup-modal">
-      <p className="opening-note">{correction.description}</p>
-      <OrderBoard state={state} team={team} onChange={(_,next)=>setRows(next)}
-        correction={{rows,protectedIds,onCancel:onClose,onApply(next) {
-          const error = correction.apply(team,normalize(next));
-          if (!error) onClose();
-          return error;
-        }}}/>
-    </div>
-  </PositionDialog>;
-}
-
-function OrderBoard({state,team,onChange,setup,correction}: {
-  team:TeamKey; state:AppState; onChange:ViewProps["onChange"];
-} & ({setup:ViewProps; correction?:never} | {setup?:never; correction:CorrectionDraft})) {
-  const practiceStep = setup?.practiceStep;
+  const {state,team,onChange,correction,practiceStep} = props;
+  const setup = !state.game.gameStarted && !state.game.gameEnded;
+  const locked = !setup && !correction;
+  // A short screen can still be scrolled to the previous roster or score sheet.
+  // Keep the team, the opening-order notice and the first slot visible on entry.
+  useLayoutEffect(() => {
+    if (!setup) window.scrollTo(0,0);
+  }, [setup,locked,team]);
   const protectedIds = correction?.protectedIds;
   const own = team === "own";
   const club = own ? "自チーム" : "相手チーム";
-  const rows = ensureVacantReserve(correction?.rows ?? (own ? state.ownOrder : state.opponentOrder),team,protectedIds);
+  const currentRows = own ? state.ownOrder : state.opponentOrder;
+  const rows = locked ? currentRows : ensureVacantReserve(correction?.rows ?? currentRows,team,protectedIds);
+  const live = locked ? currentDefense(state,team) : undefined;
+  const used = locked ? usedPlayerIds(state,team) : undefined;
+  const unlinked = new Map<string,string>();
+  if (live) for (const [pos,p] of Object.entries(live.fielders)) {
+    if (p && !live.battingOrders[pos]) unlinked.set(p.rowId,pos);
+  }
   const [list,setList] = useState<"bench"|"starters">(()=>
-    !correction && rows.slice(9).some(p=>nameOf(p)) ? "bench" : "starters");
+    setup && rows.slice(9).some(p=>nameOf(p)) ? "bench" : "starters");
   const starters = list==="starters";
   const [history,setHistory] = useState<Player[][]>([]);
   const [position,setPosition] = useState("");
@@ -127,10 +138,12 @@ function OrderBoard({state,team,onChange,setup,correction}: {
   const fielders: Record<string,Player> = {};
   const bench: Entry[] = [];
   const entered: Entry[] = [];
+  const waiting: Entry[] = [];
   let spare = -1, duplicate = false;
   rows.forEach((p,i) => {
     if (i >= 9) {
-      if (protectedIds?.has(p.rowId)) entered.push({player:p,index:i});
+      if (unlinked.has(p.rowId)) waiting.push({player:p,index:i});
+      else if (protectedIds?.has(p.rowId) || used?.has(p.rowId)) entered.push({player:p,index:i});
       else if (nameOf(p)) bench.push({player:p,index:i});
       else if (spare < 0) spare = i;
     } else if (p.positionNumber) {
@@ -142,6 +155,11 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     }
   });
   const canAdd = hasRosterSpace(rows);
+  const canRegister = canAdd && !(locked && state.game.gameEnded);
+  const canExpand = locked && props.onAddReserve && rows.length < maxLineupRows;
+  const activeTitle = locked ? (state.game.gameEnded ? "終了時" : "出場中") : "スタメン";
+  const benchCount = bench.length + entered.filter(({player})=>occupied(player)).length;
+  const activeCount = starterCount(rows) + waiting.filter(({player})=>occupied(player)).length;
   const vacant = rows.slice(0,9).findIndex(p => !occupied(p));
   const incomplete = rows.slice(0,9).findIndex(p => nameOf(p) && !p.positionNumber);
   const current = position && slots[position] ? slots[position]-1 : -1;
@@ -154,6 +172,7 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     setError(""); setNotice(""); editing.current = "";
   }
   function stage(next: Player[], field = "") {
+    if (locked) return;
     if (next !== rows) {
       if (!field || editing.current !== field) setHistory(prev => [...prev,rows]);
       // Keep the editable empty row at the bottom even after a player moves up.
@@ -176,19 +195,21 @@ function OrderBoard({state,team,onChange,setup,correction}: {
   }
   function confirm() {
     if (correction) {
-      const warning = correction.onApply(rows);
+      if (!props.starterCorrection) return;
+      const warning = props.starterCorrection.apply(team,normalize(rows));
       if (warning) setError(warning);
+      else props.onCancel();
       return;
     }
     clear(); setHistory([]);
     setNotice("オーダーを確定しました");
-    if (practiceStep === "confirmOrder") setup.onStep("reviewOrder");
+    if (practiceStep === "confirmOrder") props.onStep("reviewOrder");
   }
   function swap(a:number,b:number) {
     if (a === b) return clear();
     if (practiceStep && !(a===1 && b===0 || a===0 && b===1)) return;
     stage(swapBattingSlots(rows,a,b));
-    if (practiceStep === "swap") setup?.onStep("confirmOrder");
+    if (practiceStep === "swap") props.onStep("confirmOrder");
   }
   function selectOrder(i:number) {
     if (order !== null) return swap(order,i);
@@ -199,8 +220,8 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     if (slot < 0) {setError("入れ替える選手の帽子を選んでください");return;}
     const next = assignPosition(exchangePlayers(rows,i,slot),slot,pos);
     stage(practiceStep === "centerField" ? completePracticeLineup(next) : next);
-    if (practiceStep === "firstBase") setup?.onStep("chooseCenter");
-    if (practiceStep === "centerField") setup?.onStep("swap");
+    if (practiceStep === "firstBase") props.onStep("chooseCenter");
+    if (practiceStep === "centerField") props.onStep("swap");
   }
   function chooseHat(pos:string) {
     setNotice(""); setError("");
@@ -234,16 +255,18 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     if (person !== null && person < 9) return place(i,person,rows[person].positionNumber);
     clear();
     if (person !== i) setPerson(i);
-    if (practiceStep === "chooseFirst") setup?.onStep("firstBase");
-    if (practiceStep === "chooseCenter") setup?.onStep("centerField");
+    if (practiceStep === "chooseFirst") props.onStep("firstBase");
+    if (practiceStep === "chooseCenter") props.onStep("centerField");
   }
   function editNumber(i:number, value:string) {
     const p = rows[i];
     if (value === p.jerseyNumber) return;
-    if (i >= 9 && value && !nameOf(p) && !canAdd) {
+    if ((locked || i >= 9) && value && !nameOf(p) && !canAdd) {
       setError("名簿が満員です");
       return;
     }
+    // Matching a bench number must never exchange people outside correction mode.
+    if (locked) return props.updateOrderValue(team,p.rowId,"jerseyNumber",value);
     if (i < 9 && value && rows.some(row=>row.jerseyNumber===value && protectedIds?.has(row.rowId))) {
       setError("背番号 " + value + " は途中出場済みです");
       return;
@@ -257,17 +280,21 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     if (i<9 && !next[i].positionNumber && nameOf(next[i])) setPerson(i);
   }
   function editName(i:number,name:string) {
+    if (locked) return props.updateOrderValue(team,rows[i].rowId,"name",name);
     const next = rows.map((p,j)=>j===i ? {...p,name} : p);
     stage(next,"name-"+i);
     if (i < 9 && !rows[i].positionNumber) setPerson(name.trim() || rows[i].jerseyNumber ? i : null);
   }
   function toggleSide(i:number) {
-    stage(rows.map((p,j)=>j===i ? {...p,batterBox:p.batterBox==="left" ? "right":"left"} : p));
+    const batterBox = rows[i].batterBox==="left" ? "right" : "left";
+    if (locked) return props.updateOrderValue(team,rows[i].rowId,"batterBox",batterBox);
+    stage(rows.map((p,j)=>j===i ? {...p,batterBox} : p));
   }
   const trouble = duplicate ? "重複した守備位置を直してください" :
     dup.size ? "背番号 " + [...dup].join("・") + " が重複しています" : error;
   const pickBench = <>控えの<BenchMark label="上向きマーク"/>をタップ</>;
   const hint = trouble || notice || (
+    locked ? (state.game.gameEnded ? "試合終了時のオーダー" : "試合中の選手交代は「スコア入力」から") :
     order !== null ? (order+1)+"番と入れ替える行を左の打順表でタップ" :
     person !== null ? person < 9 ? (person+1)+"番の帽子をタップ" : (nameOf(rows[person])||"控え選手")+"の守備位置をタップ" :
     current >= 0 ? (current+1)+"番 "+positionName(position)+"　帽子か控えと交換" :
@@ -278,7 +305,7 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     <>{vacant+1}番の帽子を選んで、{pickBench}</>);
   const visibleBench = [...bench];
   const blank = editingReserve!==undefined && !nameOf(rows[editingReserve]) ? editingReserve : spare;
-  if (canAdd && blank >= 0) {
+  if (canRegister && blank >= 0) {
     visibleBench.push({player:rows[blank],index:blank});
     if (editingReserve===blank) visibleBench.sort((a,b)=>a.index-b.index);
   }
@@ -287,19 +314,23 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     // Mount the bench input inside the tap so the phone can open its keyboard.
     flushSync(()=>{
       setList("bench");
-      if (practiceStep === "addPlayer") setup?.onStep("roster");
+      if (spare < 0 && canExpand) props.onAddReserve?.(team);
+      if (practiceStep === "addPlayer") props.onStep("roster");
     });
     benchEnd.current?.focus();
   }
   function fields(p:Player,i:number) {
     const starter = i<9;
-    const label = starter ? (i+1)+"番" : protectedIds?.has(p.rowId) ? "途中出場 "+(nameOf(p)||"未登録 "+(i-8))
+    const pos = unlinked.get(p.rowId);
+    const played = used?.has(p.rowId) || protectedIds?.has(p.rowId);
+    const label = starter ? (i+1)+"番" : pos ? positionName(pos) :
+      played ? (locked ? "交代済み " : "途中出場 ")+(nameOf(p)||"未登録 "+(i-8))
       : nameOf(p) ? "控え "+nameOf(p) : "新しい控え";
     const pending = typing?.index === i;
     return <>
       <input className={"order-jersey"+(dup.has(p.jerseyNumber)?" is-invalid":"")} inputMode="numeric" data-long={p.jerseyNumber.length>=3||undefined}
         autoComplete="off" enterKeyHint="done" aria-label={label+"の背番号"} placeholder="#"
-        disabled={!starter && !canAdd && !nameOf(p)}
+        disabled={(locked || !starter) && !canAdd && !nameOf(p)}
         ref={!starter && i===spare ? benchEnd : undefined}
         value={pending ? typing.value : p.jerseyNumber}
         onFocus={()=>{clear();setTyping({index:i,value:p.jerseyNumber});}}
@@ -315,7 +346,7 @@ function OrderBoard({state,team,onChange,setup,correction}: {
         onBlur={e=>{setTyping(undefined);editNumber(i,e.currentTarget.value);}}/>
       <input className="order-name" data-long={p.name.length>=4||undefined} autoComplete="off" aria-label={label+"の名前"} value={p.name}
         disabled={!canAdd && !nameOf(p)} placeholder="名前"
-        onFocus={()=>{setNotice("");setOrder(null);if(!starter && !protectedIds?.has(p.rowId))setEditingReserve(i);}}
+        onFocus={()=>{setNotice("");setOrder(null);if(!starter && !played && !pos)setEditingReserve(i);}}
         onChange={e=>editName(i,e.target.value)}
         onKeyDown={e=>{if(e.key==="Enter" && !e.nativeEvent.isComposing)e.currentTarget.blur();}}
         onBlur={()=>{editing.current="";setEditingReserve(undefined);}}/>
@@ -327,29 +358,34 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     </>;
   }
   return <section className={"order-team "+team+"-order"} role="tabpanel" aria-label={club+"オーダー"}>
-    {setup && <header>
+    <header>
       <button type="button" className="team-color-button" aria-label={club+"の帽子の色を変更"}
-        aria-haspopup="dialog" onClick={()=>setup.onColor(team)}/>
+        aria-haspopup="dialog" disabled={!!correction} onClick={()=>props.onColor(team)}/>
       <input type="text" className="team-name-input" aria-label={club+"名"} placeholder={club+"名"}
-        value={own ? state.ownTeam.name:state.opponentTeam.name}
-        onChange={e=>{setNotice("");setup.onName(team,e.target.value);}}/>
-      <select className="batting-side-select" aria-label="先攻後攻"
+        readOnly={!!correction} value={own ? state.ownTeam.name:state.opponentTeam.name}
+        onChange={e=>{setNotice("");props.onName(team,e.target.value);}}/>
+      <select className="batting-side-select" aria-label="先攻後攻" disabled={!setup}
         value={(state.ownTeam.battingSide==="top") === own ? "top" : "bottom"}
-        onChange={e=>setup.onSide((e.target.value==="top") === own ? "top" : "bottom")}>
+        onChange={e=>props.onSide((e.target.value==="top") === own ? "top" : "bottom")}>
         <option value="top">先攻</option><option value="bottom">後攻</option>
       </select>
-    </header>}
+    </header>
+    {correction && <div className="opening-note" role="status">
+      <strong>スタメン訂正中</strong> 試合開始時の打順と守備を直します。
+    </div>}
     <div className="setup-board">
       <BattingStrip rows={rows} order={order} selected={selected} target={target}
-        onPick={selectOrder} onSwap={swap}/>
+        onPick={locked ? undefined : selectOrder} onSwap={locked ? undefined : swap}/>
       <div className="setup-field">
-        <DefenseField compact fielders={fielders} points={compactPoints} showVacant showOrders positionName={positionName}
+        <DefenseField compact fielders={live?.fielders ?? fielders} points={compactPoints} showVacant showOrders positionName={positionName}
           cap={own ? 'var(--own-cap, url("assets/cap-red.svg"))' : 'var(--opponent-cap, url("assets/cap-blue.svg"))'}
-          battingOrders={slots} selected={position} onChoose={chooseHat}/>
+          battingOrders={live?.battingOrders ?? slots} selected={position} onChoose={locked ? undefined : chooseHat}/>
         <div className="setup-controls">
+          {locked ? props.starterCorrection && <button type="button" className="starter-edit"
+            onClick={props.onStart}>スタメン訂正</button> :
           <PositionActions canCancel={!!correction || !!history.length || !!position || person!==null || order!==null} canUndo={history.length>0}
             canConfirm={(!!history.length || !!typing && typing.value !== rows[typing.index]?.jerseyNumber) && !invalid && !error}
-            onCancel={correction?.onCancel ?? (()=>history.length ? restore(true) : clear())} onUndo={()=>restore(false)} onConfirm={confirm}/>
+            onCancel={correction ? props.onCancel : ()=>history.length ? restore(true) : clear()} onUndo={()=>restore(false)} onConfirm={confirm}/>}
         </div>
       </div>
     </div>
@@ -366,8 +402,8 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     </div>
     <div className="setup-bench-head">
       <div className="roster-switch" role="group" aria-label="選手情報の編集">
-        <button type="button" aria-pressed={!starters} onClick={()=>setList("bench")}>控え <small>{bench.length}</small></button>
-        <button type="button" aria-pressed={starters} onClick={()=>setList("starters")}>スタメン <small>{starterCount(rows)}</small></button>
+        <button type="button" aria-pressed={!starters} onClick={()=>setList("bench")}>控え <small>{benchCount}</small></button>
+        <button type="button" aria-pressed={starters} onClick={()=>setList("starters")}>{activeTitle} <small>{activeCount}</small></button>
       </div>
       {setup && own && !practiceStep && <button type="button" className="save-starting-order" disabled={invalid}
         onClick={()=>{
@@ -376,37 +412,47 @@ function OrderBoard({state,team,onChange,setup,correction}: {
           if (saved) {setHistory([]);setNotice("次の試合用に名簿を保存しました");}
           else setError("名簿を保存できませんでした");
         }}>名簿を保存</button>}
-      {canAdd && spare>=0 && <button type="button" aria-label="控え選手を追加" onClick={addPlayer}>＋ 追加</button>}
+      {canRegister && (spare>=0 || canExpand) && <button type="button" aria-label="控え選手を追加" onClick={addPlayer}>＋ 追加</button>}
     </div>
-    <section className="setup-bench" aria-label={starters ? "スタメンの編集" : "控え選手"}>
+    <section className="setup-bench" aria-label={starters ? (locked ? activeTitle+"の選手" : "スタメンの編集") : "控え選手"}>
+      {starters && waiting.length>0 && <>
+        <div className="entered-label">出場中（打順未登録）</div>
+        {waiting.map(({player:p,index:i})=><div key={p.rowId} className="setup-reserve"
+          data-order-row={p.rowId} data-order-team={team}>
+          <span className="setup-slot"><b>{positionName(unlinked.get(p.rowId)!)[0]}</b></span>
+          {fields(p,i)}
+        </div>)}
+        <div className="entered-label">打順別</div>
+      </>}
       {starters ? rows.slice(0,9).map((p,i)=>
         <div key={"starter-"+i} className="setup-reserve" data-order-row={p.rowId} data-order-team={team}
           data-selected={selected===i || order===i || undefined}>
+          {locked ? <span className="setup-slot"><b>{i+1}</b></span> :
           <button type="button" className="setup-slot" aria-pressed={selected===i}
-            aria-label={(i+1)+"番の守備を選択"} onClick={()=>chooseSlot(i)}><b>{i+1}</b></button>
+            aria-label={(i+1)+"番の守備を選択"} onClick={()=>chooseSlot(i)}><b>{i+1}</b></button>}
           {fields(p,i)}
         </div>) : visibleBench.map(({player:p,index:i})=>
         <div key={p.rowId} className="setup-reserve" data-order-row={p.rowId} data-order-team={team}
           data-selected={person===i||undefined} data-empty={!nameOf(p)||undefined}>
-          <button type="button" className="setup-assign" data-roster-id={p.rowId} aria-pressed={i===person}
+          {locked ? <span/> : <button type="button" className="setup-assign" data-roster-id={p.rowId} aria-pressed={i===person}
             aria-label={(nameOf(p)||"未登録")+"を配置"} disabled={!nameOf(p)}
             onClick={()=>chooseBench(i)}>
             {nameOf(p) && <BenchMark selected={person===i}/>}
-          </button>
+          </button>}
           {fields(p,i)}
         </div>)}
       {!starters && entered.length>0 && <>
-        <div className="entered-label">途中出場済み（選手情報のみ編集可）</div>
+        <div className="entered-label">{locked ? "交代済みの選手" : "途中出場済み（選手情報のみ編集可）"}</div>
         {entered.map(({player:p,index:i})=><div key={p.rowId} className="setup-reserve"
           data-order-row={p.rowId} data-order-team={team}>
-          <span className="entered-mark" aria-label="途中出場済み">済</span>{fields(p,i)}
+          <span className="entered-mark" aria-label={locked ? "交代済み" : "途中出場済み"}>済</span>{fields(p,i)}
         </div>)}
       </>}
       {!starters && !visibleBench.length && !entered.length && <span className="roster-empty">控え選手はいません</span>}
     </section>
     {setup && <div className="setup-foot">
       <span>{own ? (practiceStep ? "練習用の名簿は保存されません" : "次の試合には自チームの名簿を引き継ぎます") : "未登録のままでも試合を始められます"}</span>
-      {own && !practiceStep && <button type="button" onClick={()=>{clear();setHistory([]);setup.onClear();}}>選手をクリア</button>}
+      {own && !practiceStep && <button type="button" onClick={()=>{clear();setHistory([]);props.onClear();}}>選手をクリア</button>}
     </div>}
   </section>;
 }

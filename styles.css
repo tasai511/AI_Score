@@ -3206,29 +3206,6 @@ i.red {
   color: var(--paper-card);
   background: var(--paper-green);
 }
-.starter-edit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 0 9px 4px;
-  min-height: 37px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--paper-green) 40%, var(--paper-card));
-  background: var(--paper);
-  color: var(--paper-green);
-  font-size: 14px;
-  font-weight: 700;
-}
-.starter-edit .sheet-pencil { color: inherit; width: 16px; height: 16px; }
-.starter-edit:active { color: var(--paper-card); background: var(--paper-green); }
-.starter-note {
-  margin: 0 9px 4px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--paper-ink);
-  text-wrap: pretty;
-}
 @media (max-width: 360px) {
   .starting-order-tools { gap: 4px; padding-inline: 7px; font-size: 11px; }
   .starting-order-tools .save-starting-order { min-width: 40px; }

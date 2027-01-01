@@ -1,7 +1,11 @@
 // Run with node scripts/startingOrderCorrection.test.mjs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { createServer } from "vite";
 
 // Load the real rules, using the same dependency order as the game audits.
 const modules = new Map();
@@ -18,11 +22,56 @@ async function load(name) {
 
 const { initialState, maxLineupRows } = await load("data");
 const rules = await load("scoreRules");
-const { pendingFielders, previewDefense, swapPendingPitcher } = await load("defense");
+const { currentDefense, pendingFielders, previewDefense, swapPendingPitcher } = await load("defense");
 await load("orderCorrection");
 const { protectedSubstitutes, getStarters, getOpeningOrders, correctStarters } = await load("starterCorrection");
 const { isGameRecord } = await load("validateGameRecord");
 const { ensureVacantReserve, prepareForPlay, blankOwnOrder } = await load("startingOrder");
+
+// Use the real board, including its buttons, instead of inferring its lock state from game data.
+async function checkOrderBoard(anonymous, named, formerId, activeId) {
+  const vite = await createServer({
+    root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
+    server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true }
+  });
+  try {
+    const { LineupSetup } = await vite.ssrLoadModule("/src/LineupSetup.tsx");
+    const render = (state, canCorrect = state.game.gameStarted) => renderToStaticMarkup(createElement(LineupSetup, {
+      state, updateOrderValue() {},
+      starterCorrection: canCorrect ? {
+        onEditingChange() {},
+        get() { assert.fail("Opening order loaded before スタメン訂正"); },
+        apply() { assert.fail("Unexpected roster change"); }
+      } : undefined
+    }));
+    const before = render(initialState);
+    assert.equal(before.match(/<button [^>]*data-slot=/g)?.length, 9);
+    assert.equal(before.match(/<button [^>]*data-defense-position=/g)?.length, 9);
+    assert.ok(before.includes("を配置"));
+    assert.ok(!before.includes("スタメン訂正"));
+
+    // Even when correction is temporarily unavailable the order must remain locked.
+    for (const [gameEnded, canCorrect] of [[false, true], [true, true], [false, false]]) {
+      const html = render({ ...initialState, game: { ...initialState.game, gameStarted: true, gameEnded } }, canCorrect);
+      assert.equal(html.includes("スタメン訂正"), canCorrect);
+      assert.equal(html.match(/<div [^>]*data-slot=/g)?.length, 9);
+      assert.equal(html.match(/<div [^>]*data-defense-position=/g)?.length, 9);
+      assert.equal(html.match(/class="field-order-badge"/g)?.length, 9);
+      assert.ok(!/<button [^>]*(data-slot=|data-defense-position=|を配置|の守備を選択|打順を入れ替え)/.test(html));
+      for (const label of ["1番の名前", "1番の背番号", "1番の打席"]) {
+        const field = html.match(new RegExp('<(?:input|button) [^>]*aria-label="' + label + '[^>]*>'))?.[0];
+        assert.ok(field && !/disabled|readonly/i.test(field), label);
+      }
+    }
+    // The active anonymous reliever belongs with the fielders even without a batting slot.
+    const html = render(anonymous);
+    assert.ok(html.includes('data-order-row="' + activeId + '"'));
+    assert.ok(!html.includes('data-order-row="' + formerId + '"'));
+    assert.ok(/data-defense-position="1"[^>]*aria-label="[^"]*川上"/.test(render(named)));
+  } finally {
+    await vite.close();
+  }
+}
 
 function snapshot(state) {
   const { scoreLog, ...frame } = structuredClone(state);
@@ -134,6 +183,12 @@ for (const team of ["own", "opponent"]) {
   assert.equal(state.lineupChanges[0].after.batterBox, "left");
   assert.equal(state.lineupChanges[0].after.unregisteredId, undefined);
   assert.equal([...pendingFielders(state, team).values()][0].playerName, "川上");
+  // The order tab can show the attacking team's unlinked pitcher as well.
+  const battingSide = team === "own" ? "top" : "bottom";
+  const display = currentDefense({ ...state, ownTeam: { ...state.ownTeam, battingSide } }, team);
+  assert.equal(display.fielders["1"].rowId, b);
+  assert.equal(display.battingOrders["1"], undefined);
+  if (team === "own") await checkOrderBoard(two, state, a, b);
   assert.deepEqual(state.plate.pitchOwners, ["92", "93"]);
   assert.deepEqual(revised.history.map(s => s.game[pitcherKey]), ["", "92", "92", "93", "93"]);
   assert.equal(revised.record.currentAtBatStartSnapshot.game[pitcherKey], "92");

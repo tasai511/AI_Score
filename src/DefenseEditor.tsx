@@ -105,12 +105,13 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
   cap: string;
   points: Record<string, { x: number; y: number }>;
   positionName: (number: string) => string;
-  selected: string;
-  onChoose: (position: string) => void;
+  selected?: string;
+  onChoose?: (position: string) => void;
   origins?: ReturnType<typeof defenseOrigins>;
   battingOrders?: Record<string, number>;
   showVacant?: boolean;
 }) {
+  const Fielder = onChoose ? "button" : "div";
   return <div className="defense-ground">
       <div className="defense-plot">
         <img className="defense-turf" src="assets/school-field.svg" alt="" />
@@ -121,11 +122,13 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
           const name = playerName(player);
           const incoming = origins?.[position] === "";
           const changed = (origins?.[position] ?? position) !== position;
-          return <button type="button" key={position} className="defense-fielder"
+          return <Fielder key={position} className="defense-fielder"
+            type={onChoose ? "button" : undefined} role={onChoose ? undefined : "img"}
             data-defense-position={position} data-changed={changed || undefined} data-vacant={showVacant && !player || undefined}
-            aria-pressed={selected === position} aria-label={[position + " " + positionName(position), battingOrders?.[position] ? battingOrders[position] + "番" : "", name, showVacant && !player ? "未配置" : "", incoming ? "控えから出場" : ""].filter(Boolean).join("　")}
+            aria-pressed={onChoose ? selected === position : undefined}
+            aria-label={[position + " " + positionName(position), battingOrders?.[position] ? battingOrders[position] + "番" : "", name, showVacant && !player ? "未配置" : "", incoming ? "控えから出場" : ""].filter(Boolean).join("　")}
             style={{left: x / 1254 * 100 + "%", top: y / 1380 * 100 + "%"}}
-            onClick={() => onChoose(position)}>
+            onClick={onChoose ? () => onChoose(position) : undefined}>
             <span className="defense-cap" style={{backgroundImage: cap}}>{position}</span>
             {incoming && <span className="defense-in" aria-hidden="true">IN</span>}
             {compact && <span className="defense-label">{player
@@ -136,7 +139,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
               {formatJerseyNumber(player?.jerseyNumber)}
               <span className={player?.jerseyNumber ? "defense-optional-name" : ""}> {player?.name}</span>
             </span>}
-          </button>;
+          </Fielder>;
         })}
         {showOrders && battingOrders && <BattingBadges slots={battingOrders} points={points} />}
       </div>
