@@ -194,7 +194,7 @@ input {
   color: var(--opponent-team-color);
   font-size: 0.92rem;
   font-weight: 900;
-  text-align: right;
+  text-align: left;
 }
 
 .team-name-input::placeholder {
