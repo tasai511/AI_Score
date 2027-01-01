@@ -15,14 +15,14 @@ const intro = {
 
 const steps = {
   addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", "練習用に架空の選手を8人用意しました。9人目を追加しましょう。「＋ 追加」をタップしてください。"],
-  roster: ['.setup-reserve[data-order-row="practice-18"]', "9人目を登録しよう", "背番号に「3」、名前に「そら」と入力して「次へ」をタップしましょう。"],
+  roster: ['.setup-reserve[data-order-row="practice-18"]', "9人目を登録しよう", "背番号「3」と名前「そら」を入力して「次へ」をタップ。"],
   chooseFirst: ['.setup-assign[data-roster-id="practice-18"]', "控えから選手を選ぼう", "登録した選手はまず控えに入ります。背番号「3」の左にある上向きマークをタップしましょう。"],
   firstBase: ['[data-defense-position="3"]', "1番はファースト", "一塁の帽子「3」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
   chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "次は2番の選手", "1番にファーストが入りました。今度は「あおい」の背番号「5」の左にある上向きマークをタップしましょう。"],
   centerField: ['[data-defense-position="8"]', "2番はセンター", "センターの帽子「8」をタップしましょう。残りの7人は練習用に自動で配置します。"],
-  swap: ['button[data-batting-slot="2"]', "打順だけを入れ替えよう", "センターの黄色い「2」を、一塁手の黄色い「1」までドラッグしましょう。「2」「1」の順にタップしても交換できます。"],
+  swap: [".setup-starters [data-slot='2']", "打順だけを入れ替えよう", "左の打順表で2番の行を1番の行までドラッグしましょう。2人を順にタップしても入れ替えられます。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "守備はそのままです", "センターが1番、一塁手が2番になりました。「確定」をタップしましょう。"],
-  reviewOrder: [".setup-starters [data-slot='2']", "打順を確認しよう", "左の打順表でも、行をドラッグするか2人を順にタップして打順を替えられます。確認したら「次へ」をタップしましょう。"],
+  reviewOrder: [".setup-starters [data-slot='2']", "打順を確認しよう", "左の打順表と帽子の横の黄色い数字が同じ打順になりました。確認したら「次へ」をタップしましょう。"],
   opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],
   order: ['[data-tab="score"]', "相手は未登録のまま始めよう", "チーム名も選手も空欄で大丈夫です。背番号や守備位置は打席ごとに分かった分だけ入力できます。何も入力せず「スコア入力」をタップしましょう。"],
   playBall: [".play-ball-button", "試合を始めよう", "自チームが先攻です。「プレイボール」をタップしましょう。後でオーダー表が届いたら「スタメン訂正」で試合開始時の打順と守備位置を補えます。"],
@@ -253,7 +253,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
         target = el;
         if (el?.matches(".play-decision-actions button")) el.dataset.lessonTarget = "";
         if (step === "pdf") window.scrollTo({ top: 0, behavior: "instant" });
-        else if (el && (centerTarget || el !== document.activeElement) && !el.closest(".main-tabs, .is-dragging, .score-view")) {
+        else if (el && (centerTarget || !el.contains(document.activeElement)) && !el.closest(".main-tabs, .is-dragging, .score-view")) {
           el.scrollIntoView({block:"center", inline:sheetTarget ? "end" : "nearest", behavior:"instant"});
         }
       }
@@ -289,13 +289,10 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       }
       const decision = call?.getBoundingClientRect();
       const rect = el?.getBoundingClientRect();
-      const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
+      const first = (step === "swap" || step === "reviewOrder") ? el?.previousElementSibling?.getBoundingClientRect() : null;
       // The name badge extends outside the cap button. Include it in the spotlight.
       const badge = el?.querySelector(".defense-label")?.getBoundingClientRect();
-      const drop = step === "swap" ? document.querySelector('[data-batting-slot="1"]')?.getBoundingClientRect() : null;
-      const r = drop && rect ? new DOMRect(Math.min(rect.left,drop.left), Math.min(rect.top,drop.top),
-          Math.max(rect.right,drop.right)-Math.min(rect.left,drop.left), Math.max(rect.bottom,drop.bottom)-Math.min(rect.top,drop.top))
-        : first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top)
+      const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top)
         : badge?.height && rect ? new DOMRect(Math.min(rect.left, badge.left), rect.top,
           Math.max(rect.width, badge.width), Math.max(rect.bottom, badge.bottom) - rect.top)
         : rect;
@@ -329,13 +326,15 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
                 ? ".score-view .player-row" : ".score-view .field-stage, .score-view .defense-ground")?.getBoundingClientRect()
             : null;
           const coach = box.current;
+          const aboveRow = step === "roster" && !introTab && !splitEntry;
+          coach.toggleAttribute("data-above-row", aboveRow);
           coach.style.width = splitEntry ? `min(320px, ${space}px - var(--side-inset) - 20px)`
             : other ? Math.min(320, other.width - 16) + "px" : "";
           coach.style.left = splitEntry ? (rightColumn ? r.right + 10 : space - coach.offsetWidth - 10) + dx + "px"
             : other ? other.left + (other.width - coach.offsetWidth) / 2 + dx + "px" : "";
           coach.style.right = other ? "auto" : "";
           coach.style.maxHeight = Math.max(80, height - 24) + "px";
-          box.current.toggleAttribute("data-compact", editing && height < 560);
+          box.current.toggleAttribute("data-compact", aboveRow || (editing && height < 560));
           let h = box.current.offsetHeight;
           if (path.current && base) {
             const x = base.left+base.width/2, y = base.top+base.height/2;
@@ -351,6 +350,15 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
             delete coach.dataset.side;
             const middle = Math.max(visibleTop, other.top) + (Math.min(visibleBottom, other.bottom) - Math.max(visibleTop, other.top)) / 2;
             coach.style.top = dy + Math.max(visibleTop + 8, Math.min(middle - h / 2, visibleBottom - h - 16)) + "px";
+            return;
+          }
+          const offset = r.left+r.width/2-coach.getBoundingClientRect().left;
+          coach.style.setProperty("--tip",Math.max(20,Math.min(offset,coach.offsetWidth-20))+"px");
+          if (aboveRow) {
+            // Anchor to the same row as the spotlight. WebKit can already have
+            // panned the document while visualViewport still reports an offset.
+            coach.dataset.side = "above";
+            coach.style.top = (dy + r.top - h - 16) + "px";
             return;
           }
           const action = call?.contains(el);
@@ -411,8 +419,6 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           box.current.style.top = (dy + Math.max(visibleTop+8,Math.min(y,visibleBottom-h-12)))+"px";
           if (decision && y + h < top - 24) delete box.current.dataset.side;
           else box.current.dataset.side = above ? "above" : "below";
-          const offset = r.left+r.width/2-box.current.getBoundingClientRect().left;
-          box.current.style.setProperty("--tip",Math.max(20,Math.min(offset,box.current.offsetWidth-20))+"px");
         }
       }
     }
@@ -479,7 +485,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (call?.contains(node) && node.closest(".play-decision-actions button") &&
           (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
-      if (!introTab && step === "swap" && node.closest(`button[data-batting-slot="1"]`) && target?.getAttribute("aria-pressed") === "true") return;
+      if (!introTab && step === "swap" && target?.previousElementSibling?.contains(node)) return;
       if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (step !== "roster" || node.matches("input")) && step !== "reviewOrder" && step !== "note" && step !== "runnerWP" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();

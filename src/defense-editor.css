@@ -421,16 +421,12 @@ html:has(.order-position-dialog[open]) { overflow:hidden; }
   padding: 0;
   border: 0;
   background: none;
-  touch-action: none;
+  pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  -webkit-tap-highlight-color: transparent;
 }
-span.field-order-badge { pointer-events: none; }
-button.field-order-badge { cursor: grab; }
 .field-order-badge[data-side=left] { transform: translate(calc(-50% - var(--badge-shift)), calc(-50% - 2.8cqw)); }
-.field-order-badge b, .field-order-ghost {
+.field-order-badge b {
   display: grid;
   place-items: center;
   width: clamp(18px, 6.9cqw, 23px);
@@ -441,19 +437,8 @@ button.field-order-badge { cursor: grab; }
   color: #133c37;
   box-shadow: 0 0 0 1px #fffef5, 0 2px 2px #153f3c55;
   font: 800 clamp(12px, 4.3cqw, 15px)/1 Arial, sans-serif;
-  pointer-events: none;
-}
-.field-order-badge:is([data-drop],[aria-pressed=true]) b {
-  background: #18483d;
-  color: #fff;
-  box-shadow: 0 0 0 3px #ffcc41, 0 0 0 5px white;
-}
-.field-order-badge[data-dragging] { opacity: .4; }
-.field-order-ghost {
-  position: absolute;
-  z-index: 5;
-  transform: translate(-50%, -90%) scale(1.25);
-  box-shadow: 0 0 0 2px white, 0 4px 8px #153f3c88;
+  /* A tap on the number should not reach a cap underneath it. */
+  pointer-events: auto;
 }
 .defense-editor .defense-fielder:has(.defense-in) .defense-in { left: auto; right: 75%; top: 19%; }
 .defense-editor .defense-fielder:is([data-defense-position="5"],[data-defense-position="6"],[data-defense-position="7"]) .defense-in {

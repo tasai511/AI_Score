@@ -186,7 +186,7 @@ function OrderBoard({state,team,onChange,setup,correction}: {
   }
   function swap(a:number,b:number) {
     if (a === b) return clear();
-    if (practiceStep && !(a===1 && b===0)) return;
+    if (practiceStep && !(a===1 && b===0 || a===0 && b===1)) return;
     stage(swapBattingSlots(rows,a,b));
     if (practiceStep === "swap") setup?.onStep("confirmOrder");
   }
@@ -204,7 +204,6 @@ function OrderBoard({state,team,onChange,setup,correction}: {
   }
   function chooseHat(pos:string) {
     setNotice(""); setError("");
-    if (order !== null && slots[pos]) return swap(order,slots[pos]-1);
     setOrder(null);
     if (person !== null) {
       if (person < 9) return stage(assignPosition(rows,person,pos));
@@ -222,7 +221,6 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     setPosition(pos);
   }
   function chooseSlot(i:number) {
-    if (order !== null) return swap(order,i);
     if (person !== null && person >= 9) return place(person,i,rows[i].positionNumber);
     if (position && current !== i) return stage(assignPosition(rows,i,position));
     clear();
@@ -270,12 +268,12 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     dup.size ? "背番号 " + [...dup].join("・") + " が重複しています" : error;
   const pickBench = <>控えの<BenchMark label="上向きマーク"/>をタップ</>;
   const hint = trouble || notice || (
-    order !== null ? (order+1)+"番と入れ替える打順をタップ" :
+    order !== null ? (order+1)+"番と入れ替える行を左の打順表でタップ" :
     person !== null ? person < 9 ? (person+1)+"番の帽子をタップ" : (nameOf(rows[person])||"控え選手")+"の守備位置をタップ" :
     current >= 0 ? (current+1)+"番 "+positionName(position)+"　帽子か控えと交換" :
     position && target >= 0 ? <>{target+1}番 {positionName(position)}　{pickBench}</> :
     incomplete >= 0 ? (incomplete+1)+"番の守備位置をタップ" :
-    vacant < 0 ? "打順は左の行か帽子の黄色い数字をドラッグ" :
+    vacant < 0 ? "打順の変更は左の打順表でドラッグ、または2人をタップ" :
     !bench.length ? (vacant+1)+"番の帽子をタップ　選手情報は後からでもOK" :
     <>{vacant+1}番の帽子を選んで、{pickBench}</>);
   const visibleBench = [...bench];
@@ -347,9 +345,7 @@ function OrderBoard({state,team,onChange,setup,correction}: {
       <div className="setup-field">
         <DefenseField compact fielders={fielders} points={compactPoints} showVacant showOrders positionName={positionName}
           cap={own ? 'var(--own-cap, url("assets/cap-red.svg"))' : 'var(--opponent-cap, url("assets/cap-blue.svg"))'}
-          battingOrders={slots} selected={position} onChoose={chooseHat}
-          selectedOrder={order===null ? "" : rows[order].positionNumber}
-          onSwapOrder={(a,b)=>swap(slots[a]-1,slots[b]-1)} onSelectOrder={pos=>selectOrder(slots[pos]-1)}/>
+          battingOrders={slots} selected={position} onChoose={chooseHat}/>
         <div className="setup-controls">
           <PositionActions canCancel={!!correction || !!history.length || !!position || person!==null || order!==null} canUndo={history.length>0}
             canConfirm={(!!history.length || !!typing && typing.value !== rows[typing.index]?.jerseyNumber) && !invalid && !error}

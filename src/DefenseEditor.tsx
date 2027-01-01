@@ -98,12 +98,9 @@ export function PositionActions({ canCancel = true, canUndo, canConfirm, onCance
 }
 
 // Shared field, caps and coordinate system for position selection and substitutions.
-export function DefenseField({ fielders, cap, compact, points, positionName, selected, onChoose, origins, battingOrders, showVacant, showOrders, onSwapOrder, onSelectOrder, selectedOrder }: {
+export function DefenseField({ fielders, cap, compact, points, positionName, selected, onChoose, origins, battingOrders, showVacant, showOrders }: {
   compact?: boolean;
   showOrders?: boolean;
-  onSwapOrder?: (from:string, to:string) => void;
-  onSelectOrder?: (pos:string) => void;
-  selectedOrder?: string;
   fielders: Record<string, Player | undefined>;
   cap: string;
   points: Record<string, { x: number; y: number }>;
@@ -141,8 +138,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
             </span>}
           </button>;
         })}
-        {showOrders && battingOrders && <BattingBadges slots={battingOrders} points={points}
-          onSwap={onSwapOrder} onSelect={onSelectOrder} selected={selectedOrder} />}
+        {showOrders && battingOrders && <BattingBadges slots={battingOrders} points={points} />}
       </div>
     </div>;
 }

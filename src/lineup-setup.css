@@ -241,12 +241,10 @@
 }
 .setup-field .field-order-badge {
   --badge-shift:clamp(17px,7.7cqw,23px);
-  touch-action:none;
   width:31px;
   margin-top:-7px;
 }
-.setup-field span.field-order-badge {touch-action:pan-y;}
-.setup-field .field-order-badge b,.setup-field .field-order-ghost { width:22px; font-size:14px; }
+.setup-field .field-order-badge b { width:22px; font-size:14px; }
 .setup-controls {padding:4px 5px 6px;}
 .setup-controls .order-position-final-actions {gap:3px;grid-template-columns:1fr 1.42fr 1fr;}
 .setup-controls .order-position-final-actions button { min-height:36px; padding:0 1px; font-size:14px; white-space:nowrap; border-radius:7px; }

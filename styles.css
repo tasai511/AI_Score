@@ -3991,6 +3991,15 @@ aside.lesson-coach {
 .lesson-coach > [aria-live] { min-height: 0; overflow-y: auto; pointer-events: auto; }
 .lesson-coach > header, .lesson-coach > .lesson-next { flex: none; }
 .lesson-coach > .lesson-next { align-self: flex-end; }
+/* Keep the prompt and Next together above the two roster inputs. */
+aside.lesson-coach[data-above-row] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  width: min(320px, 100vw - 24px);
+}
+.lesson-coach[data-above-row] header { grid-column: 1 / -1; }
+.lesson-coach[data-above-row] .lesson-next { align-self: center; margin-top: 0; }
 .jersey-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .jersey-actions .jersey-skip { background: #e4eee5; color: #153f3c; }
 .jersey-actions button[type=submit] { background: #186749; }
