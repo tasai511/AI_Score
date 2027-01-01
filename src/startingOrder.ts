@@ -1,7 +1,33 @@
-import { initialState, maxOrderRows } from "./data";
-import { updateLineup } from "./scoreRules";
-import type { AppState, Player } from "./types";
+import { hasPlayerInfo, hasRosterSpace, initialState, maxLineupRows, maxRosterPlayers } from "./data";
+import type { AppState, Player, TeamKey } from "./types";
 import { isLineup } from "./validateGameRecord";
+import { exchangePlayers } from "./scoreRules";
+
+export { hasRosterSpace };
+
+// Resolve only the completed number. A partial "1" may be the start of "10".
+// Reuse the reserve's identity and batting side when filling an unknown slot.
+export function enterStarterNumber(rows: Player[], slot: number, number: string): Player[] | string {
+  if (slot < 0 || slot >= 9 || !rows[slot]) return rows;
+  const current = rows[slot];
+  const value = number.normalize("NFKC").replace(/\D/g, "");
+  if (value === current.jerseyNumber) return rows;
+  if (value) {
+    const match = rows.findIndex(p => p.jerseyNumber === value);
+    if (match !== -1) {
+      if (match < 9) return "背番号 " + value + " は" + (match + 1) + "番で使用中です";
+      if (current.jerseyNumber || current.name.trim() && current.name.trim() !== rows[match].name.trim()) {
+        return "背番号 " + value + " は控えにいます。交代は帽子と控えをタップ";
+      }
+      const next = exchangePlayers(rows, slot, match);
+      // A provisional name is the same player, not an extra reserve.
+      next[match] = { ...next[match], name:"", batterBox:"right" };
+      return next;
+    }
+    if (!hasPlayerInfo(current) && !hasRosterSpace(rows)) return "名簿が満員です。控えから選んでください";
+  }
+  return rows.map((p,i) => i === slot ? { ...p, jerseyNumber: value } : p);
+}
 
 // This local preference is independent of match files and the game's live lineup.
 const key = "aiscore.startingOrder.v1";
@@ -12,24 +38,59 @@ export function ownTeamWithName(team: AppState["ownTeam"], name: string) {
   return { ...rest, name };
 }
 
-export function newGameWithStarters(): AppState {
-  const fresh = structuredClone(initialState);
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(key) || "null");
-    if (typeof saved?.name !== "string" || !isLineup(saved.rows) || saved.rows.length > maxOrderRows) return fresh;
-    fresh.ownTeam = ownTeamWithName(fresh.ownTeam, saved.name);
-    return updateLineup(fresh, "own", saved.rows, false);
-  } catch {
-    return fresh;
+// IDs are stable throughout a game. Legacy rosters may contain any subset
+// of the default slot IDs, including IDs previously assigned to substitutes.
+function padRows(rows: Player[], team: TeamKey, length: number): Player[] {
+  if (rows.length >= length) return rows;
+  const next = [...rows];
+  const ids = new Set(rows.map(p => p.rowId));
+  const prefix = team === "own" ? "own-slot-" : "opponent-";
+  for (let i = 1; next.length < length; i++) {
+    const rowId = prefix + i;
+    if (!ids.has(rowId)) next.push({ ...initialState.opponentOrder[9], rowId });
   }
+  return next;
 }
 
-// Only the explicit save action can change the lineup for future games.
+function onBench(p: Player): Player {
+  return { ...p, battingOrder: "", positionNumber: "" };
+}
+
+// Every new match starts with nine empty batting slots. A saved v219
+// starting order and a saved roster go through the same conversion.
+function newRoster(rows: Player[], team: TeamKey): Player[] {
+  const bench = rows.filter(hasPlayerInfo).map(onBench);
+  const blanks = padRows(bench, team, Math.min(maxLineupRows, 9 + bench.length + 3)).slice(bench.length);
+  return [...blanks.slice(0, 9), ...bench, ...blanks.slice(9)];
+}
+
+function validRoster(rows: unknown): rows is Player[] {
+  return isLineup(rows) && rows.length <= maxLineupRows && rows.filter(hasPlayerInfo).length <= maxRosterPlayers;
+}
+
+export function newGameWithStarters(): AppState {
+  const fresh = structuredClone(initialState);
+  let roster = fresh.ownOrder;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(key) || "null");
+    if (typeof saved?.name === "string" && validRoster(saved.rows)) {
+      fresh.ownTeam = ownTeamWithName(fresh.ownTeam, saved.name);
+      roster = saved.rows;
+    }
+  } catch { /* Unavailable storage or an invalid preference. */ }
+  fresh.ownOrder = newRoster(roster, "own");
+  fresh.opponentOrder = newRoster([], "opponent");
+  fresh.game.currentBatterJerseyNumber = "";
+  return fresh;
+}
+
+// Never remember in-game changes or the previous game's batting order.
 export function saveStartingOrder(state: AppState): boolean {
   if (state.game.gameStarted || state.game.gameEnded || state.plate.pinchHit || state.scoreLog.length ||
-      state.ownOrder.length > maxOrderRows || !isLineup(state.ownOrder)) return false;
+      !validRoster(state.ownOrder)) return false;
   try {
-    window.localStorage.setItem(key, JSON.stringify({ name: state.ownTeam.name, rows: state.ownOrder }));
+    const rows = newRoster(state.ownOrder, "own");
+    window.localStorage.setItem(key, JSON.stringify({ name: state.ownTeam.name, rows }));
     return true;
   } catch {
     return false;
@@ -37,14 +98,34 @@ export function saveStartingOrder(state: AppState): boolean {
 }
 
 export function blankOwnOrder(): Player[] {
-  return initialState.opponentOrder.slice(0, initialState.ownOrder.length)
-    .map((player, index) => ({ ...player, rowId: "own-slot-" + (index + 1),
-      positionNumber: index < 9 ? String(index + 1) : "" }));
+  return newRoster([], "own");
+}
+
+export function addReserve(rows: Player[], team: TeamKey): Player[] {
+  if (rows.length >= maxLineupRows || !hasRosterSpace(rows)) return rows;
+  return padRows(rows, team, rows.length + 1);
 }
 
 export function addOwnReserve(rows: Player[]): Player[] {
-  if (rows.length >= maxOrderRows) return rows;
-  let next = rows.length + 1;
-  while (rows.some(row => row.rowId === "own-slot-" + next)) next++;
-  return [...rows, { ...initialState.opponentOrder[9], rowId: "own-slot-" + next }];
+  return addReserve(rows, "own");
+}
+
+// Returning an existing player to the bench needs a destination row even
+// when the roster has reached its cap. It never creates another player.
+export function ensureVacantReserve(rows: Player[], team: TeamKey, protectedIds?: ReadonlySet<string>): Player[] {
+  if (rows.length >= maxLineupRows ||
+      rows.slice(9).some(p => !hasPlayerInfo(p) && !protectedIds?.has(p.rowId))) return rows;
+  return padRows(rows, team, rows.length + 1);
+}
+
+// Expand the reserve pool once at Play Ball. Empty starter slots can refer
+// to known bench players, so don't count those people twice when allocating
+// rows for anonymous substitutes. A complete order still needs just 21 rows.
+export function prepareForPlay(rows: Player[], team: TeamKey = rows[0]?.rowId.startsWith("opponent-") ? "opponent" : "own"): Player[] {
+  const starters = rows.slice(0, 9).map((p, i) => ({ ...p, battingOrder: String(i + 1) }));
+  const bench = rows.slice(9).filter(hasPlayerInfo).map(onBench);
+  const extra = Math.min(bench.length, starters.filter(p => !hasPlayerInfo(p)).length);
+  const total = maxRosterPlayers + extra;
+  const blanks = rows.slice(9).filter(p => !hasPlayerInfo(p)).slice(0, Math.max(0, total - 9 - bench.length)).map(onBench);
+  return padRows([...starters, ...bench, ...blanks], team, total);
 }

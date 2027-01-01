@@ -3229,54 +3229,6 @@ i.red {
   color: var(--paper-ink);
   text-wrap: pretty;
 }
-html:has(.starter-dialog[open]) { overflow: hidden; }
-.starter-dialog {
-  width: min(500px, 100vw - 20px - 2 * var(--side-inset, 0px));
-  max-width: none;
-  max-height: calc(100dvh - var(--safe-top) - env(safe-area-inset-bottom, 0px) - 28px);
-  top: var(--safe-top);
-  bottom: env(safe-area-inset-bottom, 0px);
-  overflow: hidden;
-  padding: 0;
-  background: var(--paper);
-  color: var(--paper-ink);
-  border: 2px solid var(--paper-ink);
-  border-radius: 17px;
-  box-shadow: 0 4px var(--paper-ink);
-}
-.starter-dialog[open] { display: flex; flex-direction: column; }
-.starter-dialog::backdrop { background: rgb(10 29 34 / 55%); }
-.starter-dialog header, .starter-dialog footer { flex: none; padding: 11px 12px; }
-.starter-dialog h2 { margin: 0 0 5px; font-size: 18px; }
-.starter-dialog p { margin: 0; line-height: 1.5; font-size: 13px; }
-.starter-dialog .starter-content {
-  overflow: auto;
-  overscroll-behavior: contain;
-  min-height: 0;
-  border: 0;
-  border-block: 1px solid color-mix(in srgb, var(--paper-green) 25%, var(--paper-card));
-  border-radius: 0;
-  box-shadow: none;
-}
-.starter-dialog footer { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-.starter-dialog footer p { grid-column: 1 / -1; color: #a1241b; }
-.starter-dialog footer button {
-  min-height: 43px;
-  border-radius: 11px;
-  border: 2px solid var(--paper-ink);
-  background: var(--paper-card);
-  color: var(--paper-ink);
-  font-size: 15px;
-  font-weight: 700;
-}
-.starter-dialog .starter-apply { background: var(--paper-ink); color: var(--paper-card); }
-.starter-dialog .starter-apply:disabled { opacity: .5; }
-@media (max-height: 480px) {
-  .starter-dialog header, .starter-dialog footer { padding-block: 5px; }
-  .starter-dialog h2 { margin: 0; font-size: 16px; }
-  .starter-dialog p { font-size: 12px; }
-  .starter-dialog footer button { min-height: 36px; }
-}
 @media (max-width: 360px) {
   .starting-order-tools { gap: 4px; padding-inline: 7px; font-size: 11px; }
   .starting-order-tools .save-starting-order { min-width: 40px; }

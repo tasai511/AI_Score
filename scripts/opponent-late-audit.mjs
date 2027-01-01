@@ -1,5 +1,6 @@
 // Paired seven-inning acceptance test: one fully known opponent and one
 // progressively registered opponent. The score and event history must match.
+// --both-bench runs the same games with both starting lineups initially empty.
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
@@ -16,14 +17,17 @@ async function load(name){
 }
 const {initialState}=await load('data');
 const r=await load('scoreRules');
-const {previewDefense,pendingFielders,availableBench,observeUnlinkedOpponentPitcher}=await load('defense');
+const {previewDefense,pendingFielders,availableBench,observeUnlinkedOpponentPitcher,observeUnlinkedPitcher}=await load('defense');
 const {defenseRevisions}=await load('defenseRevision');
 const {reviseDefense}=await load('orderCorrection');
-const {getStarters,correctStarters,registerOpponentPlayer,opponentRegistration,editPlayerInfo}=await load('starterCorrection');
+const {getStarters,correctStarters,registerOpponentPlayer,opponentRegistration,editPlayerInfo,
+  registerStarterFromBench,starterBench}=await load('starterCorrection');
 await load('sample');
 const {stripScoreLog,saveGame,loadGame}=await load('persistence');
 const {isGameRecord}=await load('validateGameRecord');
 const {parseGameFile,exportGame}=await load('gameTransfer');
+const {newGameWithStarters,prepareForPlay}=await load('startingOrder');
+const bothBench=process.argv.includes('--both-bench');
 const evidence=process.env.DREAM_SCORE_AUDIT_DIR;
 if(evidence)mkdirSync(evidence,{recursive:true});
 const clone=structuredClone;
@@ -49,6 +53,7 @@ const cases=[
 ];
 function rng(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32}}
 function order(s){return s.opponentOrder.slice(0,9).map(p=>[p.jerseyNumber,p.positionNumber,p.name]);}
+function ownNine(s){return s.ownOrder.slice(0,9).map(p=>[p.rowId,p.jerseyNumber,p.positionNumber,p.name,p.batterBox]);}
 function bareOrder(s){return s.opponentOrder.slice(0,9).map(p=>[p.jerseyNumber,p.positionNumber]);}
 function info(p){return p&&[p.jerseyNumber,p.positionNumber,p.playerName]}
 function events(s){
@@ -68,7 +73,12 @@ function rec(s){
  let start=snap(s);return {state:s,openingOrders:clone({ownOrder:s.ownOrder,opponentOrder:s.opponentOrder}),preAtBatSnapshots:[],currentAtBatStartSnapshot:start};
 }
 function start(config,known){
- let s=clone(initialState);s.ownTeam.battingSide=config.side;
+ const s=bothBench&&!known?newGameWithStarters():clone(initialState);
+ s.ownTeam.battingSide=config.side;
+ if(bothBench){
+  s.ownOrder=prepareForPlay(s.ownOrder,'own');
+  s.opponentOrder=prepareForPlay(s.opponentOrder,'opponent');
+ }
  s.opponentOrder=s.opponentOrder.map((p,i)=>({...p,battingOrder:i<9?String(i+1):'',...(known&&i<9?{positionNumber:pos[i],jerseyNumber:num(p.rowId),name:name(i)}:{})}));
  s.game.gameStarted=true;return rec(s);
 }
@@ -96,7 +106,28 @@ function run(config,seed){
  const issues=[], actions=[], counts={pitch:0,PA:0,opponentPA:0,PH:0,PR:0,defense:0,pitchChange:0,reg:0,reloads:0};
  const fail=(type,detail)=>{if(!issues.some(i=>i.type===type))issues.push({type,...detail});};
  const mark=(type,detail)=>actions.push({at:truth.state.scoreLog.length,inning:truth.state.game.inning,half:truth.state.game.half,type,...detail});
- function pair(play){ const before=truth.state.scoreLog.length;commit(truth,play);commit(late,play);
+ // A team defending first can identify its pitcher before knowing the batting
+ // order. Register each starter through the same picker as their first at-bat.
+ function observeOwnTeam(){
+  if(r.getBattingTeamKey(late.state)!=='own'){
+   if(!late.state.game.currentPitcherJerseyNumber)
+    late.state=observeUnlinkedPitcher(late.state,'own',r.pitcherNumber(truth.state));
+   return;
+  }
+  const i=late.state.game.battingOrder-1,slot=late.state.ownOrder[i];
+  if(slot.name||slot.jerseyNumber)return;
+  const starter=truth.state.ownOrder[i];
+  const choice=starterBench(late.state,'own').find(p=>p.rowId===starter.rowId);
+  if(!choice)throw Error('Own starter missing from bench at slot '+(i+1));
+  const picked=registerStarterFromBench(late,'own',slot.rowId,choice.rowId,starter.positionNumber);
+  if(picked.conflict)throw Error(picked.conflict);
+  late=picked.record;
+  counts.ownStarters=(counts.ownStarters??0)+1;
+  mark('register own starter',{slot:i+1,id:choice.rowId});
+ }
+ function pair(play){
+  if(bothBench)observeOwnTeam();
+  const before=truth.state.scoreLog.length;commit(truth,play);commit(late,play);
   counts.pitch++;if(truth.state.scoreLog.length>before){counts.PA++;if(truth.state.scoreLog.at(-1).teamKey==='opponent')counts.opponentPA++;}
   if(!same(stateSummary(truth.state),stateSummary(late.state)))fail('GAME_STATE_CHANGED',{at:before,expected:stateSummary(truth.state),actual:stateSummary(late.state)});
  }
@@ -257,6 +288,11 @@ function run(config,seed){
  // Compare scores and all play marks, player identity, pitch ownership, batting and pitching results.
  const actual=late.state,expected=truth.state;
  if(!same(stateSummary(actual),stateSummary(expected)))fail('FINAL_GAME_STATE',{expected:stateSummary(expected),actual:stateSummary(actual)});
+ if(bothBench){
+  if(counts.ownStarters!==9||!same(ownNine(actual),ownNine(expected)))
+   fail('OWN_STARTERS',{count:counts.ownStarters,expected:ownNine(expected),actual:ownNine(actual)});
+  if(actual.lineupChanges?.some(c=>c.team==='own'))fail('SPURIOUS_STARTING_SUBSTITUTION',{});
+ }
  const finalExpected=bareOrder(expected),finalActual=bareOrder(actual);
  if(!same(finalExpected,finalActual))fail('FINAL_LINEUP',{expected:finalExpected,actual:finalActual});
  const starters=getStarters(late,'opponent').slice(0,9).map(p=>[p.jerseyNumber,p.positionNumber,p.name]);
@@ -268,9 +304,10 @@ function run(config,seed){
   const A=keySummary(a),E=keySummary(e);
   // Compare all non-identity marks, and identity separately for clear diagnostics.
   if(!same(A.key,E.key)||!same(A.marks,E.marks)||A.hitType!==E.hitType)fail('PLAY_MARKS_CHANGED',{i,expected:E,actual:A});
-  if(e.teamKey==='opponent'){
+  if(bothBench||e.teamKey==='opponent'){
    if(!same(A.batter,E.batter)||!same(A.pinch,E.pinch))fail('BATTER_IDENTITY_OR_POSITION',{i,expected:[E.batter,E.pinch],actual:[A.batter,A.pinch]});
-  }else if(!same(A.pitches,E.pitches)||!same(A.outs,E.outs))fail('PITCHER_ATTRIBUTION',{i,expected:[E.pitches,E.outs],actual:[A.pitches,A.outs]});
+  }
+  if((bothBench||e.teamKey==='own')&&(!same(A.pitches,E.pitches)||!same(A.outs,E.outs)))fail('PITCHER_ATTRIBUTION',{i,expected:[E.pitches,E.outs],actual:[A.pitches,A.outs]});
  }
  const T=rowStats(expected,'own'),L=rowStats(actual,'own');
  if(!same(T,L))fail('PITCHING_TOTALS',{expected:T,actual:L});
@@ -281,6 +318,7 @@ function run(config,seed){
  const pending=pendingFielders(actual,'opponent');if(pending.size)fail('UNRESOLVED_DEFENSE',{pending:[...pending]});
  for(let i=0;i<truth.preAtBatSnapshots.length;i++){
   const e=truth.preAtBatSnapshots[i],a=late.preAtBatSnapshots[i];if(!a){fail('MISSING_SNAPSHOT',{i});continue;}
+  if(bothBench&&!same(ownNine(e),ownNine(a)))fail('OWN_ORDER_HISTORY',{i,expected:ownNine(e),actual:ownNine(a)});
   if(!same(bareOrder(e),bareOrder(a)))fail('HISTORICAL_LINEUP',{i,expected:bareOrder(e),actual:bareOrder(a)});
   if(r.getBattingTeamKey(e)==='own'&&r.pitcherNumber(e)!==r.pitcherNumber(a))fail('HISTORICAL_PITCHER',{i,expected:r.pitcherNumber(e),actual:r.pitcherNumber(a)});
   const runners=s=>Object.entries(s.game.runners).map(([b,p])=>[b,p?.battingOrder,p?.jerseyNumber]);
@@ -308,7 +346,8 @@ function run(config,seed){
  }catch(e){fail('EXECUTION_ERROR',{error:String(e),stack:e.stack?.slice(0,1500)});}
  return {config,seed,counts,issues,actions};
 }
-const onlyChain=process.argv.includes('--reserve-chain'),progressiveChain=process.argv.includes('--reserve-chain-progressive'),count=onlyChain||progressiveChain?0:Number(process.argv[2]??48),results=[];
+const countArg=process.argv.slice(2).find(arg=>arg!=='--both-bench');
+const onlyChain=process.argv.includes('--reserve-chain'),progressiveChain=process.argv.includes('--reserve-chain-progressive'),count=onlyChain||progressiveChain?0:Number(countArg??48),results=[];
 for(let i=0;i<count;i++){
  let config=i<cases.length?cases[i]:{...cases[2+(i%9)],name:'組合せ '+(i+1),side:i%2?'top':'bottom',rate:[0,.25,.5,.75,1][i%5],varied:true};
  if(i>=cases.length){let positions=['1','2','3','4','5','6','7','8','9'],rand=rng(i*813);for(let j=positions.length-1;j>0;j--){let k=Math.floor(rand()*(j+1));[positions[j],positions[k]]=[positions[k],positions[j]];}config.positions=positions;}
@@ -318,7 +357,7 @@ for(let i=0;i<count;i++){
 // All 16 combinations of incomplete registration for two successive
 // reserves, both for pitcher and a non-pitcher. No opponent batting positions
 // are pre-entered. Some cases also learn information during the game.
-if(onlyChain||progressiveChain||process.argv[2]===undefined){
+if(onlyChain||progressiveChain||countArg===undefined){
  for(const rate of (progressiveChain?[.65]:onlyChain?[0]:[0,.65]))for(const field of [1,3])for(let a=0;a<4;a++)for(let b=0;b<4;b++){
   const config={name:'連続控え交代 '+field+' '+a+'→'+b+' 登録率'+rate,kind:'reserveChain',side:(a+b+field)%2?'top':'bottom',
    rate,positions:['6','2','8','1','5','3','7','4','9'],chainField:field,reserveMasks:[a,b]};

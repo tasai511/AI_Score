@@ -1,7 +1,6 @@
 import { useMarks } from "./preferences";
 import { useLayoutEffect, useRef } from "react";
 import { bindSingleTap } from "./singleTap";
-import { initialState } from "./data";
 import type { AppState, BatterBox, RunnerDestination, TabKey } from "./types";
 
 const confirm = ".plate-confirm-button";
@@ -15,10 +14,11 @@ const intro = {
 } satisfies Record<TabKey, Instruction>;
 
 const steps = {
-  roster: [".own-order .order-header", "自チームのオーダーを決めよう", "チーム名や選手は自由に変更できます。背番号に加えて、名前・守備位置・打席（右・左）も登録しておくと便利です。試合前に「保存」をタップすると、次の試合でもこのオーダーを使えます。"],
-  swap: [`.own-order [data-order-row="${initialState.ownOrder[1].rowId}"] .order-drag-handle`, "2番の選手を1番にしよう", "6つの点か打順の数字を押さえて、上下に動かしてみましょう。最後に1番の行で指を離すと、次に進みます。"],
-  reviewOrder: [".own-order [data-order-row]:nth-child(3)", "打順が入れ替わりました", "1番と2番の名前を確認したら、「次へ」をタップしましょう。"],
-  opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "守備は「＋」をタップし、グラウンドの帽子からまとめて設定して確定できます。わからなければ空欄で構いません。今回は3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
+  roster: [".setup-board", "オーダーを組もう", "守備位置の帽子と、控え選手の左にある上向きマークをタップします。選んだ順に左の打順表が埋まります。下の一覧で「控え」と「スタメン」を切り替えて、選手情報を編集できます。"],
+  swap: ['button[data-batting-slot="2"]', "打順だけを入れ替えよう", "センターの横の黄色い「2」を、一塁手の横の黄色い「1」までドラッグしましょう。数字を順にタップしても交換できます。"],
+  confirmOrder: ['.setup-controls .order-position-confirm', "守備はそのままです", "センターが1番、一塁手が2番になりました。「確定」をタップしましょう。"],
+  reviewOrder: [".setup-starters [data-slot='2']", "打順が入れ替わりました", "左の表でも、行をドラッグするか2人を順にタップすると打順を交換できます。1番と2番を確認したら「次へ」をタップしましょう。"],
+  opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "相手チームも同じように配置できます。試合中に補っても構いません。下の「スタメン」で3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
   order: ['[data-tab="score"]', "背番号だけで登録できました", "名前・背番号・打席は、試合中も試合後もオーダー画面で直接変更できます。今回は自チームが先攻です。「スコア入力」をタップしましょう。"],
   playBall: [".play-ball-button", "試合を始めよう", "「プレイボール」でスタメンが確定します。最初の打順や守備位置は、試合後もオーダー画面の「スタメン訂正」で直せます。交代の記録はそのままです。"],
   strike: [".pitch-buttons .looking", "最初の1球", "1番バッターはバットを振らずにストライク。下の「見逃し」をタップしましょう。"],
@@ -55,7 +55,7 @@ const steps = {
   selectPitcher: ['[data-defense-position="1"]', "ピッチャーとセンターを入れ替えよう", "まず「1」の帽子をタップしましょう。"],
   selectCenter: ['[data-defense-position="8"]', "次はセンター", "センターの帽子「8」をタップしましょう。打順はそのままで、2人の守備位置が入れ替わります。"],
   selectLeft: ['[data-defense-position="7"]', "続けてレフトとライトを入れ替えよう", "まだ「確定」は押さず、レフトの帽子「7」をタップしましょう。"],
-  selectRight: ['[data-defense-position="9"]', "次はライト", "控えと替えるなら「控え選手と交代」。今回は「9」の帽子をタップしましょう。"],
+  selectRight: ['[data-defense-position="9"]', "次はライト", "控えと替えるときは、下の一覧で選手の左にある上向きマークをタップします。今回は「9」の帽子をタップしましょう。"],
   confirmDefense: [".defense-confirm", "守備交代をまとめて記録", "帽子を結ぶ矢印で2組の入れ替えを確認し、「確定」をタップしましょう。"],
   foulFly: [".foul-zone-right", "今度はファウルフライ", "相手の1番が一塁線の外にフライを打ちました。まず、一塁線の外側にあるサークルをタップしましょう。"],
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
@@ -106,7 +106,7 @@ const steps = {
 export type OutputLesson = "runnerWP" | "note" | "explain" | "pdf" | "finish";
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: OutputLesson, orderStep: "roster" | "swap" | "reviewOrder" | "opponent" | "order",
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: OutputLesson, orderStep: "roster" | "swap" | "confirmOrder" | "reviewOrder" | "opponent" | "order",
   dialog: string | null, defense: { count: number; selected: string } | undefined, confirming: boolean, gameSetVisible: boolean): keyof typeof steps {
   // A catch tried on a ground ball is not the out at first.
   const baseOuts = pendingOuts.filter(out => !out.flyOut).length;
@@ -279,7 +279,10 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       const first = step === "reviewOrder" ? el?.previousElementSibling?.getBoundingClientRect() : null;
       // The name badge extends outside the cap button. Include it in the spotlight.
       const badge = el?.querySelector(".defense-label")?.getBoundingClientRect();
-      const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top)
+      const drop = step === "swap" ? document.querySelector('[data-batting-slot="1"]')?.getBoundingClientRect() : null;
+      const r = drop && rect ? new DOMRect(Math.min(rect.left,drop.left), Math.min(rect.top,drop.top),
+          Math.max(rect.right,drop.right)-Math.min(rect.left,drop.left), Math.max(rect.bottom,drop.bottom)-Math.min(rect.top,drop.top))
+        : first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top)
         : badge?.height && rect ? new DOMRect(Math.min(rect.left, badge.left), rect.top,
           Math.max(rect.width, badge.width), Math.max(rect.bottom, badge.bottom) - rect.top)
         : rect;
@@ -301,9 +304,9 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           const height = visibleBottom - visibleTop;
           // In split view the other column leaves the active controls accessible.
           const splitEntry = landscape.matches && (editing || sheetTarget);
-          const rightColumn = sheetTarget && r.left < innerWidth - r.right;
+          const rightColumn = (sheetTarget || step === "opponent") && r.left < innerWidth - r.right;
           const space = editing ? innerWidth / 2 : Math.max(r.left, innerWidth - r.right);
-          const defenseDialog = el?.closest(".defense-editor");
+          const defenseDialog = el?.closest(".order-position-dialog");
           const other = defenseDialog && getComputedStyle(defenseDialog).display === "grid"
             ? defenseDialog.querySelector(el?.closest(".defense-ground") ? ".defense-controls" : ".defense-ground")?.getBoundingClientRect()
             : splitEntry
@@ -463,8 +466,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (call?.contains(node) && node.closest(".play-decision-actions button") &&
           (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
-      if (!introTab && step === "swap" && node.closest(".order-batting")?.previousElementSibling === target) return;
-      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && step !== "reviewOrder" && step !== "note" && step !== "runnerWP" && target?.contains(node))) return;
+      if (!introTab && step === "swap" && node.closest(`button[data-batting-slot="1"]`) && target?.getAttribute("aria-pressed") === "true") return;
+      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && step !== "roster" && step !== "reviewOrder" && step !== "note" && step !== "runnerWP" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };

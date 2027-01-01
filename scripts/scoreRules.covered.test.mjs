@@ -2713,11 +2713,66 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   } finally { delete globalThis.window; }
 }
 
-// The saved starting order is independent of active matches and their substitutions.
+// The roster travels between games. The starting nine, opponent and live
+// substitutions belong to one game only, even for pre-v220 preferences.
 {
   const {
-    addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder
+    addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder, prepareForPlay,
+    enterStarterNumber
   } = await importTypeScript("src/startingOrder.ts");
+  // Direct entry edits a batting slot, but a roster match must move the real
+  // person into it. Neither a successful edit nor a rejected edit mutates its input.
+  function enter(rows, slot, number, rejected = false) {
+    const prior = clone(rows);
+    const result = enterStarterNumber(rows, slot, number);
+    assert.deepEqual(rows, prior);
+    if (rejected) {
+      assert.equal(typeof result, "string");
+      assert.ok(result.trim());
+      return;
+    }
+    assert.ok(Array.isArray(result), String(result));
+    assert.deepEqual(result.map(p => p.rowId).sort(), prior.map(p => p.rowId).sort());
+    const normalized = number.normalize("NFKC");
+    assert.equal(result[slot].jerseyNumber, normalized);
+    assert.equal(result[slot].positionNumber, prior[slot].positionNumber);
+    assert.equal(result.filter(p => p.jerseyNumber === normalized).length, 1);
+    return result;
+  }
+  for (const team of ["own", "opponent"]) {
+    const key = team + "Order";
+    const initial = newGameWithStarters();
+    const rows = team === "own" ? blankOwnOrder() : initial.opponentOrder;
+    Object.assign(rows[9], { name: "田中", jerseyNumber: "1" });
+    Object.assign(rows[10], { name: "佐藤", jerseyNumber: "10", batterBox: "left" });
+    for (const [name, positionNumber] of [["", ""], ["", "1"], ["佐藤", "1"]]) {
+      const draft = clone(rows);
+      Object.assign(draft[4], { name, positionNumber });
+      const chosen = enter(draft, 4, positionNumber ? "10" : "１０");
+      assert.equal(chosen[4].rowId, rows[10].rowId);
+      assert.equal(chosen[4].name, "佐藤");
+      assert.equal(chosen[4].batterBox, "left");
+      assert.equal(chosen.filter(data.hasPlayerInfo).length, 2);
+      assert.ok(chosen.slice(9).some(p => p.rowId === rows[9].rowId && p.jerseyNumber === "1"));
+      const committed = rules.updateLineup(initial, team, chosen, false);
+      assert.equal(committed[key][4].battingOrder, "5");
+      assert.equal(committed.game[team === "own" ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"],
+        positionNumber ? "10" : "");
+      assert.ok(!committed.lineupChanges?.length);
+      assert.equal(prepareForPlay(committed[key], team)[4].rowId, rows[10].rowId);
+      enter(chosen, 4, "10"); // Re-entering the same number is harmless.
+      enter(chosen, 1, "10", true); // Already starting in the fifth slot.
+      enter(chosen, 4, "1", true); // Different player on the bench.
+    }
+    rows[2].name = "鈴木";
+    enter(rows, 2, "10", true);
+    const manual = enter(rows, 2, "0");
+    assert.equal(manual[2].rowId, rows[2].rowId);
+    assert.equal(manual[2].name, "鈴木");
+    const added = enter(manual, 8, "27");
+    assert.equal(added[8].rowId, rows[8].rowId);
+    assert.equal(added.filter(data.hasPlayerInfo).length, 4);
+  }
   const files = new Map();
   let full = false;
   globalThis.window = { localStorage: {
@@ -2729,39 +2784,51 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   } };
   try {
     const first = newGameWithStarters();
-    assert.deepEqual(first, data.initialState);
-    assert.ok(first.opponentOrder.every(p => !p.positionNumber));
+    const fresh = clone(first);
+    const empty = p => !p.positionNumber && !p.battingOrder && !p.name && !p.jerseyNumber;
+    const roster = rows => rows.filter(data.hasPlayerInfo).map(p => ({ ...p, positionNumber:"", battingOrder:"" }));
+    assert.ok(first.ownOrder.slice(0,9).every(empty));
+    assert.ok(first.opponentOrder.every(empty));
+    assert.deepEqual(first.ownOrder.slice(9,23), roster(data.initialState.ownOrder));
+    assert.equal(first.game.currentBatterJerseyNumber, "");
+    assert.equal(first.game.currentPitcherJerseyNumber, "");
+    assert.equal(prepareForPlay(first.opponentOrder).length, 21);
+    assert.equal(prepareForPlay(data.initialState.ownOrder).length, 21);
+    assert.equal(prepareForPlay(first.ownOrder).length, 30);
     first.opponentTeam.name = "相手の名前";
     first.opponentOrder[0].jerseyNumber = "22";
     first.ownTeam.battingSide = "bottom";
-    assert.deepEqual(newGameWithStarters(), data.initialState);
+    assert.deepEqual(newGameWithStarters(), fresh);
     assert.equal(files.size, 0);
     first.ownTeam = ownTeamWithName(first.ownTeam, "若葉クラブ");
     assert.equal(first.ownTeam.shortName, undefined);
     let rows = blankOwnOrder();
+    assert.ok(rows.every(empty));
     Object.assign(rows[0], { jerseyNumber: "0", name: "山田", batterBox: "left" });
     Object.assign(rows[2], { jerseyNumber: "17", name: "田中" });
     Object.assign(rows[9], { jerseyNumber: "21", name: "青木" });
     rows = rules.assignPosition(rows, 2, "1");
-    for (let i = rows.length; i < data.maxOrderRows; i++) rows = addOwnReserve(rows);
-    assert.equal(new Set(rows.map(p => p.rowId)).size, data.maxOrderRows);
+    for (let i = rows.length; i < data.maxLineupRows; i++) rows = addOwnReserve(rows);
+    assert.equal(new Set(rows.map(p => p.rowId)).size, data.maxLineupRows);
     assert.equal(addOwnReserve(rows), rows);
     const edited = rules.updateLineup(first, "own", rows);
-    assert.deepEqual(newGameWithStarters(), data.initialState);
+    assert.deepEqual(newGameWithStarters(), fresh);
     assert.equal(saveStartingOrder(edited), true);
     assert.equal(files.size, 1);
     assert.ok(!files.get("aiscore.startingOrder.v1").includes("相手の名前"));
     const second = newGameWithStarters();
     assert.equal(second.ownTeam.name, "若葉クラブ");
     assert.equal(second.ownTeam.battingSide, "top");
-    assert.deepEqual(second.ownOrder, edited.ownOrder);
+    assert.ok(second.ownOrder.slice(0,9).every(empty));
+    assert.deepEqual(second.ownOrder.slice(9,12), roster(edited.ownOrder));
+    assert.equal(new Set(second.ownOrder.map(p => p.rowId)).size, second.ownOrder.length);
     assert.deepEqual(second.opponentTeam, data.initialState.opponentTeam);
-    assert.deepEqual(second.opponentOrder, data.initialState.opponentOrder);
-    assert.equal(second.game.currentBatterJerseyNumber, "0");
-    assert.equal(second.game.currentPitcherJerseyNumber, "17");
+    assert.deepEqual(second.opponentOrder, fresh.opponentOrder);
+    assert.equal(second.game.currentBatterJerseyNumber, "");
+    assert.equal(second.game.currentPitcherJerseyNumber, "");
     assert.equal(second.game.gameStarted, false);
     assert.deepEqual(second.scoreLog, []);
-    const sub = rules.selectBenchBatter(second, second.ownOrder[9].rowId);
+    const sub = rules.selectBenchBatter(second, second.ownOrder[11].rowId);
     assert.equal(sub.ownOrder[0].name, "青木");
     assert.equal(saveStartingOrder(sub), false);
     const played = rules.applyPitch(second, "ball");
@@ -2773,19 +2840,91 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.deepEqual(newGameWithStarters(), second);
     full = false;
     const revised = structuredClone(second);
-    revised.ownOrder[0].name = "佐藤";
+    revised.ownOrder[9].name = "佐藤";
     assert.deepEqual(newGameWithStarters(), second);
     assert.equal(saveStartingOrder(revised), true);
-    assert.equal(newGameWithStarters().ownOrder[0].name, "佐藤");
+    assert.equal(newGameWithStarters().ownOrder[9].name, "佐藤");
     assert.equal(saveStartingOrder({ ...first, ownOrder: [] }), false);
-    assert.equal(newGameWithStarters().ownOrder[0].name, "佐藤");
+    assert.equal(newGameWithStarters().ownOrder[9].name, "佐藤");
     const key = files.keys().next().value;
+    files.set(key,JSON.stringify({name:"旧名簿", rows:data.initialState.ownOrder}));
+    const legacy = newGameWithStarters();
+    assert.equal(legacy.ownTeam.name, "旧名簿");
+    assert.deepEqual(legacy.ownOrder, fresh.ownOrder);
+    const limit = rows.map((p,i) => ({ ...p, name:i < 9 ? "" : "選手" + i, jerseyNumber:i < 9 ? "" : String(i), positionNumber:"" }));
+    assert.equal(saveStartingOrder({...fresh,ownOrder:limit}), true);
+    const complete = newGameWithStarters();
+    assert.deepEqual(complete.ownOrder.slice(9), limit.slice(9));
+    assert.equal(data.hasRosterSpace(complete.ownOrder), false);
+    assert.equal(addOwnReserve(complete.ownOrder), complete.ownOrder);
+    const fullRoster = rules.assignPosition(complete.ownOrder, 8, "6");
+    enter(fullRoster, 8, "99", true);
+    const last = enter(fullRoster, 8, fullRoster.at(-1).jerseyNumber);
+    assert.equal(last[8].rowId, fullRoster.at(-1).rowId);
+    assert.equal(last.filter(data.hasPlayerInfo).length, data.maxRosterPlayers);
+    enter(last, 0, "99", true);
+    const cleared = enterStarterNumber(last, 8, "");
+    assert.deepEqual(cleared[8], { ...last[8], jerseyNumber: "" });
+    assert.equal(enter(cleared, 8, "99")[8].rowId, last[8].rowId);
+    const assigned = rules.exchangePlayers(complete.ownOrder, 0, 9);
+    const live = prepareForPlay(assigned);
+    assert.equal(live.length, 29);
+    assert.equal(live[0].jerseyNumber, "9");
+    assert.equal(fieldEditor.availableBench({...complete,ownOrder:live},"own").length,20);
+    complete.ownOrder[0].name = "定員超過";
+    assert.equal(saveStartingOrder(complete),false);
     for (const invalid of ["{", "{}", JSON.stringify({ name:"x", rows: rows.slice(0,8) }),
-      JSON.stringify({ name:"x", rows: [...rows.slice(1), rows[1]] })]) {
+      JSON.stringify({ name:"x", rows: [...rows.slice(1), rows[1]] }),
+      JSON.stringify({ name:"x", rows:complete.ownOrder })]) {
       files.set(key, invalid);
-      assert.deepEqual(newGameWithStarters(), data.initialState);
+      assert.deepEqual(newGameWithStarters(), fresh);
     }
   } finally { delete globalThis.window; }
+
+  // Announcing a pitcher before the batting order is known must not fill
+  // the leadoff slot. The first actual change is off the bench at pitch one.
+  for (const team of ["own","opponent"]) {
+    const s = newGameWithStarters();
+    const key = team === "own" ? "ownOrder" : "opponentOrder";
+    s.game.gameStarted = true;
+    s.ownTeam.battingSide = team === "own" ? "bottom" : "top";
+    s[key] = prepareForPlay(s[key],team);
+    Object.assign(s[key][9], {name:"先発", jerseyNumber:"54"});
+    Object.assign(s[key][10], {name:"救援", jerseyNumber:"55"});
+    const named = fieldEditor.observeUnlinkedPitcher(s,team,"54");
+    const preview = fieldEditor.previewDefense(named,[]);
+    assert.equal(preview.next,named);
+    assert.equal(preview.fielders["1"].name,"先発");
+    assert.deepEqual(preview.battingOrders,{});
+    assert.ok(!named.lineupChanges?.length);
+    assert.ok(!named[key][0].jerseyNumber);
+    assert.ok(!preview.reserves.some(p=>p.jerseyNumber==="54"));
+    assert.ok(!fieldEditor.availableBench(named, team).some(p=>p.jerseyNumber==="54"));
+    const moved = fieldEditor.previewDefense(named,[{position:"1",swap:"7"}]);
+    assert.equal(moved.fielders["7"].name,"先発");
+    assert.deepEqual(moved.battingOrders,{});
+    assert.ok(moved.next.lineupChanges.every(c=>!c.before.playerRowId && !c.after.playerRowId));
+    const pitched = rules.confirmPlateAppearance(rules.applyPitch(named,"looking"));
+    const changed = fieldEditor.observeUnlinkedPitcher(pitched,team,"55");
+    assert.equal(changed.lineupChanges.length,1);
+    const change = changed.lineupChanges[0];
+    assert.equal(change.slot,0);
+    assert.equal(change.before.jerseyNumber,"54");
+    assert.equal(change.after.jerseyNumber,"55");
+    assert.equal(change.defense.pitch,1);
+    assert.deepEqual(rules.addDelivery(changed).pitchOwners,["54","55"]);
+    assert.deepEqual(fieldEditor.previewDefense(changed,[]).battingOrders,{});
+  }
+  const defense = clone(data.initialState);
+  defense.game.gameStarted = true;
+  defense.ownTeam.battingSide = "bottom";
+  const before = fieldEditor.previewDefense(defense,[]);
+  assert.equal(before.battingOrders[1],3);
+  assert.equal(before.battingOrders[8],2);
+  const after = fieldEditor.previewDefense(defense,[{position:"1",swap:"8"},{position:"8",rowId:"own-11"}]);
+  assert.equal(after.battingOrders[1],2);
+  assert.equal(after.battingOrders[8],3);
+  assert.equal(after.fielders[8].jerseyNumber,"11");
 }
 
 {
@@ -5027,3 +5166,92 @@ console.log("Compound play scoring, reversals and runner identity checks passed"
   assert.ok(!fieldEditor.previewDefense(next,[]).reserves.some(p=>[ph,first].includes(p.rowId)));
 }
 console.log("Sequential anonymous substitution identities passed");
+
+// Identifying a starter after Play Ball is registration, even if the player
+// is still listed on the bench and already reached base as an unknown batter.
+{
+  const { newGameWithStarters, prepareForPlay } = await importTypeScript("src/startingOrder.ts");
+  const { canRegisterStarter, starterBench, registerStarterFromBench, registerOpponentPlayer,
+    opponentRegistration, getStarters } = await importTypeScript("src/starterCorrection.ts");
+  for (const team of ["own", "opponent"]) {
+    const key = team + "Order";
+    const start = newGameWithStarters();
+    start.game.gameStarted = true;
+    start.ownTeam.battingSide = team === "own" ? "top" : "bottom";
+    start[key] = prepareForPlay(start.ownOrder, team);
+    const [slot, next, third, fourth] = start[key];
+    const arm = start[key][11], relief = start[key][12];
+    const record = (state, ...starts) => ({
+      state, openingOrders: { ownOrder: start.ownOrder, opponentOrder: start.opponentOrder },
+      preAtBatSnapshots: starts.map(snapshotState), currentAtBatStartSnapshot: snapshotState(state)
+    });
+    const hit = confirmLoggedPlate(rules.advanceRunner({ ...start, plate:rules.addDelivery(start) }, "batter", "hit", "8"));
+    const added = registerStarterFromBench(record(hit, start), team, slot.rowId, arm.rowId, "1", [start, hit]);
+    assert.equal(added.conflict, undefined);
+    assert.equal(added.record.state.scoreLog[0].playerRowId, arm.rowId);
+    assert.equal(added.record.state.scoreLog[0].unregisteredId, undefined);
+    assert.equal(added.record.state.scoreLog[0].pinchHitFor, undefined);
+    assert.equal(added.history[1].game.runners.first.name, arm.name);
+    assert.equal(getStarters(added.record, team)[0].rowId, arm.rowId);
+    assert.ok(!added.record.state.lineupChanges?.length);
+    assert.equal(hit.game.runners.first.name, "");
+    assert.equal(new Set(added.record.state[key].map(p => p.rowId)).size, start[key].length);
+    const typed = registerOpponentPlayer(added.record, next.rowId, relief.jerseyNumber, "3", [], team);
+    assert.equal(typed.record.state[key][1].rowId, relief.rowId);
+    assert.equal(registerOpponentPlayer(typed.record, third.rowId, relief.jerseyNumber, "", [], team).record, typed.record);
+    const unknown = start[key].slice(9).find(p => !data.hasPlayerInfo(p));
+    const ph = rules.selectBenchBatter(start, unknown.rowId);
+    const pr = rules.selectBenchRunner(hit, "first", unknown.rowId);
+    for (const s of [ph,pr]) {
+      assert.ok(!canRegisterStarter(s,team,unknown.rowId));
+      assert.ok(registerStarterFromBench(record(s), team, unknown.rowId, arm.rowId, "1").conflict);
+    }
+    const full = clone(start);
+    full[key].slice(9).forEach((p,i) => { if (!data.hasPlayerInfo(p)) p.jerseyNumber = String(50+i); });
+    assert.ok(opponentRegistration(full, slot, "98", "", team).warning);
+    assert.ok(!opponentRegistration(full, slot, arm.jerseyNumber, "", team).warning);
+
+    // The first pitcher's number alone doesn't establish a batting slot.
+    // Both a swap and a substitution can happen before the slot is learned.
+    const fielding = clone(start);
+    fielding.ownTeam.battingSide = team === "own" ? "bottom" : "top";
+    const strike = s => rules.confirmPlateAppearance(rules.applyPitch(s,"looking"));
+    const firstPitch = strike(fieldEditor.observeUnlinkedPitcher(fielding, team, arm.jerseyNumber));
+    const observed = registerStarterFromBench(record(firstPitch), team, third.rowId, arm.rowId, "");
+    assert.equal(observed.record.state[key][2].positionNumber, "1");
+    assert.equal(observed.record.state[key][0].jerseyNumber, "");
+    assert.ok(!observed.record.state.lineupChanges?.length);
+    const moved = fieldEditor.previewDefense(firstPitch, [{ position:"1", swap:"5" }]).next;
+    const known = registerStarterFromBench(record(strike(moved)), team, third.rowId, arm.rowId, "5");
+    const both = registerStarterFromBench(known.record, team, fourth.rowId, relief.rowId, "1");
+    assert.equal(getStarters(both.record, team)[2].positionNumber, "1");
+    assert.equal(both.record.state[key][2].positionNumber, "5");
+    assert.deepEqual(both.record.state.plate.pitchOwners, [arm.jerseyNumber, relief.jerseyNumber]);
+    // Learning who left the mound must not give the starter any of an
+    // unidentified pitcher's deliveries in later plate appearances.
+    const firstOut = confirmLoggedPlate(rules.applyPitch(strike(moved), "looking"));
+    const secondOut = confirmLoggedPlate(rules.applyPitch(strike(strike(firstOut)), "looking"));
+    const late = registerStarterFromBench(record(secondOut, fielding, firstOut), team, third.rowId, arm.rowId, "5");
+    assert.deepEqual(late.record.state.scoreLog.map(e => e.pitchOwners), [[arm.jerseyNumber, "", ""], ["", "", ""]]);
+    const named = registerStarterFromBench(late.record, team, fourth.rowId, relief.rowId, "1");
+    assert.deepEqual(named.record.state.scoreLog[1].pitchOwners, Array(3).fill(relief.jerseyNumber));
+    // A third baseman moves to the mound, is identified there, and is
+    // relieved before the original third baseman's batting slot is known.
+    const observedSecond = fieldEditor.observeUnlinkedPitcher(moved, team, relief.jerseyNumber);
+    const closer = start[key][13];
+    const replaced = fieldEditor.observeUnlinkedPitcher(strike(observedSecond), team, closer.jerseyNumber);
+    const chain = registerOpponentPlayer(record(replaced), fourth.rowId, closer.jerseyNumber, "1", [], team);
+    assert.equal(getStarters(chain.record, team)[3].rowId, relief.rowId);
+    assert.equal(getStarters(chain.record, team)[3].positionNumber, "5");
+    assert.equal(chain.record.state[key][3].rowId, closer.rowId);
+    const changed = fieldEditor.observeUnlinkedPitcher(firstPitch, team, relief.jerseyNumber);
+    assert.ok(!starterBench(changed, team).some(p => p.rowId === arm.rowId || p.rowId === relief.rowId));
+    const linked = registerOpponentPlayer(record(strike(changed)), third.rowId, relief.jerseyNumber, "1", [], team);
+    assert.equal(getStarters(linked.record, team)[2].rowId, arm.rowId);
+    assert.equal(linked.record.state[key][2].rowId, relief.rowId);
+    assert.deepEqual(linked.record.state.plate.pitchOwners, [arm.jerseyNumber, relief.jerseyNumber]);
+    assert.deepEqual(linked.record.state.lineupChanges.map(c => [c.slot,c.before.playerRowId,c.after.playerRowId]),
+      [[3,arm.rowId,relief.rowId]]);
+  }
+}
+console.log("Late registration of rostered starters passed");

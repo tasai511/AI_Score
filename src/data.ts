@@ -18,6 +18,18 @@ const ownPlayers: Omit<Player, "rowId" | "batterBox">[] = [
 ];
 
 export const maxOrderRows = 21;
+// A roster still has 21 players. Nine extra row IDs let the batting slots
+// stay anonymous until those same players are identified at the plate.
+export const maxRosterPlayers = maxOrderRows;
+export const maxLineupRows = 9 + maxRosterPlayers;
+
+export function hasPlayerInfo(p: Player) {
+  return !!(p.jerseyNumber.trim() || p.name.trim());
+}
+
+export function hasRosterSpace(rows: Player[]) {
+  return rows.filter(hasPlayerInfo).length < maxRosterPlayers;
+}
 
 function getDefaultBatterBox(jerseyNumber: string): BatterBox {
   return ["10", "11", "13", "14"].includes(jerseyNumber) ? "left" : "right";

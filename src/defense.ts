@@ -1,4 +1,4 @@
-import { maxOrderRows } from "./data";
+import { hasPlayerInfo, hasRosterSpace, maxOrderRows } from "./data";
 import { batterRecord, getBattingTeamKey, updateLineup } from "./scoreRules";
 import type { AppState, BatterRecord, LineupChange, Player, TeamKey } from "./types";
 
@@ -18,7 +18,7 @@ export function pendingFielders(state: Pick<AppState, "lineupChanges">, team: Te
 // A blank row which already appeared in the game is a former player, not
 // an empty registration slot. Keep identities distinct even across batting
 // and fielding substitutions. Named/numbered former players remain selectable.
-function usedPlayerIds(state: AppState, team: TeamKey) {
+export function usedPlayerIds(state: AppState, team: TeamKey) {
   const used = new Set((team === "own" ? state.ownOrder : state.opponentOrder).slice(0,9).map(p=>p.rowId));
   const add = (p?: BatterRecord) => { const id=p?.playerRowId || p?.unregisteredId; if(id)used.add(id); };
   for (const c of state.lineupChanges ?? []) if(c.team===team) { add(c.before);add(c.after); }
@@ -28,11 +28,17 @@ function usedPlayerIds(state: AppState, team: TeamKey) {
 }
 
 export function availableBench(state: AppState, team: TeamKey) {
-  const active = new Set([...pendingFielders(state, team).values()].map(p => p.playerRowId));
+  const pending = [...pendingFielders(state, team).values()];
+  const active = new Set(pending.map(p => p.playerRowId));
+  const numbers = new Set(pending.map(p => p.jerseyNumber));
+  numbers.add(team === "own" ? state.game.currentPitcherJerseyNumber : state.game.currentOpponentPitcherJerseyNumber);
+  const order = team === "own" ? state.ownOrder : state.opponentOrder;
+  const space = hasRosterSpace(order);
   const used=usedPlayerIds(state,team);
   const original=getBattingTeamKey(state)===team ? state.plate.pinchHit?.original.rowId : undefined;
-  return (team === "own" ? state.ownOrder : state.opponentOrder).slice(9).filter(p =>
-    !active.has(p.rowId) && (p.name || p.jerseyNumber || !used.has(p.rowId) || p.rowId===original));
+  return order.slice(9).filter(p =>
+    !active.has(p.rowId) && (!p.jerseyNumber || !numbers.has(p.jerseyNumber)) &&
+    (hasPlayerInfo(p) || (space && !used.has(p.rowId)) || p.rowId === original));
 }
 
 type Assignment = { slot: number; pendingId: string; before: BatterRecord; player?: Player };
@@ -59,11 +65,16 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
   // identity to a new anonymous substitute, including within the same draft.
   const used = usedPlayerIds(state,team);
   function choices() {
-    const active = new Set(Object.values(hats).map(h => h.player?.rowId));
-    const bench = order.slice(9).filter(p => !active.has(p.rowId) &&
-      (p.name || p.jerseyNumber || !used.has(p.rowId)));
-    if (order.length < maxOrderRows && !bench.some(p => !p.name && !p.jerseyNumber)) {
-      bench.push({ rowId: team + "-reserve-" + order.length, battingOrder:"", positionNumber:"", name:"", jerseyNumber:"", batterBox:"right" });
+    const occupants = Object.values(hats);
+    const active = new Set(occupants.map(h => h.player?.rowId));
+    const observed = new Set(occupants.filter(h => !h.player).map(h => h.before.jerseyNumber));
+    const space = hasRosterSpace(order);
+    const bench = order.slice(9).filter(p => !active.has(p.rowId) && (!p.jerseyNumber || !observed.has(p.jerseyNumber)) &&
+      (hasPlayerInfo(p) || (space && !used.has(p.rowId))));
+    if (space && order.length < maxOrderRows && !bench.some(p => !hasPlayerInfo(p))) {
+      let n = order.length;
+      while (order.some(p => p.rowId === team + "-reserve-" + n)) n++;
+      bench.push({ rowId: team + "-reserve-" + n, battingOrder:"", positionNumber:"", name:"", jerseyNumber:"", batterBox:"right" });
     }
     return bench;
   }
@@ -98,13 +109,20 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
     place.player = incoming;
   }
   const fielders: Record<string, Player | undefined> = {};
+  const battingOrders: Record<string, number> = {};
   const anonymous: LineupChange[] = [];
   for (const positionNumber of positions) {
     const { slot, before, pendingId, player } = hats[positionNumber];
-    if (player) fielders[positionNumber] = { ...player, positionNumber };
-    else if (before.jerseyNumber) fielders[positionNumber] = { rowId:pendingId, name:"", battingOrder:"",
-      positionNumber, jerseyNumber:before.jerseyNumber, batterBox:before.batterBox };
+    if (player) fielders[positionNumber] = { ...player, positionNumber, battingOrder: slot >= 0 ? String(slot + 1) : "" };
+    else if (before.jerseyNumber) {
+      // Display a known pitcher's name without assigning a slot or recording
+      // a substitution. The pending lineage is linked at their first at-bat.
+      const known = order.slice(9).find(p => p.jerseyNumber === before.jerseyNumber);
+      fielders[positionNumber] = known ? { ...known, positionNumber } : { rowId:pendingId, name:"", battingOrder:"",
+        positionNumber, jerseyNumber:before.jerseyNumber, batterBox:before.batterBox };
+    }
     if (slot >= 0) {
+      battingOrders[positionNumber] = slot + 1;
       order[slot] = { ...order[slot], positionNumber };
     } else if (before.positionNumber !== positionNumber || player?.rowId !== before.playerRowId) {
       anonymous.push({ team, slot:0, pendingId, before, at:state.scoreLog.length,
@@ -119,17 +137,40 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
   next.game[own ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"] = fielders["1"]?.jerseyNumber ?? "";
   const changed = (next.lineupChanges?.length ?? 0) > (state.lineupChanges?.length ?? 0);
   if (moves.length && !changed && !error) error = "守備位置が元に戻っています。";
-  return { fielders, reserves:choices(), error, next:changed && !error && state.game.gameStarted && !state.game.gameEnded ? next : state };
+  return { fielders, battingOrders, reserves:choices(), error, next:changed && !error && state.game.gameStarted && !state.game.gameEnded ? next : state };
+}
+
+// The pitcher's shortcut must record both halves of a field swap even
+// when one of the players has no batting slot yet. Use row IDs so this
+// works for a named player without a jersey number as well.
+export function swapPendingPitcher(state: AppState, team: TeamKey, player: Player) {
+  if (!state.game.gameStarted || state.game.gameEnded || team === getBattingTeamKey(state)) return;
+  const { fielders, battingOrders } = previewDefense(state, []);
+  const from = positions.find(pos => fielders[pos]?.rowId === player.rowId);
+  if (!from || from === "1" || !fielders["1"] || (battingOrders["1"] && battingOrders[from])) return;
+  return previewDefense(state, [{ position:"1", swap:from }]).next;
 }
 
 // Record a new pitcher without guessing their batting slot. The first
 // observation is registration; a subsequent different number is a substitution.
-export function observeUnlinkedOpponentPitcher(state:AppState,number:string):AppState {
-  const previous=state.game.currentOpponentPitcherJerseyNumber;
-  if(!previous || previous===number || !state.game.gameStarted || state.game.gameEnded)
-    return {...state,game:{...state.game,currentOpponentPitcherJerseyNumber:number}};
-  const choices=previewDefense(state,[]).reserves;
-  const reserve=choices.find(p=>p.jerseyNumber===number)??choices.find(p=>!p.jerseyNumber&&!p.name);
-  if(!reserve)return state;
-  return previewDefense(state,[{position:"1",rowId:reserve.rowId,jerseyNumber:number}]).next;
+export function observeUnlinkedPitcher(state: AppState, team: TeamKey, number: string): AppState {
+  const key = team === "own" ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber";
+  if (!number || number === state.game[key] || state.game.gameEnded) return state;
+  if (!state.game.gameStarted)
+    return { ...state, game: { ...state.game, [key]: number } };
+  if (getBattingTeamKey(state) === team) return state;
+  const { reserves, fielders } = previewDefense(state, []);
+  // An observed starter can move to another position and pitch again
+  // before the batting order or the interim pitcher's number is known.
+  const active = Object.entries(fielders).find(([, p]) => p?.jerseyNumber === number);
+  if (active) return previewDefense(state, [{ position: "1", swap: active[0] }]).next;
+  if (!state.game[key] && !fielders["1"])
+    return { ...state, game: { ...state.game, [key]: number } };
+  const reserve = reserves.find(p => p.jerseyNumber === number) ?? reserves.find(p => !hasPlayerInfo(p));
+  if (!reserve) return state;
+  return previewDefense(state, [{ position: "1", rowId: reserve.rowId, jerseyNumber: number }]).next;
+}
+
+export function observeUnlinkedOpponentPitcher(state: AppState, number: string): AppState {
+  return observeUnlinkedPitcher(state, "opponent", number);
 }
