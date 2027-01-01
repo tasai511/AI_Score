@@ -44,7 +44,7 @@ type ViewProps = {
   starterCorrection?: StarterCorrection;
   updateOrderValue: (team:TeamKey, rowId:string, field:PlayerInfoField, value:string) => void;
   onAddReserve?: (team:TeamKey) => void;
-  onColor: (team: TeamKey) => void;
+  onColor?: (team: TeamKey) => void;
   practiceStep?: OrderLesson;
   onStep: (step: OrderLesson) => void;
 };
@@ -359,8 +359,9 @@ function OrderBoard(props: ViewProps & {
   }
   return <section className={"order-team "+team+"-order"} role="tabpanel" aria-label={club+"オーダー"}>
     <header>
-      <button type="button" className="team-color-button" aria-label={club+"の帽子の色を変更"}
-        aria-haspopup="dialog" disabled={!!correction} onClick={()=>props.onColor(team)}/>
+      {props.onColor ? <button type="button" className="team-color-button" aria-label={club+"の帽子の色を変更"}
+        aria-haspopup="dialog" disabled={!!correction} onClick={()=>props.onColor?.(team)}/> :
+        <span className="team-color-button" aria-hidden="true"/>}
       <input type="text" className="team-name-input" aria-label={club+"名"} placeholder={club+"名"}
         readOnly={!!correction} value={own ? state.ownTeam.name:state.opponentTeam.name}
         onChange={e=>{setNotice("");props.onName(team,e.target.value);}}/>

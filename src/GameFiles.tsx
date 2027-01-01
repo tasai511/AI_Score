@@ -1,16 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { exportGame, importGame, readGameFile } from "./gameTransfer";
+import { capPreview, sampleUniforms } from "./appearance";
+import { sampleId } from "./sample";
 import { buildGameSummary, type GameRecord, type GameSummary } from "./persistence";
 
 export function GameResult({ game }: { game: GameSummary }) {
-  const own = { name: game.ownTeamName, score: game.ownScore, cap: "assets/cap-red.svg" };
-  const opponent = { name: game.opponentTeamName, score: game.opponentScore, cap: "assets/cap-blue.svg" };
+  const sample = game.id === sampleId;
+  const own = { name: game.ownTeamName, score: game.ownScore, cap: "assets/cap-red.svg",
+    style: sample ? {content: capPreview(sampleUniforms.own)} : undefined };
+  const opponent = { name: game.opponentTeamName, score: game.opponentScore, cap: "assets/cap-blue.svg",
+    style: sample ? {content: capPreview(sampleUniforms.opponent)} : undefined };
   const [first, second] = game.battingSide === "bottom" ? [opponent, own] : [own, opponent];
   return (
     <span className="title-game-teams">
-      <span><img src={first.cap} alt="" />{first.name}</span>
+      <span><img src={first.cap} style={first.style} alt="" />{first.name}</span>
       <span className="title-game-score"><b>{first.score}</b>–<b>{second.score}</b></span>
-      <span><img src={second.cap} alt="" />{second.name}</span>
+      <span><img src={second.cap} style={second.style} alt="" />{second.name}</span>
     </span>
   );
 }

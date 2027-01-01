@@ -37,7 +37,7 @@ export interface Team {
   id?: string;
   name: string;
   shortName?: string;
-  color: "red" | "blue";
+  color: "red" | "blue" | "black";
   colorHex: string;
   battingSide?: BattingSide;
 }

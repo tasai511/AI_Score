@@ -61,7 +61,7 @@ export function TeamColorDialog({ side, onClose }: { side: TeamKey; onClose: () 
           </label>
         ))}
       </div>
-      <p aria-live="polite">{swap ? "もう一方のチームと色が入れ替わります。" : "帽子とユニフォームの色は全試合に反映されます。"}</p>
+      <p aria-live="polite">{swap ? "もう一方のチームと色が入れ替わります。" : "帽子とユニフォームの色はサンプル以外の全試合に反映されます。"}</p>
     </div>
     {failed && <p role="alert">帽子の色を保存できませんでした。</p>}
     <footer>

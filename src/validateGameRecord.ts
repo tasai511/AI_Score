@@ -39,7 +39,7 @@ const playGroup = optional(v => text(v) || count(v));
 const droppedStrikeCause = optional(oneOf("PB", "WP", "2-3E", "2E-3"));
 
 const team: Fields<Team> = {
-  name: text, shortName: optional(text), id: optional(text), color: oneOf("red", "blue"),
+  name: text, shortName: optional(text), id: optional(text), color: oneOf("red", "blue", "black"),
   colorHex: text, battingSide: optional(side)
 };
 const player = shape<Player>({

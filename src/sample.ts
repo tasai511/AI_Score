@@ -102,8 +102,8 @@ export function preparePracticeRelay(state: AppState): AppState {
 // Replay through the same rules as a live game so every cell remains editable.
 export function createSample(): GameRecord {
   let s = structuredClone(initialState);
-  s.ownTeam = { name: "埼玉西武ライオンズ", shortName: "西武", color: "blue", colorHex: "#223c65", battingSide: "top" };
-  s.opponentTeam = { name: "阪神タイガース", shortName: "阪神", color: "red", colorHex: "#b48400" };
+  s.ownTeam = { name: "埼玉西武ライオンズ", shortName: "西武", color: "blue", colorHex: "#255aaf", battingSide: "top" };
+  s.opponentTeam = { name: "阪神タイガース", shortName: "阪神", color: "black", colorHex: "#394253" };
   s.ownOrder = lineup("own", lions);
   s.opponentOrder = lineup("opponent", tigers);
   const openingOrders = structuredClone({ ownOrder: s.ownOrder, opponentOrder: s.opponentOrder });

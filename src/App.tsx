@@ -5,7 +5,8 @@ import { buildDefensePreview, applyDefenseInfo, type DefenseInfoEdit } from "./d
 import { availableBench, pendingFielders, previewDefense, observeUnlinkedPitcher, swapPendingPitcher, type DefenseDraft } from "./defense";
 ﻿import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SettingsButton, TeamColorDialog } from "./Settings";
-import { useMarks } from "./preferences";
+import { useGameAppearance, useMarks } from "./preferences";
+import { sampleUniforms } from "./appearance";
 import { defaultMarks, displayMark, reserveLabel, pitchSymbol, type Marks } from "./notation";
 import { bindSingleTap } from "./singleTap";
 import type { CSSProperties, Dispatch, KeyboardEvent, PointerEvent, SetStateAction } from "react";
@@ -305,6 +306,8 @@ export function App() {
   const [saveFailed, setSaveFailed] = useState(false);
   const justLoaded = useRef(false);
   const practicing = currentGameId === practiceId;
+  const sample = currentGameId === sampleId;
+  useGameAppearance(sample);
   useEffect(() => { dismissFirstHint(); }, []);
   const [gameIndex, setGameIndex] = useState<GameSummary[]>(() => loadGameIndex());
   const [preAtBatSnapshots, setPreAtBatSnapshots] = useState<StateSnapshot[]>([]);
@@ -690,12 +693,15 @@ export function App() {
     state.opponentOrder.find((player) => player.jerseyNumber && player.jerseyNumber === state.game.currentOpponentPitcherJerseyNumber) ??
     state.opponentOrder.find((player) => player.positionNumber === "1");
 
-  useEffect(() => {
-    document.documentElement.style.setProperty("--own-team-color", state.ownTeam.colorHex);
-    document.documentElement.style.setProperty("--own-team-color-rgb", hexToRgbChannels(state.ownTeam.colorHex));
-    document.documentElement.style.setProperty("--opponent-team-color", state.opponentTeam.colorHex);
-    document.documentElement.style.setProperty("--opponent-team-color-rgb", hexToRgbChannels(state.opponentTeam.colorHex));
-  }, [state.ownTeam.colorHex, state.opponentTeam.colorHex]);
+  // Previously saved copies of the sample still carry its old team colors.
+  const ownColor = sample ? sampleUniforms.own.color : state.ownTeam.colorHex;
+  const opponentColor = sample ? sampleUniforms.opponent.color : state.opponentTeam.colorHex;
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty("--own-team-color", ownColor);
+    document.documentElement.style.setProperty("--own-team-color-rgb", hexToRgbChannels(ownColor));
+    document.documentElement.style.setProperty("--opponent-team-color", opponentColor);
+    document.documentElement.style.setProperty("--opponent-team-color-rgb", hexToRgbChannels(opponentColor));
+  }, [ownColor, opponentColor]);
 
   useEffect(() => {
     const preventDefault = (event: Event) => event.preventDefault();
@@ -1411,7 +1417,7 @@ export function App() {
       <main className={`phone-shell${activeTab === "score" ? " score-shell" : ""}`} aria-label="ドリームスコア 試合入力画面">
         {activeTab === "order" && (
           <OrderView
-            state={state}
+            state={state} fixedColors={sample}
             practiceStep={practicing ? orderLesson : undefined} onStep={setOrderLesson}
             starterCorrection={starterCorrection}
             onClearPlayers={() => requestConfirm("この試合の自チームの選手と配置をクリアしますか？ 保存済みの名簿とほかの試合の記録は残ります。", () => {
@@ -1667,11 +1673,12 @@ export function App() {
 }
 
 function OrderView({
-  commitOrder, practiceStep, onStep, onClearPlayers, onAddReserve, starterCorrection,
+  fixedColors, commitOrder, practiceStep, onStep, onClearPlayers, onAddReserve, starterCorrection,
   state,
   updateOrderValue,
   setState
 }: {
+  fixedColors: boolean;
   commitOrder: (team: TeamKey, rows: Player[]) => void;
   state: AppState;
   practiceStep?: React.ComponentProps<typeof LineupSetup>["practiceStep"];
@@ -1687,7 +1694,7 @@ function OrderView({
     {colorSide && <TeamColorDialog side={colorSide} onClose={() => setColorSide(null)} />}
     <LineupSetup state={state} onChange={commitOrder} starterCorrection={starterCorrection}
       updateOrderValue={updateOrderValue} onAddReserve={onAddReserve}
-      onClear={onClearPlayers} onColor={setColorSide} practiceStep={practiceStep} onStep={onStep}
+      onClear={onClearPlayers} onColor={fixedColors ? undefined : setColorSide} practiceStep={practiceStep} onStep={onStep}
       onName={(team, name) => setState(s => team === "own"
         ? { ...s, ownTeam:ownTeamWithName(s.ownTeam,name) }
         : { ...s, opponentTeam:{...s.opponentTeam,name} })}
@@ -2205,7 +2212,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v221</small>
+      <small className="app-version">v222</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}

@@ -4,9 +4,10 @@ import runner from "../public/assets/runner-red.svg?raw";
 import "./appearance.css";
 
 // Keep the theme independent of team uniforms and of the ink on a score sheet.
+export const defaultTheme = {id:"navy", name:"ナイター", color:"#192e55", accent:"#305792", paper:"#edf2fb", card:"#fcfdff", tint:"#dbe8fa"};
 export const themes = [
+  defaultTheme,
   {id:"classic", name:"クラシック", color:"#153f3c", accent:"#1b604f", paper:"#fff7e4", card:"#fffdf3", tint:"#e6f4eb"},
-  {id:"navy", name:"ナイター", color:"#192e55", accent:"#305792", paper:"#edf2fb", card:"#fcfdff", tint:"#dbe8fa"},
   {id:"sky", name:"青空", color:"#05546b", accent:"#006585", paper:"#e9f8fb", card:"#fbfeff", tint:"#d3eff5"},
   {id:"rose", name:"さくら", color:"#702d4a", accent:"#993b5c", paper:"#fff0f3", card:"#fffafb", tint:"#f9dce7"},
   {id:"plum", name:"すみれ", color:"#473364", accent:"#70509c", paper:"#f2effc", card:"#fefcff", tint:"#e6e0fa"},
@@ -24,6 +25,12 @@ export const teamColors = [
   {id:"cyan", name:"スカイ", color:"#0e95bb", ink:"#006381", line:"#007fa6"},
   {id:"black", name:"ブラック", color:"#394253", ink:"#252b38", line:"#293245"}
 ];
+
+// The built-in game uses its own uniforms, independently of personal settings.
+export const sampleUniforms = {
+  own: teamColors.find(c => c.id === "blue")!,
+  opponent: teamColors.find(c => c.id === "black")!
+};
 
 function shade(hex: string, fraction: number) {
   const channels = hex.slice(1).match(/../g)!;
@@ -81,10 +88,10 @@ function applyTeam(side: "own" | "opponent", selection: string) {
 
 export function applyAppearance(theme: string, own: string, opponent: string): void {
   const root = document.documentElement;
-  const choice = themes.find(t => t.id === theme) ?? themes[0];
+  const choice = themes.find(t => t.id === theme) ?? defaultTheme;
   const palette = {ink:choice.color, accent:choice.accent, paper:choice.paper, card:choice.card, tint:choice.tint};
   for (const [key,value] of Object.entries(palette)) root.style.setProperty("--appearance-"+key, value);
-  if (choice === themes[0]) root.removeAttribute("data-app-theme");
+  if (choice.id === "classic") root.removeAttribute("data-app-theme");
   else root.dataset.appTheme = choice.id;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content",choice.color);
   applyTeam("own",own);

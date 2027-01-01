@@ -2576,6 +2576,10 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
   try {
     assert.equal(storage.loadGameIndex().length,1);
     const game = storage.loadGame(sample.sampleId);
+    for (const frame of [game.state, game.currentAtBatStartSnapshot, ...game.preAtBatSnapshots]) {
+      assert.deepEqual([frame.ownTeam.color, frame.ownTeam.colorHex], ["blue", "#255aaf"]);
+      assert.deepEqual([frame.opponentTeam.color, frame.opponentTeam.colorHex], ["black", "#394253"]);
+    }
     assert.equal(storage.loadGameIndex()[0].gameEnded, true);
     assert.equal(game.state.game.gameEnded, true);
     assert.equal(game.state.game.gameStarted, true);
