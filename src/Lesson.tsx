@@ -14,13 +14,18 @@ const intro = {
 } satisfies Record<TabKey, Instruction>;
 
 const steps = {
-  roster: [".setup-board", "オーダーを組もう", "守備位置の帽子と、控え選手の左にある上向きマークをタップします。選んだ順に左の打順表が埋まります。下の一覧で「控え」と「スタメン」を切り替えて、選手情報を編集できます。"],
-  swap: ['button[data-batting-slot="2"]', "打順だけを入れ替えよう", "センターの横の黄色い「2」を、一塁手の横の黄色い「1」までドラッグしましょう。数字を順にタップしても交換できます。"],
+  addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", "練習用に架空の選手を8人用意しました。普段の名簿は変わりません。「＋ 追加」をタップしましょう。"],
+  roster: ['.setup-reserve[data-order-row="practice-18"]', "9人目を登録しよう", "背番号に「3」、名前に「そら」と入力して「次へ」をタップしましょう。"],
+  chooseFirst: ['.setup-assign[data-roster-id="practice-18"]', "控えから選手を選ぼう", "登録した選手はまず控えに入ります。背番号「3」の左にある上向きマークをタップしましょう。"],
+  firstBase: ['[data-defense-position="3"]', "1番はファースト", "一塁の帽子「3」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
+  chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "次は2番の選手", "1番にファーストが入りました。今度は「あおい」の背番号「5」の左にある上向きマークをタップしましょう。"],
+  centerField: ['[data-defense-position="8"]', "2番はセンター", "センターの帽子「8」をタップしましょう。残りの7人は練習用に自動で配置します。"],
+  swap: ['button[data-batting-slot="2"]', "打順だけを入れ替えよう", "センターの黄色い「2」を、一塁手の黄色い「1」までドラッグしましょう。「2」「1」の順にタップしても交換できます。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "守備はそのままです", "センターが1番、一塁手が2番になりました。「確定」をタップしましょう。"],
-  reviewOrder: [".setup-starters [data-slot='2']", "打順が入れ替わりました", "左の表でも、行をドラッグするか2人を順にタップすると打順を交換できます。1番と2番を確認したら「次へ」をタップしましょう。"],
-  opponent: [".opponent-order [data-order-row=opponent-3] .order-jersey", "相手の3番バッターを登録しよう", "相手チームも同じように配置できます。試合中に補っても構いません。下の「スタメン」で3番の背番号に「3」と入力して「次へ」をタップしましょう。"],
-  order: ['[data-tab="score"]', "背番号だけで登録できました", "名前・背番号・打席は、試合中も試合後もオーダー画面で直接変更できます。今回は自チームが先攻です。「スコア入力」をタップしましょう。"],
-  playBall: [".play-ball-button", "試合を始めよう", "「プレイボール」でスタメンが確定します。最初の打順や守備位置は、試合後もオーダー画面の「スタメン訂正」で直せます。交代の記録はそのままです。"],
+  reviewOrder: [".setup-starters [data-slot='2']", "打順を確認しよう", "左の打順表でも、行をドラッグするか2人を順にタップして打順を替えられます。確認したら「次へ」をタップしましょう。"],
+  opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],
+  order: ['[data-tab="score"]', "相手は未登録のまま始めよう", "チーム名も選手も空欄で大丈夫です。背番号や守備位置は打席ごとに分かった分だけ入力できます。何も入力せず「スコア入力」をタップしましょう。"],
+  playBall: [".play-ball-button", "試合を始めよう", "自チームが先攻です。「プレイボール」をタップしましょう。後でオーダー表が届いたら「スタメン訂正」で試合開始時の打順と守備位置を補えます。"],
   strike: [".pitch-buttons .looking", "最初の1球", "1番バッターはバットを振らずにストライク。下の「見逃し」をタップしましょう。"],
   saveStrike: [confirm, "1球ずつ確定", "初球で1ストライクです。「確定」をタップしましょう。間違えたときは「キャンセル」で戻せます。"],
   foul: [".foul-zone-left", "三塁側へファウル", "2球目を打って、打球が三塁線の外に落ちました。三塁線の外側にあるサークルをタップしましょう。"],
@@ -51,6 +56,7 @@ const steps = {
   homeCover: [".pos-catcher", "誰がタッチにいった？", "ホームでランナーにタッチしたキャッチャーの帽子「2」をタップしましょう。"],
   tagHome: ['[data-play-key="base-home"] .danger-text', "ホームでタッグアウト", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
   saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
+  skipFirst: [".opponent-batter-form .jersey-skip", "相手の1番はまだ不明", "背番号も守備位置も分からないときは「スキップ」をタップします。後からオーダー画面で入力できます。"],
   defense: [".defense-toggle", "1回裏、守備交代", "ピッチャーとセンター、レフトとライトが入れ替わります。「守備交代」をタップしましょう。"],
   selectPitcher: ['[data-defense-position="1"]', "ピッチャーとセンターを入れ替えよう", "まず「1」の帽子をタップしましょう。"],
   selectCenter: ['[data-defense-position="8"]', "次はセンター", "センターの帽子「8」をタップしましょう。打順はそのままで、2人の守備位置が入れ替わります。"],
@@ -66,10 +72,12 @@ const steps = {
   double: [".runner-button.runner-first", "一塁を回って二塁へ", "今回は送球もエラーもないので、拾った選手の帽子はタップしません。一塁のランナーを二塁まで動かしましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の2番は二塁でセーフ！「確定」をタップして、二塁打を記録しましょう。"],
   pinchRun: ['.pinch-run-select[aria-label^="二塁"]', "二塁ランナーに代走", "背番号2の選手に代わって、別の選手が走ります。画面上の二塁のマスにある「#2」をタップしましょう。"],
-  pickRunner: ['.bench-player-button[data-player="opponent-11"]', "代走を選ぼう", "控えから、代わりに走る背番号「12」の選手をタップしましょう。"],
+  pickRunner: ['.bench-player-button[data-unregistered]', "未登録の選手を代走に", "控えの名簿がなくても交代できます。「未登録」をタップしましょう。"],
+  registerRunner: [".opponent-batter-form", "代走の背番号が分かりました", "背番号「12」を入力して「登録」をタップしましょう。実際の試合では、不明ならスキップもできます。"],
   confirmRunner: [".confirm-ok", "代走の交代を確定", "二塁ランナーが背番号2から12に替わります。「実行」をタップしましょう。二塁打の記録は元の選手に残ります。"],
   pinch: [".batter-select", "相手の3番に代打です", "背番号11の選手が代打で打席に入ります。画面上の「3番」をタップしましょう。"],
-  pickPinch: ['.bench-player-button[data-player="opponent-10"]', "控えから代打を選ぼう", "背番号「11」をタップしましょう。背番号が登録されていない選手は、選んでから入力できます。"],
+  pickPinch: ['.bench-player-button[data-unregistered]', "代打も未登録の選手です", "代走とは別の選手です。もう一度「未登録」をタップしましょう。"],
+  registerPinch: [".opponent-batter-form", "代打の背番号を登録", "背番号「11」を入力して「登録」をタップしましょう。"],
   leftCenter: [".hit-zone.left-center", "代打の選手が左中間にフライ", "フライを捕ったときは、打球が飛んだ場所を選んでから、誰が捕ったかを選びます。まずは「7」と「8」の間のサークルをタップしましょう。"],
   pickup: [".pos-left", "誰が捕った？", "レフトが追いついて、ノーバウンドで捕りました。レフトの帽子「7」をタップしましょう。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の「アウト」をタップしましょう。ライナーを捕ったときも同じです。"],
@@ -103,10 +111,12 @@ const steps = {
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。"]
 } satisfies Record<string, Instruction>;
 
+export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "firstBase" | "chooseCenter" | "centerField" |
+  "swap" | "confirmOrder" | "reviewOrder" | "opponent" | "order";
 export type OutputLesson = "runnerWP" | "note" | "explain" | "pdf" | "finish";
 
 // Advance only after the real play state changes, not on an attempted tap.
-export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: OutputLesson, orderStep: "roster" | "swap" | "confirmOrder" | "reviewOrder" | "opponent" | "order",
+export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendingOuts: readonly { flyOut?: boolean }[], selection: string | null, outputStep: OutputLesson, orderStep: OrderLesson,
   dialog: string | null, defense: { count: number; selected: string } | undefined, confirming: boolean, gameSetVisible: boolean): keyof typeof steps {
   // A catch tried on a ground ball is not the out at first.
   const baseOuts = pendingOuts.filter(out => !out.flyOut).length;
@@ -147,6 +157,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (selection === "cover-first") return "selfCover";
       return selection === "base-first" ? "firstOut" : "unassisted";
     case 3:
+      if (dialog === "register" || !state.promptedBatterKeys.length) return "skipFirst";
       if (defense) {
         if (defense.count === 0) return defense.selected === "1" ? "selectCenter" : "selectPitcher";
         if (defense.count === 1) return defense.selected === "7" ? "selectRight" : "selectLeft";
@@ -156,16 +167,17 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (!pending) return "foulFly";
       return out || selection === "position-3" ? "saveFoulFly" : "catchFoul";
     case 4:
-      if (dialog === "register" || (!state.opponentOrder[1].jerseyNumber && !state.promptedBatterKeys.length)) return "registerSecond";
+      if (dialog === "register" || !state.opponentOrder[1].jerseyNumber) return "registerSecond";
       if (state.opponentOrder[1].batterBox !== "left") return "leftBox";
       if (!pending) return "over";
       return runners.second ? "saveDouble" : "double";
     case 5:
-      if (state.opponentOrder[1].rowId !== "opponent-11") {
+      if (state.opponentOrder[1].jerseyNumber !== "12") {
         if (confirming) return "confirmRunner";
-        return dialog === "batter" ? "pickRunner" : "pinchRun";
+        return dialog === "sub" ? "registerRunner" : dialog === "batter" ? "pickRunner" : "pinchRun";
       }
-      if (state.opponentOrder[2].rowId !== "opponent-10") return dialog === "batter" ? "pickPinch" : "pinch";
+      if (state.opponentOrder[2].jerseyNumber !== "11")
+        return dialog === "sub" ? "registerPinch" : dialog === "batter" ? "pickPinch" : "pinch";
       if (!pending) return "leftCenter";
       if (out) return "saveFly";
       return selection === "position-7" ? "flyOut" : "pickup";
@@ -210,7 +222,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     .replace("四角で囲んだ「5-3」", marks.sacBunt === "四角で囲む" ? "四角で囲んだ「5-3」" : "「5-3」の上の「"+marks.sacBunt+"」");
   const order = Object.keys(steps);
   const sheetTarget = step === "runnerWP" || step === "note" || step === "explain";
-  const editing = step === "opponent" || step === "registerSecond";
+  const registration = step === "registerSecond" || step === "registerRunner" || step === "registerPinch";
+  const editing = !introTab && (step === "roster" || registration);
   const origin = useRef<HTMLDivElement>(null);
   const path = useRef<SVGSVGElement>(null);
   const ring = useRef<HTMLDivElement>(null);
@@ -304,7 +317,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           const height = visibleBottom - visibleTop;
           // In split view the other column leaves the active controls accessible.
           const splitEntry = landscape.matches && (editing || sheetTarget);
-          const rightColumn = (sheetTarget || step === "opponent") && r.left < innerWidth - r.right;
+          const rightColumn = (sheetTarget || step === "roster") && r.left < innerWidth - r.right;
           const space = editing ? innerWidth / 2 : Math.max(r.left, innerWidth - r.right);
           const defenseDialog = el?.closest(".order-position-dialog");
           const other = defenseDialog && getComputedStyle(defenseDialog).display === "grid"
@@ -447,7 +460,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       const parent = anchor.offsetParent as HTMLElement;
       const x = touch.pageX - parent.offsetLeft + rect.left;
       const y = touch.pageY - parent.offsetTop + rect.top;
-      const panel = step === "registerSecond" ? target : call;
+      const panel = registration ? target : call;
       for (const button of panel?.querySelectorAll<HTMLButtonElement>("button:enabled") ?? []) {
         const b = button.getBoundingClientRect();
         if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) return button;
@@ -467,7 +480,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && step === "swap" && node.closest(`button[data-batting-slot="1"]`) && target?.getAttribute("aria-pressed") === "true") return;
-      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && step !== "roster" && step !== "reviewOrder" && step !== "note" && step !== "runnerWP" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (step !== "roster" || node.matches("input")) && step !== "reviewOrder" && step !== "note" && step !== "runnerWP" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -476,6 +489,13 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (e.key === "Escape") onExit();
       if (e.key === "Tab") {
         e.preventDefault();
+        if (editing && target && box.current) {
+          const fields = [...target.querySelectorAll<HTMLElement>("input:enabled, select:enabled, button[type=submit]:enabled"),
+            ...box.current.querySelectorAll<HTMLElement>("button.lesson-next:enabled, header button")];
+          const index = fields.indexOf(document.activeElement as HTMLElement);
+          fields[(index + (e.shiftKey ? -1 : 1) + fields.length) % fields.length]?.focus();
+          return;
+        }
         const exit = box.current?.querySelector<HTMLButtonElement>("button.lesson-next:enabled") ?? box.current?.querySelector("button");
         (document.activeElement === target ? exit : target ?? exit)?.focus({preventScroll:true});
       } else guard(e);

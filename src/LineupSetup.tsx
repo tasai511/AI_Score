@@ -4,6 +4,8 @@ import { DefenseField, PositionActions, PositionDialog } from "./DefenseEditor";
 import { getDuplicateValues, assignPosition, exchangePlayers } from "./scoreRules";
 import { enterStarterNumber, ensureVacantReserve, hasRosterSpace, saveStartingOrder } from "./startingOrder";
 import { BattingStrip, BenchMark, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
+import { completePracticeLineup } from "./sample";
+import type { OrderLesson } from "./Lesson";
 import { protectedSubstitutes } from "./starterCorrection";
 import type { AppState, Player, TeamKey } from "./types";
 import "./lineup-setup.css";
@@ -31,7 +33,6 @@ function returnToBench(rows: Player[], i: number, team: TeamKey, protectedIds?:R
   return normalize(next);
 }
 
-type PracticeStep = "roster" | "swap" | "confirmOrder" | "reviewOrder" | "opponent" | "order";
 type ViewProps = {
   state: AppState;
   onName: (team: TeamKey, name: string) => void;
@@ -39,8 +40,8 @@ type ViewProps = {
   onChange: (team: TeamKey, next: Player[]) => void;
   onClear: () => void;
   onColor: (team: TeamKey) => void;
-  practiceStep?: PracticeStep;
-  onStep: (step: PracticeStep) => void;
+  practiceStep?: OrderLesson;
+  onStep: (step: OrderLesson) => void;
 };
 
 export function OrderTeamTabs({state,team,onChoose}: {state:AppState; team:TeamKey; onChoose:(team:TeamKey)=>void}) {
@@ -59,9 +60,12 @@ export function OrderTeamTabs({state,team,onChoose}: {state:AppState; team:TeamK
 export function LineupSetup(props: ViewProps) {
   const [side, setSide] = useState<TeamKey>("own");
   const {state,practiceStep} = props;
-  const team = practiceStep === "opponent" || practiceStep === "order" ? "opponent" : side;
+  const team = practiceStep === "order" ? "opponent" : side;
   return <section className="view order-view lineup-setup">
-    <OrderTeamTabs state={state} team={team} onChoose={setSide}/>
+    <OrderTeamTabs state={state} team={team} onChoose={next=>{
+      setSide(next);
+      if (practiceStep==="opponent" && next==="opponent") props.onStep("order");
+    }}/>
     <OrderBoard key={team} team={team} state={state} onChange={props.onChange} setup={props}/>
   </section>;
 }
@@ -108,7 +112,7 @@ function OrderBoard({state,team,onChange,setup,correction}: {
   const rows = ensureVacantReserve(correction?.rows ?? (own ? state.ownOrder : state.opponentOrder),team,protectedIds);
   const [list,setList] = useState<"bench"|"starters">(()=>
     !correction && rows.slice(9).some(p=>nameOf(p)) ? "bench" : "starters");
-  const starters = practiceStep==="opponent" || practiceStep==="order" || list==="starters";
+  const starters = list==="starters";
   const [history,setHistory] = useState<Player[][]>([]);
   const [position,setPosition] = useState("");
   const [person,setPerson] = useState<number | null>(null);
@@ -193,8 +197,10 @@ function OrderBoard({state,team,onChange,setup,correction}: {
   }
   function place(i:number,slot:number,pos:string) {
     if (slot < 0) {setError("入れ替える選手の帽子を選んでください");return;}
-    const next = exchangePlayers(rows,i,slot);
-    stage(assignPosition(next,slot,pos));
+    const next = assignPosition(exchangePlayers(rows,i,slot),slot,pos);
+    stage(practiceStep === "centerField" ? completePracticeLineup(next) : next);
+    if (practiceStep === "firstBase") setup?.onStep("chooseCenter");
+    if (practiceStep === "centerField") setup?.onStep("swap");
   }
   function chooseHat(pos:string) {
     setNotice(""); setError("");
@@ -230,6 +236,8 @@ function OrderBoard({state,team,onChange,setup,correction}: {
     if (person !== null && person < 9) return place(i,person,rows[person].positionNumber);
     clear();
     if (person !== i) setPerson(i);
+    if (practiceStep === "chooseFirst") setup?.onStep("firstBase");
+    if (practiceStep === "chooseCenter") setup?.onStep("centerField");
   }
   function editNumber(i:number, value:string) {
     const p = rows[i];
@@ -279,7 +287,10 @@ function OrderBoard({state,team,onChange,setup,correction}: {
 
   function addPlayer() {
     // Mount the bench input inside the tap so the phone can open its keyboard.
-    flushSync(()=>setList("bench"));
+    flushSync(()=>{
+      setList("bench");
+      if (practiceStep === "addPlayer") setup?.onStep("roster");
+    });
     benchEnd.current?.focus();
   }
   function fields(p:Player,i:number) {
@@ -297,7 +308,10 @@ function OrderBoard({state,team,onChange,setup,correction}: {
         onChange={e=>{
           const value=e.target.value.normalize("NFKC").replace(/\D/g,"");
           setTyping({index:i,value});
-          if (practiceStep==="opponent") editNumber(i,value);
+          if (practiceStep==="roster") {
+            // Validate the highlighted row immediately, including edits before blur.
+            stage(rows.map((row,j)=>i===j ? {...row,jerseyNumber:value} : row),"number-"+i);
+          }
         }}
         onKeyDown={e=>{if(e.key==="Enter" && !e.nativeEvent.isComposing)e.currentTarget.blur();}}
         onBlur={e=>{setTyping(undefined);editNumber(i,e.currentTarget.value);}}/>
@@ -395,7 +409,7 @@ function OrderBoard({state,team,onChange,setup,correction}: {
       {!starters && !visibleBench.length && !entered.length && <span className="roster-empty">控え選手はいません</span>}
     </section>
     {setup && <div className="setup-foot">
-      <span>{own ? "次の試合には自チームの名簿を引き継ぎます" : "未登録のままでも試合を始められます"}</span>
+      <span>{own ? (practiceStep ? "練習用の名簿は保存されません" : "次の試合には自チームの名簿を引き継ぎます") : "未登録のままでも試合を始められます"}</span>
       {own && !practiceStep && <button type="button" onClick={()=>{clear();setHistory([]);setup.onClear();}}>選手をクリア</button>}
     </div>}
   </section>;

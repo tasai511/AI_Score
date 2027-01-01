@@ -2361,14 +2361,51 @@ for (const slot of [0, 2]) {
   assert.match(explainRun(twice,0), /四球/);
   assert.match(explainRun(twice,9), /4番のバッターがライトの頭上を越えるホームラン/);
 }
-// In the lesson the first runner gets S and WP. The second batter's memo
-// explains the wild pitch and survives confirmation of that individual pitch.
+// Follow the lesson from a dummy bench through both halves of the first inning.
 {
+  const { practiceState, completePracticeLineup, practiceMemo, preparePracticeRelay } = await importTypeScript("src/sample.ts");
   const {advanceRunner, applyPitch, applyFieldOut, confirmPlateAppearance} = rules;
-  let s = confirmLoggedPlate(advanceRunner(applyPitches(clone(data.initialState),["looking","foul"]), "batter","hit","8"));
+  const initial = practiceState();
+  const blank = p => !p.name && !p.jerseyNumber && !p.positionNumber;
+  for (const [rows,prefix] of [[initial.ownOrder,"practice"], [initial.opponentOrder,"opponent"]]) {
+    assert.equal(rows.length, 21);
+    assert.ok(rows.every((p,i) => p.rowId === prefix + "-" + (i+1)));
+  }
+  assert.ok(initial.ownOrder.slice(0,9).every(blank));
+  assert.ok(initial.ownOrder.slice(9,17).every(p => p.name && p.jerseyNumber && !p.positionNumber));
+  assert.equal(initial.ownOrder[9].jerseyNumber, "5");
+  assert.ok(initial.ownOrder.slice(17).every(blank));
+  assert.ok(initial.opponentOrder.every(blank));
+  assert.deepEqual([initial.game.currentBatterJerseyNumber, initial.game.currentPitcherJerseyNumber,
+    initial.game.currentOpponentBatterJerseyNumber, initial.game.currentOpponentPitcherJerseyNumber], ["","","",""]);
+
+  // Register the ninth player, place two fielders in order and fill the remaining seven.
+  const rows = clone(initial.ownOrder);
+  Object.assign(rows[17], { name:"そら", jerseyNumber:"3" });
+  const first = rules.assignPosition(rules.exchangePlayers(rows, 17, 0), 0, "3");
+  const center = rules.assignPosition(rules.exchangePlayers(first, 9, 1), 1, "8");
+  const filled = completePracticeLineup(center);
+  assert.deepEqual(filled.slice(0,2), center.slice(0,2));
+  assert.deepEqual(filled.slice(0,9).map(p => p.positionNumber).sort().join(""), "123456789");
+  assert.deepEqual(filled.slice(0,9).map(p => p.rowId).sort(), rows.slice(9,18).map(p => p.rowId).sort());
+  assert.equal(new Set(filled.map(p => p.rowId)).size, 21);
+  assert.ok(filled.slice(9).every(blank));
+  // Swapping batting slots carries the fielding position with the player.
+  let s = rules.updateLineup(initial, "own", [filled[1],filled[0],...filled.slice(2)]);
+  assert.deepEqual(s.ownOrder.slice(0,2).map(p => [p.battingOrder,p.jerseyNumber,p.positionNumber]),
+    [["1","5","8"],["2","3","3"]]);
+  assert.equal(s.ownOrder[1].name, "そら");
+  assert.equal(s.game.currentBatterJerseyNumber, "5");
+  assert.ok(s.game.currentPitcherJerseyNumber);
+  assert.ok(s.opponentOrder.every(blank));
+  assert.ok(!s.lineupChanges?.length);
+  s.game.gameStarted = true;
+
+  // The second batter's memo survives confirmation of the wild pitch.
+  s = confirmLoggedPlate(advanceRunner(applyPitches(s,["looking","foul"]), "batter","hit","8"));
   s = confirmPlateAppearance(advanceRunner(applyPitch(s,"ball"),"first","steal"));
   s = advanceRunner(applyPitch(s,"ball"),"second","wild-pitch");
-  s.plate.memo = (await importTypeScript("src/sample.ts")).practiceMemo;
+  s.plate.memo = practiceMemo;
   s = confirmPlateAppearance(s);
   assert.equal(s.plate.confirmedPlayCount, 2);
   s = confirmLoggedPlate(applyFieldOut(s,"batter","6-3","first"));
@@ -2378,32 +2415,59 @@ for (const slot of [0, 2]) {
   assert.equal(rules.formatPlateMemo(runner,"表"), "");
   assert.equal(rules.formatPlateMemo(batter,"表"), "1回表②: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
   assert.equal(s.plate.memo, undefined);
-}
-// Practice starts the second inning after a double, then teaches a relay and a bunt.
-{
-  const { practiceState, preparePracticeRelay } = await importTypeScript("src/sample.ts");
-  let start = practiceState();
-  for (let i = 0; i < 6; i++) start = confirmLoggedPlate(rules.applyFieldOut(start, "batter", "6-3", "first"));
+  assert.deepEqual([runner.jerseyNumber, batter.playerName], ["5","そら"]);
+  const ground = applyFieldOut(s, "batter", "3A", "first");
+  s = confirmLoggedPlate(applyFieldOut(ground, "third", "3-2 T.O", "home"));
+  assert.equal(s.game.half, "裏");
+  s = fieldEditor.previewDefense(s, [{position:"1",swap:"8"}, {position:"7",swap:"9"}]).next;
+  assert.equal(s.game.currentPitcherJerseyNumber, "5");
+  assert.equal(s.ownOrder[6].positionNumber, "9");
+
+  // Skip the unknown leadoff hitter. Only the second batter's number is known.
+  s = confirmLoggedPlate(applyFieldOut(s, "batter", "3", undefined, true));
+  assert.equal(s.scoreLog[3].unregisteredId, "opponent-1");
+  assert.ok(s.opponentOrder.every(blank));
+  s = rules.updateLineup(s, "opponent", s.opponentOrder.map((p,i) =>
+    i === 1 ? {...p, jerseyNumber:"2", batterBox:"left"} : p), false);
+  const gap = advanceRunner({...s,plate:rules.addDelivery(s)}, "batter", "hit", "8+");
+  s = confirmLoggedPlate(rules.moveRunnerToDestination(gap,"first","second","hit"));
+  assert.equal(s.game.runners.second.jerseyNumber, "2");
+  const openRow = state => fieldEditor.availableBench(state,"opponent").find(blank).rowId;
+  assert.equal(openRow(s), "opponent-10");
+  s = rules.selectBenchRunner(s, "second", openRow(s), "12");
+  assert.equal(s.game.runners.second.jerseyNumber, "12");
+  assert.equal(s.lineupChanges.at(-1).pinchRun.scoreLogKey, rules.getScoreLogKey(s.scoreLog[4]));
+  assert.equal(openRow(s), "opponent-11");
+  s = rules.selectBenchBatter(s, openRow(s), "11");
+  s = confirmLoggedPlate(applyFieldOut(s, "batter", "7", undefined, true));
+  const start = confirmLoggedPlate(applyFieldOut(s, "second", "1-4 T.O", "second", false, true));
+  assert.deepEqual([start.scoreLog[4].jerseyNumber, start.scoreLog[4].hitType], ["2","two-base"]);
+  assert.equal(start.scoreLog[5].pinchHitFor.unregisteredId, "opponent-3");
+  assert.equal(start.scoreLog[5].jerseyNumber, "11");
+  assert.deepEqual(practiceState(), initial);
+
+  // The third-out pickoff gets a separate score cell before the relay and bunt.
+  assert.equal(start.scoreLog.length, 7);
   const ready = preparePracticeRelay(start);
   assert.deepEqual([ready.game.inning, ready.game.half, ready.game.outs, ready.game.battingOrder], [2, "表", 0, 5]);
-  assert.deepEqual(ready.scoreLog.slice(0, 6), start.scoreLog);
+  assert.deepEqual(ready.scoreLog.slice(0, -1), start.scoreLog);
   const fourth = ready.game.runners.second;
   assert.equal(fourth.battingOrder, 4);
-  assert.equal(ready.scoreLog[6].hitType, "two-base");
-  assert.equal(ready.scoreLog[6].pitchOwners.length, 1);
+  assert.equal(ready.scoreLog.at(-1).hitType, "two-base");
+  assert.equal(ready.scoreLog.at(-1).pitchOwners.length, 1);
 
   const hit = rules.advanceRunner({ ...ready, plate: rules.addDelivery(ready) }, "batter", "hit", "5・6");
   const run = rules.moveRunnerToDestination(hit, "second", "home", "hit");
   const tag = rules.formatBasePlay(["7", "6", "2"], "home", "tag");
   const relay = confirmLoggedPlate(rules.applyHomeRunnerOut(run, "second", tag, fourth.id));
   assert.deepEqual([relay.game.outs, relay.game.ownScore, relay.game.runners.first.battingOrder], [1, 0, 5]);
-  assert.ok(relay.scoreLog[6].marks.some(m => m.area === "home" && m.text === "7-6-2 T.O"));
-  assert.equal(relay.scoreLog[7].hitType, "single");
+  assert.ok(relay.scoreLog.at(-2).marks.some(m => m.area === "home" && m.text === "7-6-2 T.O"));
+  assert.equal(relay.scoreLog.at(-1).hitType, "single");
 
   const bunt = rules.advanceRunner({ ...relay, plate: { ...rules.addDelivery(relay), bunt: true } }, "batter", "hit", "5");
   const end = confirmLoggedPlate(rules.applyFieldOut(bunt, "batter", "5-3", "first"));
   assert.deepEqual([end.game.outs, end.game.ownScore, end.game.runners.second.id], [2, 0, relay.game.runners.first.id]);
-  assert.ok(end.scoreLog[8].marks.some(m => m.text === "5-3" && m.sacrificeBunt));
+  assert.ok(end.scoreLog.at(-1).marks.some(m => m.text === "5-3" && m.sacrificeBunt));
 }
 // A bunt followed by a relay home on a second hit to the same gap.
 {
@@ -2534,8 +2598,9 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
       /ドリーム|東村山|higashimurayama-dream/);
     assert.deepEqual(game.openingOrders.ownOrder, preAtBatSnapshots[0].ownOrder);
     assert.deepEqual(game.openingOrders.opponentOrder, preAtBatSnapshots[0].opponentOrder);
-    assert.deepEqual(practice.ownOrder.map(p=>p.name).slice(0,3), ["山田","鈴木","田中"]);
-    assert.equal(new Set(practice.ownOrder.map(p=>p.name)).size, roster.length);
+    const reserves = practice.ownOrder.filter(data.hasPlayerInfo);
+    assert.equal(new Set(reserves.map(p=>p.name)).size, 8);
+    assert.equal(new Set(reserves.map(p=>p.jerseyNumber)).size, 8);
     const examples = JSON.stringify([practice, game]) + await readFile("src/ScoreLegend.tsx", "utf8") +
       await readFile("src/scoreLegendData.ts", "utf8") + await readFile("src/Lesson.tsx", "utf8");
     for (const player of roster) assert.ok(!examples.includes(player.name), "real name in example: " + player.name);

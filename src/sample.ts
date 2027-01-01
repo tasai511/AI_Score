@@ -3,7 +3,7 @@ import type { GameRecord, StateSnapshot } from "./persistence";
 import type { AppState, BaseKey, PitchType, Player, TeamKey } from "./types";
 import {
   addDelivery, advanceRunner, applyFieldOut, applyInitialFieldError,
-  applyPitch, applyThrowError, buildScoreLogEntry, classifyCurrentPlay,
+  applyPitch, applyThrowError, assignPosition, buildScoreLogEntry, classifyCurrentPlay,
   confirmPlateAppearance, exchangePlayers, moveRunnerToDestination, refreshScoreLogWithRunners,
   selectBenchBatter, selectBenchRunner, updateLineup
 } from "./scoreRules";
@@ -62,24 +62,33 @@ function lineup(team: TeamKey, rows: typeof lions | typeof tigers): Player[] {
 export const practiceId = "practice";
 export const practiceMemo = "2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。";
 
-// Keep tutorial players separate from both real games and the built-in sample.
+// The learner adds #3, then places #3 and #5. Keep these fixtures independent
+// of the default club, the saved roster and the finished sample game.
+const practiceReserves = [
+  ["5", "あおい", "8"], ["10", "ひなた", "1"], ["2", "ゆう", "2"],
+  ["6", "かえで", "5"], ["1", "りく", "4"], ["9", "ひかる", "7"],
+  ["4", "つばさ", "6"], ["14", "なぎ", "9"]
+] as const;
+
 export function practiceState() {
   const s = structuredClone(initialState);
-  const { color, colorHex, battingSide } = s.ownTeam;
-  s.ownTeam = { name: "自チーム", color, colorHex, battingSide };
-  const ownNames = ["山田", "鈴木", "田中", "佐藤", "高橋", "渡辺", "中村", "小林", "加藤", "吉田", "山本", "松本", "山口", "斎藤"];
-  s.ownOrder.forEach((row, index) => { row.name = ownNames[index] ?? `選手${index + 1}`; });
+  s.ownTeam = { name: "自チーム", color: "red", colorHex: "#ff4048", battingSide: "top" };
+  s.ownOrder = s.opponentOrder.map((empty, i) => {
+    const reserve = practiceReserves[i - 9];
+    return { ...empty, rowId: `practice-${i+1}`, battingOrder: i < 9 ? String(i+1) : "",
+      jerseyNumber: reserve?.[0] ?? "", name: reserve?.[1] ?? "" };
+  });
   s.game.inningPlateIndex = 0;
-  s.opponentTeam.name = "青空スターズ";
-  const names = ["青木 翼","森 颯太","大野 陸","林 悠","岡 空","木村 樹","南 蓮","和田 海","星 匠"];
-  names.forEach((name,i) => Object.assign(s.opponentOrder[i], {
-    name, battingOrder: String(i+1), jerseyNumber: String(i+1), positionNumber: "861253749"[i],
-    batterBox: i%3 === 0 ? "left" : "right"
-  }));
-  s.game.currentOpponentPitcherJerseyNumber = "3";
-  s.game.currentOpponentBatterJerseyNumber = "1";
-  s.game.currentPitcherJerseyNumber = "10";
+  s.game.currentBatterJerseyNumber = "";
   return s;
+}
+
+export function completePracticeLineup(rows: Player[]) {
+  return practiceReserves.slice(1).reduce((order, [number, , position], index) => {
+    const bench = order.findIndex(p => p.jerseyNumber === number);
+    const slot = index + 2;
+    return assignPosition(exchangePlayers(order, bench, slot), slot, position);
+  }, rows);
 }
 
 // Resume the lesson with the cleanup hitter on second. Record the actual

@@ -35,7 +35,7 @@ import { downloadSheets } from "./scorePdf";
 import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./GameFiles";
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
-import { Lesson, LessonFinish, lessonStep, lessonDestination, type OutputLesson } from "./Lesson";
+import { Lesson, LessonFinish, lessonStep, lessonDestination, type OrderLesson, type OutputLesson } from "./Lesson";
 import { practiceId, practiceMemo, practiceState, preparePracticeRelay, sampleId } from "./sample";
 import { hasPlayerInfo, hasRosterSpace, initialState, maxOrderRows } from "./data";
 import {
@@ -314,6 +314,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>("score");
   const [outputTeamKey, setOutputTeamKey] = useState<TeamKey | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
+  const [pendingBench, setPendingBench] = useState<Player | null>(null);
   const [pinchBase, setPinchBase] = useState<BaseKey | null>(null);
   const [defense, setDefense] = useState<DefenseSession | null>(null);
   const [forceRegistration, setForceRegistration] = useState(false);
@@ -331,7 +332,7 @@ export function App() {
   const historyStackRef = useRef<AppState[]>([]);
   const playSnapshotTaken = useRef(false);
   const [showIntro, setShowIntro] = useState(false);
-  const [orderLesson, setOrderLesson] = useState<"roster" | "swap" | "confirmOrder" | "reviewOrder" | "opponent" | "order">("roster");
+  const [orderLesson, setOrderLesson] = useState<OrderLesson>("addPlayer");
   const [pdfLessonError, setPdfLessonError] = useState("");
   const gameSetButton = useRef<HTMLButtonElement>(null);
   const [gameSetVisible, setGameSetVisible] = useState(false);
@@ -490,16 +491,7 @@ export function App() {
     createdHere.current = lesson ? null : id;
     const freshState = lesson ? practiceState() : newGameWithStarters();
     setShowIntro(lesson);
-    if (lesson) {
-      setOrderLesson("roster");
-      freshState.opponentOrder = structuredClone(initialState.opponentOrder);
-      freshState.opponentOrder[0].jerseyNumber = "1";
-      freshState.opponentOrder[0].positionNumber = "1";
-      freshState.opponentOrder[9].jerseyNumber = "11";
-      freshState.opponentOrder[10].jerseyNumber = "12";
-      freshState.game.currentOpponentBatterJerseyNumber = "1";
-      freshState.game.currentOpponentPitcherJerseyNumber = "1";
-    }
+    if (lesson) setOrderLesson("addPlayer");
     freshState.game.inningPlateIndex = 0;
     const now = new Date();
     const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString();
@@ -756,7 +748,7 @@ export function App() {
 
   useEffect(() => {
     if (!currentGameId || activeTab !== "score" || correctionActive || !canScore) return;
-    if (practicing && (battingTeamKey !== "opponent" || state.scoreLog.length !== 4)) return;
+    if (practicing && (battingTeamKey !== "opponent" || ![3,4].includes(state.scoreLog.length))) return;
     if (!needsBatterRegistration) return;
 
     const key = getCurrentBatterPromptKey(state);
@@ -1097,6 +1089,7 @@ export function App() {
 
   function closeDialog() {
     setDialogMode(null);
+    setPendingBench(null);
     setPinchBase(null);
     setForceRegistration(false);
   }
@@ -1295,7 +1288,7 @@ export function App() {
 
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts, fieldSelection,
     outputLesson, orderLesson,
-    forceRegistration ? "register" : dialogMode, defense ? { count:defense.changes.length, selected:defense.selected } : undefined,
+    forceRegistration ? "register" : pendingBench ? "sub" : dialogMode, defense ? { count:defense.changes.length, selected:defense.selected } : undefined,
     !!confirmDialog, gameSetVisible) : null;
   const reviewHit = lesson === "saveHit";
   // Keep the offscreen row out of the layout until the lesson teaches the chevron.
@@ -1318,11 +1311,11 @@ export function App() {
   })();
   // Native modal dialogs make siblings inert. Keep the practice coach in the active dialog.
   const lessonElement = lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryHit={retryHit} retryFoulCatch={retryFoulCatch} onExit={leaveGame}
-        nextReady={lesson !== "opponent" || state.opponentOrder[2].jerseyNumber === "3"}
+        nextReady={lesson !== "roster" || state.ownOrder.some(p =>
+          p.rowId === "practice-18" && p.jerseyNumber === "3" && !!p.name.trim())}
         onNext={showIntro ? nextIntroTab
-          : lesson === "roster" ? () => setOrderLesson("swap")
+          : lesson === "roster" ? () => setOrderLesson("chooseFirst")
           : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
-          : lesson === "opponent" ? () => setOrderLesson("order")
           : lesson === "runnerWP" ? () => setOutputLesson("note")
           : lesson === "note" ? () => setOutputLesson("explain") : undefined}
         waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
@@ -1636,7 +1629,10 @@ export function App() {
             state={state}
             mode={dialogMode}
             pinchBase={pinchBase}
-            practiceJersey={lesson === "registerSecond" ? "2" : undefined}
+            pendingBench={pendingBench} setPendingBench={setPendingBench}
+            practiceSkip={lesson === "skipFirst"}
+            practiceJersey={lesson === "registerSecond" ? "2" : lesson === "registerRunner" ? "12" :
+              lesson === "registerPinch" ? "11" : undefined}
             forceRegistration={forceRegistration}
             ownBatting={ownBatting}
             closeDialog={closeDialog}
@@ -2370,7 +2366,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v220</small>
+      <small className="app-version">v221</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -6818,6 +6814,7 @@ function FieldStage({
 function PlayerDialog({
   state,
   pinchBase,
+  pendingBench, setPendingBench, practiceSkip,
   practiceJersey,
   mode,
   forceRegistration,
@@ -6832,6 +6829,9 @@ function PlayerDialog({
   state: AppState;
   mode: DialogMode;
   pinchBase: BaseKey | null;
+  pendingBench: Player | null;
+  setPendingBench: (player: Player) => void;
+  practiceSkip: boolean;
   practiceJersey?: string;
   forceRegistration: boolean;
   ownBatting: boolean;
@@ -6846,7 +6846,6 @@ function PlayerDialog({
   const candidates = availableBench(state, ownBatting ? "own" : "opponent");
   const openRow = candidates.find(p => !hasPlayerInfo(p));
   const bench = candidates.filter(p => hasPlayerInfo(p) || p === openRow || p.rowId === state.plate.pinchHit?.original.rowId);
-  const [pendingBench, setPendingBench] = useState<Player | null>(null);
   const [registerCurrent, setRegisterCurrent] = useState(false);
   const [position, setPosition] = useState("");
   const batter = getCurrentBatter(state);
@@ -6895,7 +6894,8 @@ function PlayerDialog({
                 {registeringBatter ? "今のバッターの背番号・守備位置を登録" : "今のバッターの背番号を登録"}
               </button>}
             {bench.map((player, index) => (
-              <button className="bench-player-button" data-player={player.rowId} type="button" key={player.rowId}
+              <button className="bench-player-button" data-player={player.rowId}
+                data-unregistered={player === openRow || undefined} type="button" key={player.rowId}
                 onClick={() => normalizeNumber(player.jerseyNumber) ? substituteBatter(player.rowId) : setPendingBench(player)}>
                 <span>{formatJerseyNumber(player.jerseyNumber) || "―"}</span>
                 <strong>{player.name || (player.jerseyNumber ? "控え選手" : "未登録")}</strong>
@@ -6919,7 +6919,7 @@ function PlayerDialog({
               <label>
                 背番号
                 <input type="number" inputMode="numeric" min="0" value={selectedNumber}
-                  readOnly={!!knownNumber && !unnumberedSub} autoFocus={!knownNumber} onChange={(event) => setJerseyNumber(event.target.value)} />
+                  readOnly={!!knownNumber && !unnumberedSub} autoFocus={!knownNumber && !practiceSkip} onChange={(event) => setJerseyNumber(event.target.value)} />
               </label>
               {registeringBatter && <label>
                 守備位置
@@ -6938,7 +6938,7 @@ function PlayerDialog({
               {warning || "わかる項目だけで登録できます。"}
             </p>}
             <div className="jersey-actions">
-              <button type="button" className="jersey-skip" onClick={() => {
+              <button type="button" className="jersey-skip" disabled={!!practiceJersey} onClick={() => {
                 if (pendingBench) substituteBatter(pendingBench.rowId);
                 else closeDialog();
               }}>スキップ</button>
