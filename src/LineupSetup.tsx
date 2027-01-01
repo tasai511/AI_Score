@@ -51,7 +51,7 @@ export function OrderTeamTabs({state,team,onChoose}: {state:AppState; team:TeamK
         className={t+"-order"} aria-selected={t===team} aria-label={t==="own" ? "自チーム" : "相手チーム"}
         onClick={()=>onChoose(t)}>
         <i aria-hidden="true"/>{t==="own" ? "自チーム" : "相手チーム"}
-        <small>{starterCount(t==="own" ? state.ownOrder:state.opponentOrder)}/9</small>
+        <small>{(t==="own" ? state.ownOrder : state.opponentOrder).filter(occupied).length}人</small>
       </button>)}
     </div>
   );
