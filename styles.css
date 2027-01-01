@@ -3699,7 +3699,6 @@ button { touch-action: manipulation; }
   font-size: 11px; padding: 3px 6px; white-space: nowrap;
 }
 .lesson-link b { margin-left: 8px; }
-.lesson-link small { display: block; margin-top: 5px; line-height: 1.55; font-size: 12px; }
 .lesson-link > span:last-child { margin-left:auto; font-size: 23px; }
 .sample-tag { background: #dcefe1; }
 .save-warning, .lesson-finish { position: fixed; }

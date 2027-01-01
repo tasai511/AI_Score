@@ -2171,8 +2171,7 @@ function TitleScreen({
           <path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/>
           <path d="M5 9L9 10M5 13L9 14M15 10L19 9M15 14L19 13"/>
         </svg>
-        <span><strong>チュートリアル</strong>{hint && <b>初めての方はここから</b>}
-          {hint && <small>タップして練習。記録は残りません。</small>}</span>
+        <span><strong>チュートリアル</strong>{hint && <b>初めての方はここから</b>}</span>
         <span aria-hidden="true">›</span>
       </button>
       <SettingsButton Symbol={LegendSymbol}/>
