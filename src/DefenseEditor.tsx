@@ -1,11 +1,13 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DefenseDraft, DefenseMove } from "./defense";
 import { DefenseArrows, defenseOrigins } from "./DefenseArrows";
 import { formatJerseyNumber } from "./scoreRules";
-import type { Player } from "./types";
+import type { Player, TeamKey } from "./types";
 import "./defense-editor.css";
 
 interface DefenseEditorProps {
+  team: TeamKey;
+  lesson?: ReactNode;
   draft: DefenseDraft;
   fielders: Record<string, Player | undefined>;
   reserves: Player[];
@@ -29,6 +31,61 @@ function playerName(player?: Player) {
 }
 
 const positions = ["1","2","3","4","5","6","7","8","9"];
+
+// The same modal and controls serve the starting order and an in-game change.
+// Only the caller decides how a draft is recorded when it is confirmed.
+export function PositionDialog({ team, title, live = false, onClose, children }: {
+  team: TeamKey;
+  title: string;
+  live?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+
+  return <dialog ref={dialog} className={live ? "order-position-dialog defense-editor" : "order-position-dialog"}
+    data-team={team} aria-labelledby={heading}
+    onCancel={event => {
+      // Escape in a nested reserve or removal dialog belongs to that dialog.
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const r = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) onClose();
+    }}>
+    <div className="order-position-dialog-header">
+      <strong id={heading}>{title}</strong>
+      <button type="button" className="order-position-close" aria-label={live ? "守備交代を取消" : "守備配置を取消"}
+        onClick={onClose} autoFocus>×</button>
+    </div>
+    {children}
+  </dialog>;
+}
+
+export function PositionActions({ canUndo, canConfirm, onCancel, onUndo, onConfirm }: {
+  canUndo: boolean;
+  canConfirm: boolean;
+  onCancel: () => void;
+  onUndo: () => void;
+  onConfirm: () => void;
+}) {
+  return <div className="order-position-dialog-actions order-position-final-actions">
+    <button type="button" className="defense-cancel" onClick={onCancel}>取消</button>
+    <button type="button" className="defense-undo" disabled={!canUndo} onClick={onUndo}>1つ戻す</button>
+    <button type="button" className="order-position-confirm defense-confirm" disabled={!canConfirm}
+      onClick={onConfirm}>確定</button>
+  </div>;
+}
 
 // Shared field, caps and coordinate system for position selection and substitutions.
 export function DefenseField({ fielders, cap, points, positionName, selected, onChoose, origins, battingOrders, showVacant }: {
@@ -71,9 +128,10 @@ export function DefenseField({ fielders, cap, points, positionName, selected, on
 }
 
 export function DefenseEditor({
-  draft, fielders, reserves, cap, points, positionName, onChange, onCancel, onConfirm, error, revision
+  team, lesson, draft, fielders, reserves, cap, points, positionName, onChange, onCancel, onConfirm, error, revision
 }: DefenseEditorProps) {
   const { selected, changes } = draft;
+  const removeDialog = useRef<HTMLDialogElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [registering, setRegistering] = useState(false);
   const [name, setName] = useState("");
@@ -106,11 +164,12 @@ export function DefenseEditor({
     setName(""); setNumber(""); setRegistering(true);
   }}>＋ 控え選手登録</button> : <p>控え選手の登録枠に空きがありません。</p>;
 
-  return <section className="defense-editor" aria-label="守備交代">
+  return <PositionDialog team={team} live title={(team === "own" ? "自チーム" : "相手チーム") + "の守備交代"}
+    onClose={onCancel}>
     <DefenseField fielders={fielders} cap={cap} points={points} positionName={positionName}
       selected={selected} onChoose={choose} origins={origins} />
 
-    <div className="defense-controls">
+    <div className="order-position-body defense-controls">
       {revision && <div className="defense-revision">
         {revision.times.length > 1 ? <select aria-label="交代のタイミング" value={revision.index}
           onChange={e => revision.onSelect(Number(e.target.value))}>
@@ -119,24 +178,33 @@ export function DefenseEditor({
         </select> : <strong>初球前</strong>}
         {revision.onRemove ? <>
           <span>交代前から選び直し</span>
-          <button type="button" onClick={revision.onRemove}>交代を削除</button>
+          <button type="button" onClick={() => removeDialog.current?.showModal()}>交代を削除</button>
         </> : <span>守備交代を追加</span>}
       </div>}
-      <div className="defense-instruction" aria-live="polite">
-        <strong>{selected ? label(selected) : "守備交代"}</strong>
-        <span>{selected ? "交代相手を選びます" : changes.length ? "続けて変更できます" : "入れ替える帽子を2つ選びます"}</span>
-        {!!changes.length && <button type="button" className="defense-undo" onClick={() =>
-          onChange({selected: "", changes: changes.slice(0, -1)})}>1つ戻す</button>}
+      <div className="order-position-instruction" aria-live="polite">
+        {selected ? <><strong>{label(selected)}</strong>　交代相手を選択</> : "入れ替える帽子を2つ選択"}
       </div>
-      {error && <span role="alert">{error}</span>}
-      <div className="defense-actions">
-        <button type="button" className="defense-cancel" onClick={onCancel}>取消</button>
-        <button type="button" className="defense-bench" disabled={!selected}
+      {error && <div role="alert" className="defense-error">{error}</div>}
+      <div className="order-position-dialog-actions">
+        <button type="button" className="defense-bench" aria-haspopup="dialog" disabled={!selected}
           onClick={() => { setRegistering(false); dialog.current?.showModal(); }}>控え選手と交代</button>
-        <button type="button" className="defense-confirm" disabled={!changes.length || !!selected || !!error}
-          onClick={onConfirm}>確定</button>
       </div>
+      <PositionActions canUndo={!!changes.length} canConfirm={!!changes.length && !selected && !error}
+        onCancel={onCancel} onUndo={() => onChange({selected: "", changes: changes.slice(0, -1)})}
+        onConfirm={onConfirm} />
     </div>
+
+    {revision?.onRemove && <dialog ref={removeDialog} className="confirm-panel defense-remove"
+      aria-labelledby="defense-remove-heading" role="alertdialog">
+      <p id="defense-remove-heading">この時点の守備交代を削除しますか？</p>
+      <div className="confirm-actions">
+        <button type="button" className="confirm-cancel" onClick={() => removeDialog.current?.close()}>キャンセル</button>
+        <button type="button" className="confirm-ok" onClick={() => {
+          removeDialog.current?.close();
+          revision.onRemove?.();
+        }}>実行</button>
+      </div>
+    </dialog>}
 
     <dialog ref={dialog} className="defense-dialog" aria-labelledby="defense-heading">
       <header>
@@ -178,5 +246,6 @@ export function DefenseEditor({
         {!inGrid && addReserve}
       </>}
     </dialog>
-  </section>;
+    {lesson && <div className="defense-lesson-layer">{lesson}</div>}
+  </PositionDialog>;
 }

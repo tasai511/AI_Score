@@ -303,9 +303,12 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           const splitEntry = landscape.matches && (editing || sheetTarget);
           const rightColumn = sheetTarget && r.left < innerWidth - r.right;
           const space = editing ? innerWidth / 2 : Math.max(r.left, innerWidth - r.right);
-          const other = splitEntry
+          const defenseDialog = el?.closest(".defense-editor");
+          const other = defenseDialog && getComputedStyle(defenseDialog).display === "grid"
+            ? defenseDialog.querySelector(el?.closest(".defense-ground") ? ".defense-controls" : ".defense-ground")?.getBoundingClientRect()
+            : splitEntry
             ? new DOMRect(rightColumn ? r.right : 0, visibleTop, space, height)
-            : landscape.matches && el?.closest(".score-view")
+            : !defenseDialog && landscape.matches && el?.closest(".score-view")
             ? document.querySelector(el.closest(".field-stage, .defense-ground")
                 ? ".score-view .player-row" : ".score-view .field-stage, .score-view .defense-ground")?.getBoundingClientRect()
             : null;

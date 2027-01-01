@@ -47,15 +47,6 @@
   }
 }
 
-.defense-editor {
-  grid-area: 2 / 1 / 5 / 2;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  min-width: 0;
-  min-height: 0;
-  color: var(--paper-ink);
-}
-
 .defense-editor button {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -158,81 +149,40 @@
   .defense-label { top: 84%; padding: 1px 3px; }
 }
 
-.defense-controls {
-  min-width: 0;
-  display: grid;
-  gap: 5px;
-  padding: 5px 8px 10px;
-  font-size: 13px;
-  text-align: center;
-  align-content: center;
-}
-
-.defense-instruction,
 .defense-dialog header {
   display: flex;
   align-items: center;
   gap: 8px;
-  justify-content: center;
 }
 
-.defense-instruction strong {
-  color: var(--paper-green);
-  font-size: 15px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.defense-instruction span,
-.defense-undo {
-  flex: none;
-}
-
-.defense-editor [role="alert"] {
-  color: var(--paper-red);
-}
-
-.defense-undo,
 .defense-dialog header button {
   background: transparent;
   color: var(--paper-green);
-  min-height: 32px;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.defense-actions {
-  display: grid;
-  gap: 6px;
-  grid-template-columns: 1fr 1.6fr 1fr;
-}
-
-.defense-actions button,
 .defense-dialog :is(.defense-reserve, .defense-add, form button) {
   padding: 4px 2px;
-  min-height: 44px;
   border: 1.5px solid var(--paper-ink);
-  border-radius: 10px;
-  box-shadow: 0 2px var(--paper-ink);
   color: var(--paper-ink);
   background: var(--paper-card);
-  font-size: clamp(14px, 4vw, 16px);
   font-weight: 800;
 }
 
-.defense-actions .defense-confirm,
 .defense-dialog .defense-register,
 .defense-dialog .defense-add {
   background: var(--paper-green);
   color: white;
 }
 
-.defense-editor button:disabled {
-  opacity: .42;
-  cursor: default;
-}
+.defense-dialog button:disabled { opacity: .42; cursor: default; }
+.defense-editor [role="alert"] { color: var(--paper-red, #a1241b); }
+.defense-error { font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+.defense-remove { border: 0; }
+.defense-remove::backdrop { background: rgb(10 29 34 / 48%); }
+.defense-lesson-layer { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
 
 .defense-dialog {
   width: min(260px, 94vw);
@@ -292,27 +242,13 @@
   padding-bottom: 2px;
 }
 
-/* In landscape the top-right player card stays available above the actions. */
-@media (orientation: landscape) and (min-width: 500px) and (max-height: 540px) {
-  .defense-editor { display: contents; }
-  .defense-editor .defense-ground { grid-area: 1 / 1 / 4 / 2; }
-  .defense-controls {
-    grid-area: 2 / 2 / 4 / 3;
-    gap: 3px;
-    padding: 2px 6px 6px;
-    font-size: 12px;
-  }
-  .defense-instruction strong { font-size: 13px; }
-  .defense-actions { grid-template-columns: 1fr 2fr 1fr; }
-  .defense-actions button { font-size: 13px; min-height: 40px; }
-}
-
 .defense-revision {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
   gap: 6px;
-  font-size: clamp(11px, 3.2vw, 13px);
+  font-size: 12px;
   color: var(--paper-ink);
 }
 
@@ -327,6 +263,7 @@
 }
 
 .defense-revision button { color: #a33326; }
+.defense-revision select { max-width: 100%; }
 
 /* Compact shared-field picker. Keep the underlying order rows in place. */
 .order-position-dialog {
@@ -347,6 +284,7 @@
   overscroll-behavior: contain;
 }
 
+html:has(.order-position-dialog[open]) { overflow: hidden; }
 .order-position-dialog[open] { display: flex; flex-direction: column; gap: 5px; }
 .order-position-dialog[data-team="own"] { --defense-color: var(--own-ink, #ab3025); }
 .order-position-dialog[data-team="opponent"] { --defense-color: var(--opponent-ink, #214d91); }
@@ -483,7 +421,7 @@
 /* Keep the unplaced list and confirmation reachable on short portrait displays. */
 @media (orientation: portrait) and (max-height: 660px) {
   .order-position-dialog .defense-ground { width: min(100%, max(205px, calc(90dvh - 150px))); }
-  .order-position-dialog:has(.order-position-unplaced) .defense-ground {
+  .order-position-dialog:has(.order-position-unplaced, .defense-revision) .defense-ground {
     width: min(100%, max(205px, calc(90dvh - 255px)));
   }
 }

@@ -1,4 +1,4 @@
-import { DefenseEditor, DefenseField } from "./DefenseEditor";
+import { DefenseEditor, DefenseField, PositionDialog, PositionActions } from "./DefenseEditor";
 import { availableBench, pendingFielders, previewDefense, observeUnlinkedOpponentPitcher, type DefenseDraft } from "./defense";
 ﻿import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SettingsButton, TeamColorDialog } from "./Settings";
@@ -343,7 +343,7 @@ export function App() {
   const canScore = gamePhase === "live";
   const betweenPlays = canScore && !correctionActive && !needsPlateConfirm &&
     !plateActionsLocked && !pitchAdvanceRequest && !fieldSelection && !contactStarted;
-  const showGameSet = betweenPlays && !defense;
+  const showGameSet = betweenPlays;
   const showTieBreak = showGameSet && !practicing && canStartTieBreak(state);
 
   // Only the chevron scrolls the score view. Keep the offscreen controls
@@ -1214,7 +1214,7 @@ export function App() {
   const pitchCount = useMemo(() => pitchingTotals(state, finalPlate?.teamKey ?? battingTeamKey, correctionActive).rows.get(activePitcher)?.total ?? 0,
     [state, finalPlate, battingTeamKey, activePitcher, correctionActive]);
   const preview = defense && previewDefense(revision?.before ?? state, defense.changes);
-  const pitcherText = preview ? formatPlayerLabel(preview.fielders["1"]) || "?" : ownBatting
+  const pitcherText = ownBatting
     ? formatPlayerLabel(opponentPitcher, state.game.currentOpponentPitcherJerseyNumber) || "?"
     : formatPlayerLabel(currentPitcher, state.game.currentPitcherJerseyNumber) || "?";
 
@@ -1296,6 +1296,17 @@ export function App() {
     if (!marks.some(mark => mark.kind !== "pitch")) return;
     return reviewHit ? "hit" : "play";
   })();
+  // Native modal dialogs make siblings inert. Keep the practice coach in the active dialog.
+  const lessonElement = lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryHit={retryHit} retryFoulCatch={retryFoulCatch} onExit={leaveGame}
+        nextReady={lesson !== "opponent" || state.opponentOrder[2].jerseyNumber === "3"}
+        onNext={showIntro ? nextIntroTab
+          : lesson === "roster" ? () => setOrderLesson("swap")
+          : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
+          : lesson === "opponent" ? () => setOrderLesson("order")
+          : lesson === "runnerWP" ? () => setOutputLesson("note")
+          : lesson === "note" ? () => setOutputLesson("explain") : undefined}
+        waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
+          ["saveHit","throw","unassisted","double","relayPickup"].includes(lesson) && !state.game.runners.first)} />;
   const confirmDialogElement = confirmDialog && (
     <div className="confirm-overlay" role="alertdialog" aria-modal="true">
       <div className="confirm-panel">
@@ -1427,7 +1438,7 @@ export function App() {
                         </b>
                       </button>
                       {canScore &&
-                        <button type="button" className="defense-toggle"
+                        <button type="button" className="defense-toggle" aria-haspopup="dialog"
                           disabled={!canChangeDefense || !!dialogMode || !!confirmDialog || !!defense}
                           onClick={openDefense}>守備交代</button>}
                     </div>
@@ -1453,8 +1464,9 @@ export function App() {
               </div>
             </section>
 
-            {defense && preview ? (
-              <DefenseEditor draft={defense} fielders={preview.fielders} reserves={preview.reserves}
+            {defense && preview && (
+              <DefenseEditor team={ownBatting ? "opponent" : "own"} lesson={lessonElement}
+                draft={defense} fielders={preview.fielders} reserves={preview.reserves}
                 points={FIELD_IMAGE_POINTS} positionName={positionName}
                 cap={ownBatting ? 'var(--opponent-cap, url("assets/cap-blue.svg"))' : 'var(--own-cap, url("assets/cap-red.svg"))'}
                 revision={defenseEdit && revision ? {
@@ -1463,16 +1475,15 @@ export function App() {
                     setDefenseEdit({ options: defenseEdit.options, index });
                     setDefense({ selected: "", changes: [] });
                   },
-                  onRemove: revision.original.length ? () => requestConfirm("この時点の守備交代を削除しますか？",
-                    () => stageDefense(revision.before)) : undefined
+                  onRemove: revision.original.length ? () => stageDefense(revision.before) : undefined
                 } : undefined}
                 error={preview.error || defenseEdit?.error} onChange={draft => {
                   if (defenseEdit?.error) setDefenseEdit({ ...defenseEdit, error: undefined });
                   setDefense(draft);
                 }} onCancel={closeDefense} onConfirm={confirmDefense} />
-            ) : <>
+            )}
             <FieldStage
-              readOnly={!canScore || !!confirmDialog}
+              readOnly={!canScore || !!confirmDialog || !!defense}
               practicing={practicing}
               thirdOut={fieldView.game.outs + pendingFieldOuts.length >= 3}
               practiceDestination={lesson && lessonDestination(lesson)}
@@ -1513,7 +1524,7 @@ export function App() {
               onPlateActionLockChange={setPlateActionsLocked}
               />
 
-            <section className="pitch-buttons" inert={!!confirmDialog} aria-label={canScore ? "投球入力" : "試合の状態"}>
+            <section className="pitch-buttons" inert={!!confirmDialog || !!defense} aria-label={canScore ? "投球入力" : "試合の状態"}>
               {gamePhase === "ready" ? <button type="button" className="play-ball-button" onClick={playBall}>プレイボール</button> :
                 gamePhase === "ended" ? <strong className="game-ended-label" role="status">試合終了</strong> : ([["swinging", "空振り"], ["looking", "見逃し"], ["ball", "ボール"], ["dead", "デッドボール"]] as const).map(([type, label]) => (
                 <button
@@ -1531,7 +1542,7 @@ export function App() {
               ))}
             </section>
 
-            <section className="plate-actions" inert={!!confirmDialog} data-game-set={showGameSet || undefined}
+            <section className="plate-actions" inert={!!confirmDialog || !!defense} data-game-set={showGameSet || undefined}
               data-memo={needsPlateConfirm || undefined} aria-label="試合の操作">
               {gamePhase === "ended" && (
                 <button className="view-results-button" type="button" onClick={() => { setOutputTeamKey(null); setActiveTab("output"); }}>
@@ -1577,7 +1588,6 @@ export function App() {
                 </>
               )}
             </section>
-            </>}
           </section>
         )}
 
@@ -1613,16 +1623,7 @@ export function App() {
         )}
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
-      {lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryHit={retryHit} retryFoulCatch={retryFoulCatch} onExit={leaveGame}
-        nextReady={lesson !== "opponent" || state.opponentOrder[2].jerseyNumber === "3"}
-        onNext={showIntro ? nextIntroTab
-          : lesson === "roster" ? () => setOrderLesson("swap")
-          : lesson === "reviewOrder" ? () => setOrderLesson("opponent")
-          : lesson === "opponent" ? () => setOrderLesson("order")
-          : lesson === "runnerWP" ? () => setOutputLesson("note")
-          : lesson === "note" ? () => setOutputLesson("explain") : undefined}
-        waiting={!retryHit && (lesson === "buntThrow" ? !state.game.runners.second :
-          ["saveHit","throw","unassisted","double","relayPickup"].includes(lesson) && !state.game.runners.first)} />}
+      {!defense && lessonElement}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
           <div className="confirm-panel">
@@ -2087,8 +2088,6 @@ function OrderPositionDialog({ team, rows, index, reserveIndex, onCommit, onClos
   onCommit: (rows: Player[]) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
   const [history, setHistory] = useState<Player[][]>(() =>
     reserveIndex === undefined ? [rows] : [rows, exchangePlayers(rows, index, reserveIndex)]);
   const [selected, setSelected] = useState<number | null>(reserveIndex === undefined ? index : null);
@@ -2121,12 +2120,6 @@ function OrderPositionDialog({ team, rows, index, reserveIndex, onCommit, onClos
   const identity = (row: Player) => [formatJerseyNumber(row.jerseyNumber), row.name.trim()].filter(Boolean).join(" ");
   const duplicates = getDuplicateValues(starters, "positionNumber");
   const changed = draft.some((row, i) => row.rowId !== rows[i]?.rowId || row.positionNumber !== rows[i]?.positionNumber);
-  useLayoutEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-
   function stage(next: Player[]) {
     if (next.some((row, i) => row !== draft[i])) setHistory(previous => [...previous, next]);
     setSelected(null);
@@ -2151,18 +2144,8 @@ function OrderPositionDialog({ team, rows, index, reserveIndex, onCommit, onClos
     setShowReserves(false);
   }
 
-  return <dialog ref={dialog} className="order-position-dialog" data-team={team}
-    aria-labelledby={heading}
-    onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}
-    onClick={event => {
-      if (event.target !== event.currentTarget) return;
-      const r = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) onClose();
-    }}>
-    <div className="order-position-dialog-header">
-      <strong id={heading}>{showReserves ? "控え選手を選択" : (team === "own" ? "自チーム" : "相手チーム") + "の守備配置"}</strong>
-      <button type="button" className="order-position-close" aria-label="守備配置を取消" onClick={onClose} autoFocus>×</button>
-    </div>
+  return <PositionDialog team={team} title={showReserves ? "控え選手を選択" :
+    (team === "own" ? "自チーム" : "相手チーム") + "の守備配置"} onClose={onClose}>
     {showReserves ? <>
       <div className="order-position-reserves">
         {reserves.map(({row, index: reserveIndex}) =>
@@ -2202,15 +2185,11 @@ function OrderPositionDialog({ team, rows, index, reserveIndex, onCommit, onClos
           }}>守備解除</button>
           <button type="button" disabled={selected === null || !reserves.length} onClick={() => setShowReserves(true)}>控えと入替</button>
         </div>
-        <div className="order-position-dialog-actions order-position-final-actions">
-          <button type="button" onClick={onClose}>取消</button>
-          <button type="button" disabled={history.length <= 1} onClick={undo}>1つ戻す</button>
-          <button type="button" className="order-position-confirm" disabled={!changed || !!duplicates.size}
-            onClick={() => onCommit(draft)}>確定</button>
-        </div>
+        <PositionActions onCancel={onClose} onUndo={undo} canUndo={history.length > 1}
+          canConfirm={changed && !duplicates.size} onConfirm={() => onCommit(draft)} />
       </div>
     </>}
-  </dialog>;
+  </PositionDialog>;
 }
 
 const SCORE_MATRIX_BASE_PATHS: Record<RunnerDestination, { x1: number; y1: number; x2: number; y2: number }> = {
@@ -2719,7 +2698,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v218</small>
+      <small className="app-version">v219</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
