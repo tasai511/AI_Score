@@ -5476,6 +5476,74 @@ console.log("Compound play scoring, reversals and runner identity checks passed"
 }
 console.log("Sequential anonymous substitution identities passed");
 
+// A recorded re-entry keeps the original roster identity and the substitute's credit.
+{
+  const { parseGameFile } = await importTypeScript("src/gameTransfer.ts");
+  let state = clone(data.initialState);
+  state.game.gameStarted = true;
+  const [starter,,pitcher] = state.ownOrder;
+  const [runner,reliever] = state.ownOrder.slice(9);
+  const openingOrders = { ownOrder:state.ownOrder, opponentOrder:state.opponentOrder };
+  const preAtBatSnapshots = [];
+  let currentAtBatStartSnapshot = snapshotState(state);
+  const save = play => {
+    preAtBatSnapshots.push(currentAtBatStartSnapshot);
+    state = confirmLoggedPlate(play(state));
+    currentAtBatStartSnapshot = snapshotState(state);
+  };
+  const resume = () => {
+    const record = { state, openingOrders, preAtBatSnapshots, currentAtBatStartSnapshot };
+    state = parseGameFile(JSON.stringify({format:"dream-score",version:1,record})).state;
+  };
+  const strikeout = s => applyPitches(s,["looking","looking","looking"]);
+  const homer = s => rules.applyHomeRun({...s,plate:rules.addDelivery(s)}, "8");
+  const substitute = (player, position=player.positionNumber) => {
+    const preview = fieldEditor.previewDefense(state,[{ position, rowId:player.rowId }]);
+    assert.equal(preview.error,"");
+    state = preview.next;
+    if (!state.plate.pitches.length) currentAtBatStartSnapshot = snapshotState(state);
+    assert.equal(fieldEditor.currentDefense(state,"own").fielders[position].rowId,player.rowId);
+    assert.ok(!fieldEditor.availableBench(state,"own").some(p=>p.rowId===player.rowId));
+  };
+
+  save(s => rules.advanceRunner({...s,plate:rules.addDelivery(s)},"batter","hit","8"));
+  state = rules.selectBenchRunner(state,"first",runner.rowId);
+  currentAtBatStartSnapshot = snapshotState(state);
+  assert.ok(fieldEditor.availableBench(state,"own").some(p=>p.rowId===starter.rowId));
+  for (let i=0;i<5;i++) save(homer);
+  for (let i=0;i<3;i++) save(strikeout);
+  resume();
+  substitute(starter);
+  assert.deepEqual(state.lineupChanges.map(c=>[c.before.playerRowId,c.after.playerRowId]),
+    [[starter.rowId,runner.rowId],[runner.rowId,starter.rowId]]);
+  assert.ok(fieldEditor.availableBench(state,"own").some(p=>p.rowId===runner.rowId));
+
+  // Return the pitcher in the same at-bat without losing the reliever's pitch.
+  state = rules.confirmPlateAppearance(rules.applyPitch(state,"looking"));
+  substitute(reliever,"1");
+  state = rules.confirmPlateAppearance(rules.applyPitch(state,"looking"));
+  resume();
+  substitute(pitcher);
+  save(s => rules.applyPitch(s,"looking"));
+  const cell = state.scoreLog.at(-1);
+  assert.deepEqual(cell.pitchOwners,[pitcher.jerseyNumber,reliever.jerseyNumber,pitcher.jerseyNumber]);
+  assert.deepEqual(rules.getPitcherChanges(state,"opponent").get(rules.getScoreLogKey(cell)),
+    [{afterPitch:1,label:reliever.name},{afterPitch:2,label:pitcher.name}]);
+  const pitching = rules.pitchingTotals(state,"opponent");
+  assert.deepEqual([pitching.rows.get(pitcher.jerseyNumber).total,pitching.rows.get(reliever.jerseyNumber).total],[2,1]);
+  save(strikeout);
+  save(strikeout);
+  save(homer);
+  resume();
+  const log = state.scoreLog.filter(e=>e.teamKey==="own");
+  const history = rules.getBatterHistory(state.scoreLog,"own",1,state.lineupChanges,state);
+  assert.deepEqual(history.players.map(p=>p.playerRowId),[starter.rowId,runner.rowId]);
+  assert.ok(history.changes.has(rules.getScoreLogKey(log.at(-1))));
+  const [first,second] = history.players.map(p=>rules.playerBattingTotals(log,p,state.lineupChanges));
+  assert.deepEqual([first.appearances,first.hits,first.runs,second.appearances,second.runs],[2,2,1,0,1]);
+}
+console.log("Re-entry after a pinch runner and mid-plate pitching changes passed");
+
 // Identifying a starter after Play Ball is registration, even if the player
 // is still listed on the bench and already reached base as an unknown batter.
 {

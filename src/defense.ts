@@ -3,7 +3,7 @@ import { batterRecord, getBattingTeamKey, updateLineup } from "./scoreRules";
 import type { AppState, BatterRecord, LineupChange, Player, TeamKey } from "./types";
 
 export type DefenseMove = { position: string; swap: string }
-  | { position: string; rowId: string; jerseyNumber?: string; name?: string };
+  | { position: string; rowId: string; jerseyNumber?: string; name?: string; reentry?: boolean };
 export type DefenseDraft = { selected: string; changes: DefenseMove[] };
 
 // Keep the two sides of an anonymous swap distinct until their batting slots are known.
@@ -25,6 +25,14 @@ export function usedPlayerIds(state: AppState, team: TeamKey) {
   for (const e of state.scoreLog) if(e.teamKey===team) {add(e);add(e.pinchHitFor);}
   if (getBattingTeamKey(state)===team && state.plate.pinchHit) used.add(state.plate.pinchHit.original.rowId);
   return used;
+}
+
+// A player who is already defending without a known batting slot is still active.
+export function formerPlayers(state: AppState, team: TeamKey) {
+  const used = usedPlayerIds(state, team);
+  const active = new Set(Object.values(currentDefense(state, team).fielders).map(p => p?.rowId));
+  const order = team === "own" ? state.ownOrder : state.opponentOrder;
+  return order.slice(9).filter(p => used.has(p.rowId) && !active.has(p.rowId));
 }
 
 export function availableBench(state: AppState, team: TeamKey) {
@@ -93,13 +101,16 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
   // A blank jersey can belong to a real former player. Never allocate that
   // identity to a new anonymous substitute, including within the same draft.
   const used = usedPlayerIds(state,team);
-  function choices() {
+  // An anonymous former player may only return by explicitly selecting that
+  // same row. Never offer the row as a fresh, unregistered replacement.
+  function choices(formerOnly = false) {
     const occupants = Object.values(hats);
     const active = new Set(occupants.map(h => h.player?.rowId));
     const observed = new Set(occupants.filter(h => !h.player).map(h => h.before.jerseyNumber));
     const space = hasRosterSpace(order);
     const bench = order.slice(9).filter(p => !active.has(p.rowId) && (!p.jerseyNumber || !observed.has(p.jerseyNumber)) &&
-      (hasPlayerInfo(p) || (space && !used.has(p.rowId))));
+      (formerOnly ? used.has(p.rowId) : hasPlayerInfo(p) || (space && !used.has(p.rowId))));
+    if (formerOnly) return bench;
     if (space && order.length < maxOrderRows && !bench.some(p => !hasPlayerInfo(p))) {
       let n = order.length;
       while (order.some(p => p.rowId === team + "-reserve-" + n)) n++;
@@ -117,7 +128,7 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
       hats[move.swap] = place;
       continue;
     }
-    const bench = choices().find(p => p.rowId === move.rowId);
+    const bench = choices(move.reentry).find(p => p.rowId === move.rowId);
     if (!bench) { error = "控え選手を選び直してください。"; break; }
     const number = bench.jerseyNumber || move.jerseyNumber?.trim() || "";
     if (number && (order.some(p => p.rowId !== bench.rowId && p.jerseyNumber === number) ||
@@ -156,7 +167,7 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
   next.game[own ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber"] = fielders["1"]?.jerseyNumber ?? "";
   const changed = (next.lineupChanges?.length ?? 0) > (state.lineupChanges?.length ?? 0);
   if (moves.length && !changed && !error) error = "守備位置が元に戻っています。";
-  return { fielders, battingOrders, reserves:choices(), error, next:changed && !error && state.game.gameStarted && !state.game.gameEnded ? next : state };
+  return { fielders, battingOrders, reserves:choices(), former:choices(true), error, next:changed && !error && state.game.gameStarted && !state.game.gameEnded ? next : state };
 }
 
 // The pitcher's shortcut must record both halves of a field swap even

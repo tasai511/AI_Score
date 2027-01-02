@@ -16,6 +16,7 @@ interface DefenseEditorProps {
   rows: Player[];
   unlinked: Player[];
   reserves: Player[];
+  former: Player[];
   cap: string;
   onEdit?: (rowId: string, field: "name" | "jerseyNumber" | "batterBox", value: string) => void;
   edited?: boolean;
@@ -151,7 +152,7 @@ type Incoming = { rowId: string; jerseyNumber?: string; name?: string };
 type Typing = { rowId: string; field: "name" | "jerseyNumber"; value: string };
 
 export function DefenseEditor({
-  team, lesson, draft, fielders, battingOrders, rows, unlinked, reserves, cap, positionName, onChange,
+  team, lesson, draft, fielders, battingOrders, rows, unlinked, reserves, former, cap, positionName, onChange,
   onEdit, edited, editedIds = [], canUndo, onUndo, onCancel, onConfirm, error, revision
 }: DefenseEditorProps) {
   const { selected, changes } = draft;
@@ -162,7 +163,9 @@ export function DefenseEditor({
   const [typing, setTyping] = useState<Typing>();
   const [name, setName] = useState("");
   const [number, setNumber] = useState("");
-  const available = reserves.filter(p => playerName(p) || editedIds.includes(p.rowId));
+  // Offer everyone in the usual picker, including former players who still have no number or name.
+  const formerIds = new Set(former.map(p=>p.rowId));
+  const available = [...reserves.filter(p => !formerIds.has(p.rowId) && (playerName(p) || editedIds.includes(p.rowId))), ...former];
   const blank = reserves.find(p => !playerName(p) && !editedIds.includes(p.rowId));
   const match = number ? available.find(p => p.jerseyNumber.trim() === number) : undefined;
   const onField = number && [...rows, ...Object.values(fielders)].some(p => p?.jerseyNumber.trim() === number);
@@ -177,26 +180,30 @@ export function DefenseEditor({
   const bench = pending ? [pending, ...available] : available;
   const picked = incoming && bench.find(p => p.rowId === incoming.rowId);
 
+  function replacement(position:string, player:Incoming): DefenseMove {
+    return formerIds.has(player.rowId) ? {position, ...player, reentry:true} : {position, ...player};
+  }
+
   function add(move: DefenseMove) {
     setIncoming(undefined);
     onChange({ ...draft, selected: "", changes: [...changes, move] });
   }
 
   function choose(position: string) {
-    if (incoming && picked) add({ position, ...incoming });
+    if (incoming && picked) add(replacement(position, incoming));
     else if (selected && selected !== position) add({ position: selected, swap: position });
     else onChange({ ...draft, selected: selected ? "" : position });
   }
 
   function chooseReserve(player: Incoming) {
-    if (selected) add({ position: selected, ...player });
+    if (selected) add(replacement(selected, player));
     else setIncoming(incoming?.rowId === player.rowId ? undefined : player);
   }
 
   function register(player: Incoming) {
     dialog.current?.close();
     setActive(false);
-    if (selected) add({ position: selected, ...player });
+    if (selected) add(replacement(selected, player));
     else setIncoming(player);
   }
 
@@ -309,11 +316,11 @@ export function DefenseEditor({
           <div className="setup-reserve" key={p.rowId} data-order-row={p.rowId} data-order-team={team}
             data-selected={picked===p || undefined}>
             <button type="button" className="setup-assign defense-reserve" data-row-id={p.rowId} data-roster-id={p.rowId}
-              aria-pressed={picked===p} aria-label={(playerName(p)||"未登録")+"を配置"}
+              aria-pressed={picked===p} aria-label={(formerIds.has(p.rowId) ? "交代済み " : "")+(playerName(p)||"未登録")+"を配置"}
               onClick={() => chooseReserve({rowId:p.rowId})}>
               <BenchMark selected={picked===p}/>
             </button>
-            {fields(p,"控え "+(playerName(p)||"未登録"))}
+            {fields(p,(formerIds.has(p.rowId) ? "交代済み " : "控え ")+(playerName(p)||"未登録"))}
           </div>)}
         {!active && !bench.length && <span className="roster-empty">
           {blank ? "名前も背番号も不明なら「＋ 追加」→「スキップ」" : "控え選手はいません"}

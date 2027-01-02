@@ -16,7 +16,7 @@ async function load(name) {
 }
 const { initialState } = await load("data");
 const { applyPitch, buildScoreLogEntry, confirmPlateAppearance } = await load("scoreRules");
-const { previewDefense } = await load("defense");
+const { previewDefense, formerPlayers } = await load("defense");
 await load("orderCorrection");
 await load("starterCorrection");
 const { isGameRecord } = await load("validateGameRecord");
@@ -128,6 +128,18 @@ for (const team of ["own", "opponent"]) {
   assert.deepEqual(twice.unlinked.map(p=>[p.rowId,p.name,p.positionNumber]), [[second,"後任","1"]]);
   assert.ok(twice.rows.every(p => !p.name));
   assert.ok(!twice.reserves.some(p => p.rowId === first || p.rowId === second));
+  // A blank former player is distinct from both a new player and the active unlinked pitcher.
+  assert.deepEqual(twice.former.map(p=>p.rowId), [first]);
+  assert.deepEqual(formerPlayers(twice.next,team).map(p=>p.rowId), [first]);
+  const returning = {position:"1",rowId:first,reentry:true};
+  assert.ok(previewDefense(twice.next,[{position:"1",rowId:first}]).error);
+  const back = preview(twice.next,[returning],[edit(first,"name","再登板")]);
+  assert.equal(back.error,"");
+  assert.equal(back.fielders["1"].rowId,first);
+  assert.deepEqual(back.former.map(p=>p.rowId),[second]);
+  assert.deepEqual(back.next.lineupChanges.map(c=>c.after.playerRowId),[first,second,first]);
+  assert.ok(previewDefense(back.next,[returning]).error);
+  assert.deepEqual(formerPlayers(back.next, team).map(p=>p.rowId),[second]);
   const unresolved = { state: twice.next, preAtBatSnapshots: [], currentAtBatStartSnapshot: snapshot(anonymous),
     openingOrders: { ownOrder: anonymous.ownOrder, opponentOrder: anonymous.opponentOrder } };
   const later = applyDefenseInfo(unresolved, team, [edit(second, "name", "後任"), edit(second, "jerseyNumber", "42")], []);

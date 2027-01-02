@@ -59,7 +59,7 @@ export function previewDefenseInfo(state: AppState, team: TeamKey, preview: Retu
     projected.filter(hasPlayerInfo).length > Math.max(maxRosterPlayers, state[key].filter(hasPlayerInfo).length)
       ? "選手の登録枠に空きがありません。" : "");
   return { ...preview, fielders, rows: projected.slice(0, 9), unlinked: unlinked.map(project),
-    reserves: preview.reserves.map(project), editedIds, error };
+    reserves: preview.reserves.map(project), former: preview.former.map(project), editedIds, error };
 }
 
 // Registration normally lets previewDefense assign the number. If it was

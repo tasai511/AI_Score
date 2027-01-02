@@ -47,6 +47,7 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     assert.equal(before.match(/<button [^>]*data-slot=/g)?.length, 9);
     assert.equal(before.match(/<button [^>]*data-defense-position=/g)?.length, 9);
     assert.ok(before.includes("を配置"));
+    assert.doesNotMatch(before,/交代済み/);
     assert.equal(before.match(/data-slot="\d+"[^>]*守備位置と名簿を表示/g)?.length,9);
     assert.doesNotMatch(before,/2人をタップ|入れ替える行|打順を入れ替え/);
     assert.ok(before.includes("ドラッグで打順変更"));
@@ -102,6 +103,12 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     }
     // The active anonymous reliever belongs with the fielders even without a batting slot.
     const html = render(anonymous);
+    for (const match of [html,render(named)]) {
+      assert.match(match,/控え <small>0<\/small>/);
+      assert.match(match,/出場中 <small>1<\/small>/);
+      assert.match(match,/交代済み <small>1<\/small>/);
+      assert.match(match,/自チーム<small>2人<\/small>/);
+    }
     assert.ok(html.includes('data-order-row="' + activeId + '"'));
     assert.ok(!html.includes('data-order-row="' + formerId + '"'));
     assert.ok(/data-defense-position="1"[^>]*aria-label="[^"]*川上"/.test(render(named)));

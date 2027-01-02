@@ -52,7 +52,10 @@ type ViewProps = {
   onStep: (step: OrderLesson) => void;
 };
 
-function OrderTeamTabs({state,team,onChoose,draft}: {
+type PlayedIds = Partial<Record<TeamKey, Set<string>>>;
+
+function OrderTeamTabs({state,team,onChoose,draft,played}: {
+  played: PlayedIds;
   state:AppState; team:TeamKey; onChoose:(team:TeamKey)=>void; draft?:Player[];
 }) {
   return (
@@ -61,7 +64,7 @@ function OrderTeamTabs({state,team,onChoose,draft}: {
         className={t+"-order"} aria-selected={t===team} aria-label={t==="own" ? "自チーム" : "相手チーム"}
         disabled={!!draft} onClick={()=>onChoose(t)}>
         <i aria-hidden="true"/>{t==="own" ? "自チーム" : "相手チーム"}
-        <small>{(draft && t===team ? draft : t==="own" ? state.ownOrder : state.opponentOrder).filter(occupied).length}人</small>
+        <small>{(draft && t===team ? draft : t==="own" ? state.ownOrder : state.opponentOrder).filter(p=>occupied(p) || played[t]?.has(p.rowId)).length}人</small>
       </button>)}
     </div>
   );
@@ -79,6 +82,11 @@ export function LineupSetup(props: ViewProps) {
     (state.ownTeam.battingSide === (state.game.half==="表" ? "top" : "bottom") ? "own" : "opponent") : "own");
   const [draft,setDraft] = useState<Player[]>();
   const team = practiceStep === "order" ? "opponent" : side;
+  // Count players who left before their names or numbers were known, without counting empty rows.
+  const played: PlayedIds = state.game.gameStarted || state.game.gameEnded ? {
+    own: protectedSubstitutes(state,"own",state.ownOrder),
+    opponent: protectedSubstitutes(state,"opponent",state.opponentOrder)
+  } : {};
   // Editing a formation is a single transaction. Leave the current team and
   // main navigation available until an actual change has been made.
   function edit(rows?: Player[]) {
@@ -86,18 +94,18 @@ export function LineupSetup(props: ViewProps) {
     orderEdit?.onEditingChange(!!rows);
   }
   return <section className="view order-view lineup-setup">
-    <OrderTeamTabs state={state} team={team} draft={draft} onChoose={next=>{
+    <OrderTeamTabs played={played} state={state} team={team} draft={draft} onChoose={next=>{
       setSide(next);
       if (practiceStep==="opponent" && next==="opponent") props.onStep("order");
       if (practiceStep==="lateOpponent" && next==="opponent") props.onStep("lateEntry");
     }}/>
-    <OrderBoard {...props} key={team} team={team} draft={draft} onClose={()=>edit()}
+    <OrderBoard {...props} protectedIds={played[team]} key={team} team={team} draft={draft} onClose={()=>edit()}
       onChange={orderEdit ? (_,rows)=>edit(rows) : props.onChange}/>
   </section>;
 }
 
 function OrderBoard(props: ViewProps & {
-  team:TeamKey; draft?:Player[]; onClose:()=>void;
+  team:TeamKey; draft?:Player[]; onClose:()=>void; protectedIds?: Set<string>;
 }) {
   const {state,team,onChange,draft,orderEdit,practiceStep} = props;
   const setup = !state.game.gameStarted && !state.game.gameEnded;
@@ -122,7 +130,7 @@ function OrderBoard(props: ViewProps & {
   }, [showSaves]);
   const club = own ? "自チーム" : "相手チーム";
   const currentRows = own ? state.ownOrder : state.opponentOrder;
-  const protectedIds = setup ? undefined : protectedSubstitutes(state,team,currentRows);
+  const {protectedIds} = props;
   const rows = directInfo ? currentRows : ensureVacantReserve(draft ?? currentRows,team,protectedIds);
   const live = setup ? undefined : currentDefense(draft ? {...state, [own ? "ownOrder" : "opponentOrder"]: rows} : state,team);
   const unlinked = new Map<string,string>();
@@ -166,14 +174,14 @@ function OrderBoard(props: ViewProps & {
   const canRegister = canAdd && (!state.game.gameEnded || !!orderEdit);
   const canExpand = directInfo && props.onAddReserve && rows.length < maxLineupRows;
   const activeTitle = setup ? "スタメン" : state.game.gameEnded ? "終了時" : "出場中";
-  const benchCount = bench.length + entered.filter(({player})=>occupied(player)).length;
-  const activeCount = starterCount(rows) + waiting.filter(({player})=>occupied(player)).length;
+  const activeCount = starterCount(rows) + waiting.length;
   const vacant = rows.slice(0,9).findIndex(p => !occupied(p));
   const incomplete = rows.slice(0,9).findIndex(p => nameOf(p) && !p.positionNumber);
   const current = position && slots[position] ? slots[position]-1 : -1;
-  const [list,setList] = useState<"bench"|"starters">(()=>
+  const [list,setList] = useState<"bench"|"starters"|"former">(()=>
     bench.length && (setup || (orderEdit && vacant >= 0 && !waiting.length)) ? "bench" : "starters");
   const starters = list==="starters";
+  const former = list==="former" && entered.length>0;
   useLayoutEffect(() => {
     if (previewSlot !== null && starters && !practiceStep)
       previewRow.current?.scrollIntoView({block:"nearest",inline:"nearest"});
@@ -403,7 +411,7 @@ function OrderBoard(props: ViewProps & {
       !setup && vacant >= 0 ? "左の打順表で登録する打順をタップ" :
       (nameOf(rows[person])||"控え選手")+"の守備位置をタップ" :
     current >= 0 ? (current+1)+"番 "+positionName(position)+"　守備位置か控えを選択" :
-    position && target >= 0 ? <>{target+1}番 {positionName(position)}　{starters ? "「控え」から選手を選択" : pickBench}</> :
+    position && target >= 0 ? <>{target+1}番 {positionName(position)}　{starters || former ? "「控え」から選手を選択" : pickBench}</> :
     !setup && (vacant >= 0 || incomplete >= 0) ? "左の打順表で入力したい打順をタップ" :
     incomplete >= 0 ? (incomplete+1)+"番の守備位置をタップ" :
     vacant < 0 ? "打順表でタップして選手を確認、ドラッグで打順変更" :
@@ -518,13 +526,15 @@ function OrderBoard(props: ViewProps & {
     </div>
     <div className="setup-bench-head">
       <div className="roster-switch" role="group" aria-label="選手情報の編集">
-        <button type="button" aria-pressed={!starters} onClick={()=>{setPreviewSlot(null); setList("bench");}}>控え <small>{benchCount}</small></button>
+        <button type="button" aria-pressed={!starters && !former} onClick={()=>{setPreviewSlot(null); setList("bench");}}>控え <small>{bench.length}</small></button>
         <button type="button" aria-pressed={starters} onClick={()=>setList("starters")}>{activeTitle} <small>{activeCount}</small></button>
+        {entered.length>0 && <button type="button" aria-pressed={former} onClick={()=>{clear();setList("former");}}>
+          交代済み <small>{entered.length}</small></button>}
       </div>
       {showSaves && <button type="button" className="save-roster" disabled={invalid} onClick={()=>save("roster")}>名簿を保存</button>}
       {canRegister && (spare>=0 || canExpand) && <button type="button" aria-label="控え選手を追加" onClick={addPlayer}>＋ 追加</button>}
     </div>
-    <section className="setup-bench" aria-label={starters ? (!setup ? activeTitle+"の選手" : "スタメンの編集") : "控え選手"}>
+    <section className="setup-bench" aria-label={former ? "交代済みの選手" : starters ? (!setup ? activeTitle+"の選手" : "スタメンの編集") : "控え選手"}>
       {starters && waiting.length>0 && <>
         <div className="entered-label">出場中（打順未登録）</div>
         {waiting.map(({player:p,index:i})=><div key={p.rowId} className="setup-reserve"
@@ -541,6 +551,10 @@ function OrderBoard(props: ViewProps & {
           <button type="button" className="setup-slot" aria-pressed={highlighted===i}
             aria-label={(i+1)+"番の守備を選択"} onClick={()=>chooseSlot(i)}><b>{i+1}</b></button>}
           {setup && !occupied(p) ? <span className="setup-unassigned">未配置</span> : fields(p,i)}
+        </div>) : former ? entered.map(({player:p,index:i})=>
+        <div key={p.rowId} className="setup-reserve" data-order-row={p.rowId} data-order-team={team}>
+          <span className="entered-mark">済</span>
+          {fields(p,i)}
         </div>) : visibleBench.map(({player:p,index:i})=>
         <div key={p.rowId} className="setup-reserve" data-order-row={p.rowId} data-order-team={team}
           data-selected={person===i||undefined} data-empty={!nameOf(p)||undefined}>
@@ -551,14 +565,7 @@ function OrderBoard(props: ViewProps & {
           </button>}
           {fields(p,i)}
         </div>)}
-      {!starters && entered.length>0 && <>
-        <div className="entered-label">交代済みの選手</div>
-        {entered.map(({player:p,index:i})=><div key={p.rowId} className="setup-reserve"
-          data-order-row={p.rowId} data-order-team={team}>
-          <span className="entered-mark" aria-label={locked ? "交代済み" : "途中出場済み"}>済</span>{fields(p,i)}
-        </div>)}
-      </>}
-      {!starters && !visibleBench.length && !entered.length && <span className="roster-empty">控え選手はいません</span>}
+      {!starters && !former && !visibleBench.length && <span className="roster-empty">控え選手はいません</span>}
     </section>
     {setup && <div className="setup-foot">
       <span>{own ? (practiceStep ? "練習用の名簿は保存されません" : "次の試合では保存した名簿を自動で読み込みます") : "未登録のままでも試合を始められます"}</span>

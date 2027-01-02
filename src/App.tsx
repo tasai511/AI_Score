@@ -2,7 +2,7 @@ import { LineupSetup, type OrderEdit } from "./LineupSetup";
 import { StarterPicker, positionNames } from "./StarterPicker";
 import { DefenseEditor } from "./DefenseEditor";
 import { buildDefensePreview, applyDefenseInfo, type DefenseInfoEdit } from "./defenseInfo";
-import { availableBench, pendingFielders, previewDefense, observeUnlinkedPitcher, swapPendingPitcher, type DefenseDraft } from "./defense";
+import { availableBench, formerPlayers, pendingFielders, previewDefense, observeUnlinkedPitcher, swapPendingPitcher, type DefenseDraft } from "./defense";
 ﻿import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SettingsButton, TeamColorDialog } from "./Settings";
 import { useGameAppearance, useMarks } from "./preferences";
@@ -1504,7 +1504,7 @@ export function App() {
 
             {defense && preview && (
               <DefenseEditor battingOrders={preview.battingOrders} team={defenseTeam} lesson={lessonElement}
-                draft={defense} rows={preview.rows} unlinked={preview.unlinked} fielders={preview.fielders} reserves={preview.reserves}
+                draft={defense} rows={preview.rows} unlinked={preview.unlinked} fielders={preview.fielders} reserves={preview.reserves} former={preview.former}
                 positionName={positionName} editedIds={preview.editedIds} edited={!!defense.edits.length}
                 onEdit={revision ? undefined : (rowId,field,value) => {
                   setDefense(current=>current && stageDefenseStep(current,{
@@ -2251,7 +2251,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v231</small>
+      <small className="app-version">v232</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -6750,9 +6750,13 @@ function PlayerDialog({
   useLayoutEffect(() => {
     if (practiceJersey) jerseyInput.current?.focus({ preventScroll: true });
   }, [practiceJersey]);
-  const candidates = availableBench(state, ownBatting ? "own" : "opponent");
+  const battingTeam = ownBatting ? "own" : "opponent";
+  const team = mode === "pitcher" ? (ownBatting ? "opponent" : "own") : battingTeam;
+  const former = formerPlayers(state,team);
+  const formerIds = new Set(former.map(p => p.rowId));
+  const candidates = availableBench(state,battingTeam).filter(p=>!formerIds.has(p.rowId));
   const openRow = candidates.find(p => !hasPlayerInfo(p));
-  const bench = candidates.filter(p => hasPlayerInfo(p) || p === openRow || p.rowId === state.plate.pinchHit?.original.rowId);
+  const bench = [...candidates.filter(p => hasPlayerInfo(p) || p === openRow), ...former];
   const [registerCurrent, setRegisterCurrent] = useState(false);
   const [position, setPosition] = useState("");
   const batter = getCurrentBatter(state);
@@ -6803,10 +6807,11 @@ function PlayerDialog({
             {bench.map((player, index) => (
               <button className="bench-player-button" data-player={player.rowId}
                 data-unregistered={player === openRow || undefined} type="button" key={player.rowId}
-                onClick={() => normalizeNumber(player.jerseyNumber) ? substituteBatter(player.rowId) : setPendingBench(player)}>
+                onClick={() => normalizeNumber(player.jerseyNumber) || formerIds.has(player.rowId) ? substituteBatter(player.rowId) : setPendingBench(player)}>
                 <span>{formatJerseyNumber(player.jerseyNumber) || "―"}</span>
-                <strong>{player.name || (player.jerseyNumber ? "控え選手" : "未登録")}</strong>
-                <small>控え {index + 1}</small>
+                <strong>{player.name || (player.jerseyNumber ? "名前未登録" : "未登録")}</strong>
+                <small>{!pinchBase && player.rowId===state.plate.pinchHit?.original.rowId ? "元の打者" :
+                  formerIds.has(player.rowId) ? "交代済み" : "控え "+(index+1)}</small>
               </button>
             ))}
           </div>
@@ -6864,7 +6869,7 @@ function PlayerDialog({
                 <strong>{player.name}</strong>
                 <small>{pitcherNeedsNumber(player,index) ? "背番号未登録" :
                   (player.jerseyNumber && player.jerseyNumber===state.game.currentPitcherJerseyNumber) || player.positionNumber==="1" ?
-                  "現在" : index>=9 ? "控え" : positionName(player.positionNumber) || "出場中"}</small>
+                  "現在" : formerIds.has(player.rowId) ? "交代済み" : index>=9 ? "控え" : positionName(player.positionNumber) || "出場中"}</small>
               </button>
             ))}
           </div>
@@ -6878,7 +6883,7 @@ function PlayerDialog({
                 <button className="bench-player-button" type="button" key={jersey} onClick={() => setOpponentPitcher(jersey)}>
                   <span>{formatJerseyNumber(jersey)}</span>
                   <strong>{player.name?.trim() || "名前未登録"}</strong>
-                  <small>{state.game.currentOpponentPitcherJerseyNumber === jersey ? "現在" : "投手"}</small>
+                  <small>{state.game.currentOpponentPitcherJerseyNumber === jersey ? "現在" : formerIds.has(player.rowId) ? "交代済み" : "投手"}</small>
                 </button>
               ))}
             </div>
