@@ -5,21 +5,18 @@ export function arrangeScoreRows<T extends { player: unknown }>(groups: T[][]) {
     code: (index < 3 ? index : index + 1) * 10 + i + 1
   })));
   const slots = lines.map(group => group.slice(0, 3));
-  const extra = lines.flatMap(group => group.slice(3));
-  if (extra.length <= 2) {
-    while (extra.length) {
-      const row = extra[0];
-      // Prefer the last free line of the next slot, wrapping after number nine.
-      for (let offset = 1; offset < slots.length; offset++) {
-        const target = slots[(row.order - 1 + offset) % slots.length];
-        const free = !target[2].player ? 2 : !target[1].player ? 1 : -1;
-        if (free < 0) continue;
-        target[free] = row;
-        extra.shift();
-        break;
-      }
-      if (extra[0] === row) break;
-    }
-  }
+  const extra: typeof lines[number] = [];
+  lines.forEach((group, source) => {
+    const overflow = group.slice(3);
+    if (!overflow.length) return;
+    // Prefer nearby slots, then write the selected lines in reading order.
+    const free = slots.flatMap((slot, i) => slot.flatMap((row, j) =>
+      j && !row.player ? [{ i, j }] : []));
+    const targets = free.sort((a, b) =>
+      Math.abs(a.i - source) - Math.abs(b.i - source) || b.i - a.i || b.j - a.j
+    ).slice(0, overflow.length).sort((a, b) => a.i - b.i || a.j - b.j);
+    targets.forEach(({ i, j }, k) => { slots[i][j] = overflow[k]; });
+    extra.push(...overflow.slice(targets.length));
+  });
   return { slots, extra };
 }

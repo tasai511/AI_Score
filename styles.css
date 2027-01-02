@@ -4576,9 +4576,21 @@ html:has(.game-file-dialog[open]) { overflow:hidden; }
   padding: 0;
 }
 .output-grid tbody tr:nth-child(3n+1) td.output-col-order { font-size: 15px; }
-.output-grid :is(.borrowed, .extra-player) td.output-col-order {
+.output-grid .extra-player td.output-col-order {
   background: #e6f4eb;
   color: #114e31;
 }
 .output-grid .extra-player td.output-col-name { text-align: left; padding-inline: 4px; }
 .output-grid .extra-player th { height: 20px; text-align: left; padding-left: 8px; }
+.printed-order {
+  color: var(--scorebook-green);
+  font: 700 9px/1 system-ui;
+  text-decoration: line-through double #111;
+  vertical-align: middle;
+}
+.written-order {
+  color: #111;
+  font: 400 13px/1 var(--score-pen);
+  margin-left: 1px;
+  vertical-align: middle;
+}

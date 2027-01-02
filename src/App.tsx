@@ -2267,7 +2267,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v245</small>
+      <small className="app-version">v246</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2681,9 +2681,11 @@ export function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, no
   const histories = battingOrderSlots.map(getSlotPlayers);
   const { slots, extra } = arrangeScoreRows(histories.map(history => history.rows));
   type SheetRow = typeof extra[number];
-  function playerCells({ player, positions, code, order, index }: SheetRow) {
+  function playerCells({ player, positions, code, order, index }: SheetRow, printedCode = code) {
     return <>
-      <td className="output-col-order" aria-label={order + "番 " + (index + 1) + "人目"}>{code}</td>
+      <td className="output-col-order" aria-label={order + "番 " + (index + 1) + "人目"}>
+        {printedCode === code ? code : <><s className="printed-order">{printedCode}</s><span className="written-order">{code}</span></>}
+      </td>
       <td className="output-col-name">
         {player?.playerName}
         {player?.fieldedAt && <small className="fielding-time">（{player.fieldedAt.join("、")}）</small>}
@@ -2751,7 +2753,7 @@ export function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, no
               const { changes } = histories[battingOrder - 1];
               return slotPlayers.map((row, playerIndex) => (
                 <tr key={`${battingOrder}-${playerIndex}`} className={row.order !== battingOrder ? "borrowed" : undefined}>
-                  {playerCells(row)}
+                  {playerCells(row, battingOrder + 10 * playerIndex)}
                   {playerIndex === 0 &&
                     columns.map(({ inning, column, parts }, columnIndex) => {
                       const found = getEntry(battingOrder, inning, column);

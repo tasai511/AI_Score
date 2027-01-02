@@ -19,10 +19,12 @@ try {
     return {slots,extra};
   }
   assert.equal(check([4,1,1]).slots[1][2].code,41);
-  assert.equal(check([1,1,4]).slots[0][2].order,3);
+  assert.equal(check([1,1,4]).slots[1][2].order,3);
   assert.equal(check([5,1,1]).extra.length,0);
   assert.equal(check([4,3,3]).extra.length,1);
-  assert.deepEqual(check([6,1,1]).extra.map(r=>r.code),[41,51,61]);
+  assert.deepEqual(check([6,1,1]).slots.flat().filter(r=>r.index>=3).map(r=>r.code),[41,51,61]);
+  assert.deepEqual(check([6,2,2]).extra.map(r=>r.code),[61]);
+  assert.deepEqual(check([5,5,1,1]).extra, []);
   const {state} = createSample();
   const {PreferencesProvider} = await vite.ssrLoadModule("/src/preferences.tsx");
   for (const teamKey of ["own","opponent"]) {
@@ -32,11 +34,11 @@ try {
     assert.equal(body.match(/rowSpan="3"/gi).length,90);
     if (teamKey === "opponent") {
       const footer = html.split("<tfoot>")[1];
-      for (const [code,name] of [[47,"工藤"],[57,"及川"],[67,"坂本"]]) {
-        assert.match(footer,new RegExp(">"+code+"</td><td[^>]*>"+name));
-        assert.ok(!body.includes('class="output-col-name">'+name));
+      assert.ok(!footer.includes("extra-player"));
+      for (const [old,code,name] of [[26,47,"工藤"],[18,57,"及川"],[28,67,"坂本"]]) {
+        assert.match(body,new RegExp('<s class="printed-order">'+old+'</s><span class="written-order">'+code+'</span></td><td[^>]*>'+name));
       }
-      console.log("Sample: 47, 57, 67 in footer");
+      console.log("Sample: 26→47, 18→57, 28→67 without extra rows");
     }
   }
 } finally { await vite.close(); }

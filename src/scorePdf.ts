@@ -192,9 +192,29 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
       const printed = td.tagName === "TH" || col === 0;
       const correction = td.querySelector(".written-inning");
       const original = td.querySelector(".printed-inning");
-      const label = correction ? original?.textContent : td.textContent;
+      const writtenOrder = td.querySelector(".written-order");
+      const label = writtenOrder ? "" : correction ? original?.textContent : td.textContent;
       cell(x,y,w,boxHeight,matrix || input ? "" : label || "", printed,
         printed ? (td.rowSpan > 1 ? 18 : 14) : Math.min(h*.82,17), col === 1);
+      if (writtenOrder) {
+        ctx.save();
+        ctx.translate(x, y + h / 2);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = green;
+        ctx.font = "600 10px sans-serif";
+        ctx.fillText(td.querySelector(".printed-order")!.textContent || "", 8, 0, 13);
+        ctx.strokeStyle = ctx.fillStyle = "#111";
+        ctx.beginPath();
+        for (const offset of [-1, 1]) {
+          ctx.moveTo(1, offset + 1.5);
+          ctx.lineTo(15, offset - 1.5);
+        }
+        ctx.stroke();
+        ctx.font = "400 " + Math.min(15, h - 2) + "px " + pen;
+        ctx.fillText(writtenOrder.textContent || "", 24, 0, 17);
+        ctx.restore();
+      }
       if (correction) {
         ctx.save();
         ctx.translate(x + w/2, y + h/2);
