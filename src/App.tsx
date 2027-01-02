@@ -2267,7 +2267,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v244</small>
+      <small className="app-version">v245</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -4390,7 +4390,7 @@ function FieldStage({
     for (const node of placementOrder) {
       const point = getNodeBubblePoint(node);
       const bubbleSize = getDecisionBubbleSize(node);
-      const centerHit = node.key === "position-8" && isInitialHitDecisionNode(node);
+      const catchCall = isInitialHitDecisionNode(node);
       // Give calls above shallow fly balls room on either side of the ball.
       const beside = bubbleSize.width / 2 + 24;
       const alongsideY = Math.max(placementBounds.top + bubbleSize.height - point.y + 22, 22 + bubbleSize.height / 2);
@@ -4422,7 +4422,17 @@ function FieldStage({
           }
         }
       }
-      const ranked = [...candidates,
+      // Allow the call to sit next to a moved glove even in a narrow gap.
+      const nearGlove = catchCall ? [
+        ...[-32, 0, 32].map(x => ({ x, y: 46 + bubbleSize.height })),
+        ...[-1, 1].flatMap(side =>
+          [-32, -24, -12, 0, 12, 24, 32, 48].flatMap(dy => [0, 10, 20].map(dx => ({
+            x: side * (beside + dx), y: 22 + bubbleSize.height / 2 + dy
+          }))))
+      ] : [];
+      const origin = catchCall && isPositionDisplaced(node, getNodeDisplayPoint(node))
+        ? getPositionOriginPoint(node) : null;
+      const ranked = [...candidates, ...nearGlove,
         ...nearRunner,
         ...[placementBounds.left + bubbleSize.width / 2, placementBounds.right - bubbleSize.width / 2]
           .flatMap(x => edgeBottoms.map(bottom => ({ x: x - point.x, y: bottom + 22 - point.y }))),
@@ -4438,6 +4448,8 @@ function FieldStage({
           const rect = clamped.rect;
           const bubbleOverlap = placedRects.some(placed => getOverlapArea(rect, placed) > 0) ? 1500000 : 0;
           const obstacleOverlap = fieldObstacles.reduce((sum, obstacle) => {
+            // The faded original cap is not the fielder's current location.
+            if (origin && getDistance(obstacle.point, origin) < 1 && getDistance(point, origin) > 20) return sum;
             const isAnchorObstacle = obstacle.weakWhenAnchored && getDistance(obstacle.point, point) < 4;
             // Some overlap with the edges of a touch target is preferable
             // to blocking a fielder, the ball, or another call entirely.
@@ -4452,9 +4464,12 @@ function FieldStage({
           }, 0);
           const linePenalty = getLinePenalty(rect) * 0.72;
           const targetPenalty = Math.max(0, 14 - getPointRectDistance(point, rect)) * 50;
-          // Near the top fence, measure the actual shift after clamping so the
-          // call stays by the center fielder instead of drifting to a sideline.
-          const proximity = centerHit ? Math.hypot(clamped.shift.x, clamped.shift.y) * 550 : 0;
+          // Measure the rendered gap, including when the fence clamps the call.
+          // Prefer a nearby edge over an empty corner across the field.
+          const proximity = catchCall
+            ? Math.hypot(clamped.shift.x, clamped.shift.y) * 350
+              + Math.max(0, getPointRectDistance(point, rect) - 30) * 1200
+            : 0;
           const farPenalty = Math.max(0, Math.abs(shift.y) - 36) * 34 + Math.max(0, Math.abs(shift.x) - 34) * 28;
           // On very short fields, temporarily covering part of the scoreboard
           // costs less than blocking the next fielder or base.
