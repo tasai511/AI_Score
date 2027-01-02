@@ -38,11 +38,20 @@ function playerName(player?: Player) {
 
 const positions = ["1","2","3","4","5","6","7","8","9"];
 
-// Keep the destination readable even when a finger covers the highlighted cap.
+// Identify the player even when the moving cap covers the destination.
 export function capTargetName(position:string | undefined, fielders:DefenseEditorProps["fielders"]) {
+  if (position==="bench") return "控えに戻す";
+  if (position?.startsWith("slot-")) return position.slice(5)+"番に配置";
   if (!position || !positions.includes(position)) return "";
   const player=fielders[position];
   return [fieldName(position),player && (playerName(player) || "未登録")].filter(Boolean).join("　");
+}
+
+export function LineupGuide({hint,destination,error}:{hint:string;destination:string;error?:string}) {
+  return <div className="setup-hint field-hint" role={error ? "alert" : "status"}
+    data-destination={!!destination && !error || undefined}>
+    {error || destination || hint}
+  </div>;
 }
 
 // The same modal and controls serve the starting order and an in-game change.
@@ -222,7 +231,7 @@ export function DefenseEditor({
   }
 
   const destination=capTargetName(drag.over,fielders);
-  const hint = "帽子をドラッグして守備交代、タップで選手を確認";
+  const hint = "帽子を重ねて守備交代、タップで選手を確認";
   const dirty = changes.length > 0;
   return <PositionDialog team={team} live title={(team === "own" ? "自チーム" : "相手チーム") + "の守備交代"}
     onClose={onCancel}>
@@ -242,6 +251,7 @@ export function DefenseEditor({
           <button type="button" onClick={() => removeDialog.current?.showModal()}>交代を削除</button>
         </> : <span>守備交代を追加</span>}
       </div>}
+      <LineupGuide hint={hint} destination={destination} error={error}/>
       <div className="setup-board">
         <BattingStrip rows={rows} selected={slot} onPick={i => inspect(rows[i].positionNumber, i)}/>
         <div className="setup-field">
@@ -253,8 +263,6 @@ export function DefenseEditor({
           </div>
         </div>
       </div>
-      {error ? <div role="alert" className="setup-hint defense-error">{error}</div>
-        : <div className="setup-hint" role="status" data-destination={!!destination || undefined}><span>{destination || hint}</span></div>}
       <div className="setup-bench-head">
         <div className="roster-switch" role="group" aria-label="交代する選手">
           <button type="button" aria-pressed={!active} onClick={() => {setHighlight({}); setActive(false);}}>控え <small>{bench.length}</small></button>

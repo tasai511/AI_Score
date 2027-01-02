@@ -284,7 +284,7 @@
 .setup-controls .order-position-final-actions {gap:3px;grid-template-columns:1fr 1.42fr 1fr;}
 .setup-controls .order-position-final-actions button { min-height:36px; padding:0 1px; font-size:14px; white-space:nowrap; border-radius:7px; }
 .setup-controls .order-position-confirm:disabled {background:var(--paper-green);color:white;}
-.setup-hint,.setup-bench-head,.setup-foot {
+.setup-bench-head,.setup-foot {
   display:flex;
   align-items:center;
   gap:5px;
@@ -293,13 +293,38 @@
   color:var(--paper-green);
   font-size:12px;
 }
-.setup-hint { min-height:30px; padding-block:1px; font-weight:700;justify-content:center;text-align:center; }
-.setup-hint span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.setup-hint[role=alert] {color:#9d2d22;}
-.setup-hint[role=alert] span {white-space:normal;overflow-wrap:anywhere;}
+/* Use the score field's floating guide. Reserve the same space for a
+   short position name and a full instruction so the field never jumps. */
+.phone-shell:has(.order-view.lineup-setup), .order-view.lineup-setup .order-team {overflow:clip;}
+.setup-hint.field-hint {
+  position:relative;
+  top:auto;
+  left:auto;
+  transform:none;
+  place-self:center;
+  width:fit-content;
+  max-width:calc(100% - 8px);
+  margin:3px auto 5px;
+  padding-block:4px;
+  font-size:clamp(10px,3.1vw,12px);
+  line-height:14px;
+  text-align:center;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+/* A scrolled board can reach the navigation bar on small screens.
+   Pin the guide over the tabs only during a drag, clear of center field. */
+.order-view .cap-ghost ~ .setup-hint, .order-view .setup-hint[data-destination] {
+  position:sticky;
+  top:calc(var(--app-top-offset) - 42px);
+  z-index:1201;
+}
+.order-position-dialog .setup-hint {position:sticky;top:44px;z-index:4;}
+.setup-hint[role=alert] {color:#9d2d22;white-space:normal;overflow-wrap:anywhere;}
+.setup-hint[data-destination] {background:#ffdf78;}
 .setup-bench-head {background:#e3efe6; border-block:1px solid #aec9bc; padding-block:4px;}
 
-.setup-bench-head button,.setup-hint button,.setup-foot button,.setup-saves button {
+.setup-bench-head button,.setup-foot button,.setup-saves button {
   font-size:12px;
   font-weight:bold;
   min-height:30px;
@@ -310,7 +335,6 @@
   padding:3px 7px;
   white-space:nowrap;
 }
-.setup-hint button { min-height:28px; }
 .setup-bench-head>button:not(.save-roster) {color:white;background:var(--paper-green);}
 .setup-saves {
   display:grid;
@@ -392,11 +416,6 @@
   pointer-events:none;
 }
 .setup-field .defense-fielder[data-cap-origin] .defense-label {opacity:.55;}
-.setup-hint[data-destination] {
-  color:white;
-  background:#172e50;
-  box-shadow:inset 0 -3px #ffdb42;
-}
 .setup-field .defense-fielder[data-cap-over] {
   background:#ffdb42;
   box-shadow:0 0 0 4px #ffdb42,0 0 0 7px #172e50,0 0 0 9px white;
@@ -425,7 +444,6 @@
   .setup-controls {padding:3px;}
   .setup-controls .order-position-final-actions button {font-size:13px;}
   .setup-bench-head button {padding-inline:5px;}
-  .setup-hint {font-size:11px;}
 }
 @media (min-width:560px) and (orientation:landscape) and (max-height:540px) {
   .setup-bench {grid-template-columns:repeat(3,minmax(0,1fr));}

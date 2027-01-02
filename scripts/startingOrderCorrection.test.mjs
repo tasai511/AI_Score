@@ -35,6 +35,28 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true }
   });
   try {
+    // The visible cap is above the fingertip. A finger on the catcher can
+    // put the lifted cap on the pitcher, even on a short phone.
+    const { capPreview } = await vite.ssrLoadModule("/src/CapDrag.tsx");
+    const targets = [["1",140],["2",191],["8",64]].map(([position,cy])=>({
+      dataset:{defensePosition:position},
+      getBoundingClientRect:()=>({left:80,top:cy-20,width:40,height:40})
+    }));
+    const root = {
+      querySelector:()=>({getBoundingClientRect:()=>({left:0,right:200,top:35,bottom:220})}),
+      querySelectorAll:()=>targets
+    };
+    const hover = (y,source={position:"5"}) => capPreview({root,source,x:100,y},
+      {bench:false},{top:35,bottom:400});
+    assert.deepEqual(hover(191),{x:100,y:140,over:"1"});
+    assert.equal(hover(191,{position:"1"}).over,"");
+    assert.equal(hover(115,{rowId:"reserve"}).over,"8");
+    assert.deepEqual(hover(64),{x:100,y:13,over:""});
+    function checkGuide(html) {
+      const guide=html.indexOf('class="setup-hint field-hint" role="status"');
+      assert.ok(guide>=0 && guide<html.indexOf('class="setup-board"'));
+      assert.equal(html.match(/class="setup-hint/g)?.length,1);
+    }
     const { LineupSetup, insertBattingSlot } = await vite.ssrLoadModule("/src/LineupSetup.tsx");
     const render = (state, canCorrect = state.game.gameStarted) => renderToStaticMarkup(createElement(LineupSetup, {
       state, updateOrderValue() {},
@@ -72,13 +94,14 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     assert.equal(preview.match(/data-slide="down"/g)?.length,3);
     assert.doesNotMatch(preview,/strip-ghost|data-insert/);
     const before = render(initialState);
+    checkGuide(before);
     assert.equal(before.match(/<button [^>]*data-slot=/g)?.length, 9);
     assert.equal(before.match(/<button [^>]*data-defense-position=/g)?.length, 9);
     assert.ok(before.includes("を配置"));
     assert.doesNotMatch(before,/交代済み/);
     assert.equal(before.match(/data-slot="\d+"[^>]*守備位置と名簿を表示/g)?.length,9);
     assert.doesNotMatch(before,/2人をタップ|入れ替える行|打順を入れ替え/);
-    assert.ok(before.includes("打順は行を、守備は帽子をドラッグ"));
+    assert.ok(before.includes("打順は行をドラッグ、守備は帽子を重ねます"));
     assert.match(before,/class="bench-cap"/);
     assert.doesNotMatch(before,/上向きマーク|bench-mark|控えに戻す/);
     assert.ok(!before.includes("スタメン訂正"));
@@ -94,6 +117,7 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
         ...defense, team:"own", draft:{ selected:"", changes:[] }, rows:state.ownOrder.slice(0,9),
         cap:"", positionName:pos=>pos, revision, onChange() {}, onCancel() {}, onConfirm() {}
       }));
+      checkGuide(dialog);
       assert.doesNotMatch(dialog, /<input|<textarea|contenteditable|class="setup-box"|class="defense-dialog"/i);
       assert.match(dialog, /class="defense-jersey">#\d+/);
       assert.match(dialog, /class="defense-name">[^<]+/);

@@ -14,16 +14,24 @@ function viewport(root:HTMLElement) {
   const panel=root.closest("dialog");
   const bounds=panel?.getBoundingClientRect();
   return {
-    top:bounds?.top ?? document.querySelector(".main-tabs")?.getBoundingClientRect().bottom ?? 0,
+    top:panel?.querySelector(".setup-hint")?.getBoundingClientRect().bottom ??
+      bounds?.top ?? document.querySelector(".main-tabs")?.getBoundingClientRect().bottom ?? 0,
     bottom:bounds?.bottom ?? window.innerHeight,
     scroller:panel ?? document.scrollingElement
   };
 }
 
-// Pointer capture keeps the gesture on its original control. Hit-test the
-// actual finger position (not the raised ghost) in this board only.
+// The visible cap, the highlight and the final drop share a single anchor.
+// Never flip the cap below the finger near the top edge.
+const capLift=51;
 type Options = {bench:boolean; canDrop?:(source:CapSource,target:string)=>boolean};
-function destination(d:Drag, {bench,canDrop}:Options, {top,bottom}:ReturnType<typeof viewport>) {
+type CapPoint = Pick<Drag,"root"|"source"|"x"|"y">;
+export function capPreview(d:CapPoint, options:Options, area:Pick<ReturnType<typeof viewport>,"top"|"bottom">) {
+  const {root,source,x}=d;
+  const y=d.y-capLift;
+  return {x,y,over:destination({root,source,x,y},options,area)};
+}
+function destination(d:CapPoint, {bench,canDrop}:Options, {top,bottom}:{top:number;bottom:number}) {
   const {root,x,y,source}=d;
   // An outfielder hidden beneath the fixed header must not stop edge scrolling.
   if (y<top || y>bottom) return "";
@@ -42,6 +50,7 @@ function destination(d:Drag, {bench,canDrop}:Options, {top,bottom}:ReturnType<ty
   let closest="", best=Infinity;
   for (const el of root.querySelectorAll<HTMLElement>("[data-defense-position]")) {
     const r=el.getBoundingClientRect();
+    if (r.top+r.height/2<top) continue;
     const distance=Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2);
     if (distance<best && distance<Math.max(28,r.width*.68)) {
       best=distance;
@@ -77,16 +86,16 @@ export function useCapDrag(drop:(source:CapSource,target:string)=>void, options:
     frame.current=0;
     const d=start.current;
     if (!d || !d.moved) return;
-    const {x,y,image,handle,root}=d;
+    const {image,handle,root}=d;
     if (!handle.isConnected) return reset();
     const area=viewport(root);
-    const over=destination(d,options,area);
-    setView({x,y,image,over,source:d.source});
+    const point=capPreview(d,options,area);
+    setView({...point,image,source:d.source});
     // On a short phone the first outfielder and the last bench player can
     // be more than a screen apart. Scroll only while held against that edge.
     const {top,bottom,scroller}=area;
-    const edge=y<top+24 ? -1 : y>bottom-24 ? 1 : 0;
-    if (!edge || over) return;
+    const edge=point.y<top+24 ? -1 : d.y>bottom-24 ? 1 : 0;
+    if (!edge || point.over) return;
     if (!scroller) return;
     const before=scroller.scrollTop;
     scroller.scrollTop+=edge*7;
@@ -128,7 +137,7 @@ export function useCapDrag(drop:(source:CapSource,target:string)=>void, options:
         const d=track(e);
         if (!d) return;
         suppress.current=d.moved;
-        const target=d.moved ? destination(d,options,viewport(d.root)) : "";
+        const target=d.moved ? capPreview(d,options,viewport(d.root)).over : "";
         reset();
         if (target) drop(d.source,target);
       },
@@ -147,7 +156,7 @@ export function useCapDrag(drop:(source:CapSource,target:string)=>void, options:
   // moves, so a cancelled gesture restores it without changing the lineup.
   return {bind,over:view?.over,ghost:view && <span aria-hidden="true" className="cap-ghost"
     style={{backgroundImage:view.image,
-      transform:`translate3d(${view.x-24}px, ${view.y<76 ? view.y+36 : view.y-74}px, 0)`}}>
+      transform:`translate3d(${view.x}px, ${view.y}px, 0) translate(-50%, -50%)`}}>
     {"position" in view.source ? view.source.position : ""}
   </span>};
 }

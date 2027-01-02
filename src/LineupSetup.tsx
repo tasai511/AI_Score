@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { capTargetName, DefenseField, PositionActions } from "./DefenseEditor";
+import { capTargetName, DefenseField, LineupGuide, PositionActions } from "./DefenseEditor";
 import { getDuplicateValues, assignPosition, exchangePlayers } from "./scoreRules";
 import {
   canLoadStartingOrder, enterStarterNumber, ensureVacantReserve, hasRosterSpace, hasUnsavedStarters,
@@ -386,17 +386,17 @@ function OrderBoard(props: ViewProps & {
   const destination=move
     ? [nameOf(rows[move.from]),(move.from+1)+"番 → "+(move.to+1)+"番"].filter(Boolean).join("　")
     : capTargetName(drag.over,live?.fielders ?? fielders);
-  const hint = trouble || destination || notice || (
+  const hint = notice || (
     locked ? (state.game.gameEnded ? "試合終了時のオーダー" : "試合中の選手交代は「スコア入力」から") :
-    highlighted>=0 && highlightedPosition ? (highlighted+1)+"番　"+positionName(highlightedPosition)+"　帽子をドラッグで守備変更" :
+    highlighted>=0 && highlightedPosition ? (highlighted+1)+"番　"+positionName(highlightedPosition)+"　帽子を重ねて守備変更" :
     highlighted>=0 && (!bench.length || occupied(rows[highlighted])) ? "守備位置の帽子を左の"+(highlighted+1)+"番へドラッグ" :
-    highlighted>=0 ? (highlighted+1)+"番　控えの帽子を守備位置へドラッグ" :
+    highlighted>=0 ? (highlighted+1)+"番　控えの帽子を守備の帽子に重ねます" :
     previewPosition && live?.fielders[previewPosition] ? positionName(previewPosition)+"の帽子を左の打順表へドラッグ" :
     !setup && (vacant>=0 || incomplete>=0) ? "左の打順表で入力したい打順をタップ" :
     incomplete>=0 ? "守備位置の帽子を左の"+(incomplete+1)+"番へドラッグ" :
-    vacant<0 ? "打順は行を、守備は帽子をドラッグ" :
+    vacant<0 ? "打順は行をドラッグ、守備は帽子を重ねます" :
     !bench.length ? "選手を追加するか、守備の帽子を左の打順表へ" :
-    (vacant+1)+"番　控えの帽子を守備位置へドラッグ");
+    (vacant+1)+"番　控えの帽子を守備の帽子に重ねます");
   const visibleBench = [...bench];
   const blank = editingReserve!==undefined && !nameOf(rows[editingReserve]) ? editingReserve : spare;
   if (canRegister && blank >= 0) {
@@ -477,6 +477,7 @@ function OrderBoard(props: ViewProps & {
       {past ? "この打席からのオーダーを直します。交代は記録されません。" :
         "オーダー画面での変更は、選手交代として記録されません。"}
     </div>}
+    <LineupGuide hint={hint} destination={destination} error={trouble}/>
     <div className="setup-board">
       <BattingStrip rows={displayRows} move={move} onPreview={setMove} selected={highlighted} target={nextSlot} allowEmpty={!setup}
         onPick={locked ? undefined : selectOrder} onInsert={locked ? undefined : insert} capTarget={drag.over}/>
@@ -491,9 +492,6 @@ function OrderBoard(props: ViewProps & {
             onCancel={()=>history.length ? restore(true) : clear()} onUndo={()=>restore(false)} onConfirm={confirm}/>}
         </div>
       </div>
-    </div>
-    <div className="setup-hint" role={trouble ? "alert":"status"} data-destination={!!destination && !trouble || undefined}>
-      <span>{hint}</span>
     </div>
     <div className="setup-bench-head">
       <div className="roster-switch" role="group" aria-label="選手情報の編集">
