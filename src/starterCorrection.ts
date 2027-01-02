@@ -304,7 +304,8 @@ function linkDefense(record: GameRecord, history: AppState[], team: TeamKey, cur
 
 // Pitching belongs to the player on the mound at the delivery, including
 // anonymous changes during the same plate appearance.
-function refreshPitcherAttribution(result: RevisedGame, team: TeamKey): RevisedGame {
+function refreshPitcherAttribution(result: RevisedGame, team: TeamKey,
+  correctedPitcher?: (at: number, pitch: number) => string | undefined): RevisedGame {
   const {record,history}=result, key=orderKey(team);
   const pitcherKey=team==="own"?"currentPitcherJerseyNumber":"currentOpponentPitcherJerseyNumber";
   const changes=(record.state.lineupChanges??[]).filter(c=>c.team===team && c.after.positionNumber==="1");
@@ -314,6 +315,8 @@ function refreshPitcherAttribution(result: RevisedGame, team: TeamKey): RevisedG
     return p.playerRowId || p.unregisteredId ? p.jerseyNumber : p.jerseyNumber || fallback;
   }
   function owner(number:string,at:number,pitch:number) {
+    const corrected = correctedPitcher?.(at, pitch);
+    if (corrected !== undefined) return corrected;
     const frame=record.preAtBatSnapshots[at]??record.currentAtBatStartSnapshot;
     const mid=changes.slice().reverse().find(c=>c.at===at && (c.defense?.pitch??0)>0 && (c.defense?.pitch??0)<=pitch);
     if(mid) return numberFor(mid.after, number);
@@ -361,7 +364,7 @@ function fillOpeningSlot(record: GameRecord, team: TeamKey, rowId: string, bench
   const slot = rows.findIndex(p => p.rowId === rowId);
   const bench = rows.findIndex(p => p.rowId === benchId);
   if (slot < 0 || slot >= 9 || bench < 9)
-    return { record, history, conflict: "先発選手を確認できません。スタメン訂正で確認してください。" };
+    return { record, history, conflict: "先発選手を確認できません。スコア出力から該当する打席を修正してください。" };
   const opening = exchangePlayers(rows, slot, bench);
   opening[slot] = { ...opening[slot], positionNumber: rows[slot].positionNumber || position,
     jerseyNumber: opening[slot].jerseyNumber || number };
@@ -681,4 +684,206 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
     preAtBatSnapshots: record.preAtBatSnapshots.map(snapshot),
     currentAtBatStartSnapshot: snapshot(record.currentAtBatStartSnapshot, record.state.scoreLog.length)
   }, history: history.map(live) };
+}
+
+// Correct the players who are on the field now. The unit of a correction is
+// a connected set of slots (an order move or a fielding swap). Never apply
+// just half of one swap to a frame from before a substitute entered.
+export function correctCurrentOrder(record: GameRecord, team: TeamKey, rows: Player[], history: AppState[] = []): Correction {
+  const key = orderKey(team);
+  const ids = new Set(rows.map(p => p.rowId));
+  const unique = (values: string[]) => new Set(values.filter(Boolean)).size === values.filter(Boolean).length;
+  if (rows.length < 9 || ids.size !== rows.length || record.state[key].some(p => !ids.has(p.rowId)))
+    return { conflict: "訂正前の選手が見つかりません。オーダーを開き直してください。" };
+  rows = rows.map((p, i) => ({ ...p, battingOrder: i < 9 ? String(i + 1) : "", positionNumber: i < 9 ? p.positionNumber : "" }));
+  if (!unique(rows.map(p => p.jerseyNumber)) || !unique(rows.map(p => p.positionNumber)))
+    return { conflict: "背番号、守備位置の重複を確認してください。" };
+
+  // A fielder without a batting order may already have replaced several
+  // players. Resolve the recorded chain before considering any roster edits.
+  for (const [id, fielder] of pendingFielders(record.state, team)) {
+    const i = rows.findIndex((p, i) => i < 9 && p.positionNumber === fielder.positionNumber);
+    if (i < 0) continue;
+    const current = record.state[key][i];
+    if (current.positionNumber || (rows[i].rowId !== current.rowId && rows[i].rowId !== fielder.playerRowId))
+      return { conflict: "打順が未定の守備位置です。先に守備不明の打順と結び付けてください。" };
+    ({ record, history } = linkDefense(record, history, team, current, id, ""));
+    const incoming = record.state[key][i];
+    if (incoming.rowId !== rows[i].rowId) {
+      const bench = rows.findIndex(p => p.rowId === incoming.rowId);
+      if (bench < 9) return { conflict: "交代した選手の打順が重複しています。" };
+      const entered = rows[i];
+      rows = exchangePlayers(rows, i, bench);
+      rows[bench] = record.state[key].find(p => p.rowId === current.rowId)!;
+      for (const field of ["jerseyNumber", "name", "batterBox"] as const) {
+        if (entered[field] !== current[field]) rows[i] = { ...rows[i], [field]: entered[field] };
+      }
+    }
+  }
+
+  const used = usedPlayerIds(record.state, team);
+  if (rows.slice(0,9).some(p => used.has(p.rowId) && !record.state[key].slice(0,9).some(q => q.rowId === p.rowId)))
+    return { conflict: "交代済みの選手です。出場時の打席からオーダーを修正してください。" };
+  if (!unique(rows.map(p => p.jerseyNumber))) return { conflict: "背番号の重複を確認してください。" };
+  const opening = getOpeningOrders(record);
+  const batting = getBattingTeamKey(record.state) === team;
+  if (!record.state.lineupChanges?.some(c => c.team === team) &&
+      !record.state.orderCorrections?.some(c => c.team === team) &&
+      !(batting && record.state.plate.pinchHit) &&
+      !record.state.scoreLog.some(e => e.teamKey === team && e.pinchHitFor) &&
+      opening[key].slice(0,9).every((p,i) => p.rowId === record.state[key][i].rowId))
+    return correctStarters(record, team, rows, history);
+
+  // A spelling/number change belongs to the person even when that person
+  // previously played a different position or occupied a different slot.
+  for (const p of rows) {
+    const saved = record.state[key].find(q => q.rowId === p.rowId);
+    if (!saved) continue;
+    for (const field of ["name", "jerseyNumber", "batterBox"] as const) {
+      if (p[field] !== saved[field]) ({ record, history } = editPlayerInfo(record, team, p.rowId, field, p[field], history));
+    }
+  }
+  const base = record.state[key].slice(0,9);
+  const draft = rows.slice(0,9);
+  const changes = record.state.lineupChanges ?? [];
+  const { identify } = rosterHistory(record, team);
+  const groups: number[][] = [];
+  for (let i = 0; i < 9; i++) {
+    const next = draft[i];
+    if (next.rowId === base[i].rowId && next.positionNumber === base[i].positionNumber) continue;
+    const slots = new Set([i]);
+    base.forEach((p,j) => {
+      if (p.rowId === next.rowId || (p.positionNumber && p.positionNumber === next.positionNumber)) slots.add(j);
+    });
+    for (let n = groups.length - 1; n >= 0; --n) {
+      if (groups[n].some(j => slots.has(j))) groups.splice(n,1)[0].forEach(j => slots.add(j));
+    }
+    groups.push([...slots]);
+  }
+  if (!groups.length && rows.length === record.state[key].length) return { record, history };
+
+  const scopes = groups.map(slots => {
+    // A person can leave and later return. Only the last stint is editable
+    // here. Identity-only fixes follow that stint through defensive moves.
+    const positions = slots.some(i => draft[i].positionNumber !== base[i].positionNumber);
+    let first = 0;
+    changes.forEach((c,n) => {
+      if (c.team === team && slots.includes(c.slot-1) && (positions || identify(c.before) !== identify(c.after))) first = n+1;
+    });
+    const event = changes[first-1];
+    const applies = (order: Player[], count: number) => count >= first &&
+      slots.every(i => order[i].rowId === base[i].rowId && (!positions || order[i].positionNumber === base[i].positionNumber));
+    // A move between active slots must not create inferred substitutes on
+    // the score sheet. Explicit PH, PR and defensive events still win.
+    const moved = slots.filter(i => draft[i].rowId !== base[i].rowId);
+    let at = event?.at ?? 0;
+    record.state.scoreLog.forEach((e, index) => {
+      if (e.teamKey === team && e.pinchHitFor && slots.includes(e.battingOrder-1) &&
+          identify(e) === base[e.battingOrder-1].rowId) at = Math.max(at, index);
+    });
+    if (batting && record.state.plate.pinchHit && slots.includes(record.state.game.battingOrder-1))
+      at = record.state.scoreLog.length;
+    const marker = moved.length > 1 && !applies(opening[key],0)
+      ? { team, at, pitch: event?.at === at ? event.defense?.pitch ?? 0 : 0, slots:moved.map(i => i+1) } : undefined;
+    return { slots, positions, first, event, applies, marker, at };
+  });
+  const place = (p: Player, i: number, positionNumber: string): Player =>
+    ({ ...p, battingOrder: String(i+1), positionNumber });
+  let conflict = "";
+  function orderAt(order: Player[], count: number) {
+    const revised = order.slice(0,9);
+    for (const scope of scopes) if (scope.applies(order,count)) {
+      for (const i of scope.slots) revised[i] = place(draft[i], i, scope.positions ? draft[i].positionNumber : order[i].positionNumber);
+    }
+    const onField = new Set(revised.map(p => p.rowId));
+    if (onField.size !== 9 || !unique(revised.map(p => p.positionNumber)))
+      conflict = "以前の守備位置と重複します。該当する打席からオーダーを修正してください。";
+    for (const p of [...order.slice(9), ...order.slice(0,9), ...rows]) {
+      if (onField.has(p.rowId)) continue;
+      onField.add(p.rowId);
+      revised.push({ ...p, battingOrder: "", positionNumber: "" });
+    }
+    return revised;
+  }
+
+  // Only the incoming side of a real substitution can change. For a pair
+  // of simultaneous fielding moves both slots have the same pitch boundary.
+  const revisedChanges = changes.map((c,n) => {
+    if (c.team !== team || !c.slot) return c;
+    const i = c.slot - 1, scope = scopes.find(g => g.slots.includes(i));
+    if (!scope || c.at < scope.at || identify(c.after) !== base[i].rowId) return c;
+    const last = scope.event;
+    const simultaneous = last && c.defense && last.defense && c.at === last.at &&
+      c.defense.pitch === last.defense.pitch && c.slot !== last.slot &&
+      !changes.slice(n+1,scope.first).some(other => other.team === team && other.slot === c.slot);
+    if (n+1 < scope.first && !simultaneous) return c;
+    const after = batterRecord(place(draft[i], i, scope.positions ? draft[i].positionNumber : c.after.positionNumber));
+    const before = n+1 > scope.first && identify(c.before) === base[i].rowId
+      ? batterRecord(place(draft[i], i, c.before.positionNumber)) : c.before;
+    return { ...c, before, after };
+  });
+
+  function project(frame: StateSnapshot): StateSnapshot {
+    const count = frame.lineupChanges?.length ?? 0;
+    const order = orderAt(frame[key], count);
+    const game = { ...frame.game, runners: { ...frame.game.runners } };
+    const plate = { ...frame.plate };
+    const hitting = getBattingTeamKey(frame) === team;
+    const slot = hitting ? game.battingOrder : team === "own" ? game.ownBattingOrder : game.opponentBattingOrder;
+    game[team === "own" ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber"] = order[slot-1]?.jerseyNumber ?? "";
+    const pitcherKey = team === "own" ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber";
+    const arm = order.find(p => p.positionNumber === "1");
+    if (arm || frame[key].some(p => p.positionNumber === "1")) game[pitcherKey] = arm?.jerseyNumber ?? "";
+    function runner(r: RunnerState): RunnerState {
+      const p = order[r.battingOrder-1];
+      return r.teamKey !== team || !p ? r : { ...r, name:p.name, jerseyNumber:p.jerseyNumber };
+    }
+    for (const b of ["first","second","third"] as const) if (game.runners[b]) game.runners[b] = runner(game.runners[b]!);
+    if (plate.scoringRunners) plate.scoringRunners = plate.scoringRunners.map(runner);
+    if (plate.displacedRunners) plate.displacedRunners = plate.displacedRunners.map(runner);
+    if (plate.retiredBatter) plate.retiredBatter = { ...plate.retiredBatter, runner:runner(plate.retiredBatter.runner) };
+    if (hitting && plate.pinchHit) plate.pinchHit = { ...plate.pinchHit, incomingId:order[slot-1].rowId };
+    const lineupChanges = frame.lineupChanges?.map((c,i) => c.team === team ? revisedChanges[i] ?? c : c);
+    const markers = scopes.flatMap(g => g.marker && g.applies(frame[key], count) ? [g.marker] : []);
+    return { ...frame, game, plate, [key]:order, ...(lineupChanges && { lineupChanges }),
+      ...(markers.length && { orderCorrections:[...(frame.orderCorrections ?? []), ...markers] }) };
+  }
+
+  const starts = record.preAtBatSnapshots.map(project);
+  function entry(e: ScoreLogEntry, at: number): ScoreLogEntry {
+    if (e.teamKey !== team || !starts[at]) return e;
+    const i = e.battingOrder - 1;
+    if (!scopes.some(g => g.slots.includes(i))) return e;
+    const { unregisteredId, ...rest } = e;
+    if (e.pinchHitFor) {
+      // A pinch hitter can enter after the saved first pitch of this plate.
+      const id = identify(e);
+      if (!id || id !== base[i].rowId || !scopes.some(g => g.slots.includes(i) && g.first <= (starts[at].lineupChanges?.length ?? 0))) return e;
+      return { ...rest, ...batterRecord(draft[i]), positionNumber:"" };
+    }
+    if (starts[at][key][i] === record.preAtBatSnapshots[at][key][i]) return e;
+    return { ...rest, ...batterRecord(starts[at][key][i]) };
+  }
+  function live(s: AppState): AppState {
+    return { ...project(s), scoreLog:s.scoreLog.map(entry) };
+  }
+  const saved = getOpeningOrders(record);
+  const result = { record:{ ...record, openingOrders:{ ...saved, [key]:orderAt(saved[key],0) },
+    state:live(record.state), preAtBatSnapshots:starts, currentAtBatStartSnapshot:project(record.currentAtBatStartSnapshot) },
+    history:history.map(live) };
+  // A corrected pitcher may have been on the field all along. The real
+  // substitution then records a different position and cannot identify
+  // the pitcher for the remainder of that plate by itself.
+  const mound = scopes.find(g => g.slots.some(i => base[i].positionNumber === "1" || draft[i].positionNumber === "1"));
+  const arm = draft.find(p => p.positionNumber === "1");
+  function correctedPitcher(at: number, pitch: number) {
+    if (!mound || at < mound.at) return;
+    const event = mound.event;
+    if (event?.at === at && pitch < (event.defense?.pitch ?? 0)) return;
+    const frame = record.preAtBatSnapshots[at] ?? record.currentAtBatStartSnapshot;
+    if (mound.applies(frame[key],frame.lineupChanges?.length ?? 0) || (event?.defense && event.at === at))
+      return arm?.jerseyNumber ?? "";
+  }
+  if (conflict) return { conflict };
+  return mound ? refreshPitcherAttribution(result,team,correctedPitcher) : result;
 }

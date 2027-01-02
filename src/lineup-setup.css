@@ -251,16 +251,6 @@
 }
 .setup-field .field-order-badge b { width:22px; font-size:14px; }
 .setup-controls {padding:4px 5px 6px;}
-.setup-controls .starter-edit {
-  width:100%;
-  min-height:36px;
-  border-radius:7px;
-  background:var(--paper-green);
-  color:white;
-  font-size:14px;
-  font-weight:700;
-}
-.setup-controls .starter-edit:active {filter:brightness(.85);}
 .order-team .opening-note {
   padding:5px 4px;
   text-align:center;
@@ -269,7 +259,6 @@
   color:#153f3c;
   background:#fff2c5;
 }
-.order-team .opening-note strong {margin-right:4px;}
 .setup-tabs [aria-selected=true]:disabled {opacity:1;}
 .setup-controls .order-position-final-actions {gap:3px;grid-template-columns:1fr 1.42fr 1fr;}
 .setup-controls .order-position-final-actions button { min-height:36px; padding:0 1px; font-size:14px; white-space:nowrap; border-radius:7px; }

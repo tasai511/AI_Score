@@ -74,14 +74,15 @@ export function PositionDialog({ team, title, live = false, onClose, children }:
     }}>
     <div className="order-position-dialog-header">
       <strong id={heading}>{title}</strong>
-      <button type="button" className="order-position-close" aria-label={live ? "守備交代を取消" : "スタメン訂正を取消"}
+      <button type="button" className="order-position-close" aria-label={live ? "守備交代を取消" : "オーダーの訂正を取消"}
         onClick={onClose} autoFocus>×</button>
     </div>
     {children}
   </dialog>;
 }
 
-export function PositionActions({ canCancel = true, canUndo, canConfirm, onCancel, onUndo, onConfirm }: {
+export function PositionActions({ confirmLabel = "確定", canCancel = true, canUndo, canConfirm, onCancel, onUndo, onConfirm }: {
+  confirmLabel?: string;
   canCancel?: boolean;
   canUndo: boolean;
   canConfirm: boolean;
@@ -93,7 +94,7 @@ export function PositionActions({ canCancel = true, canUndo, canConfirm, onCance
     <button type="button" className="defense-cancel" disabled={!canCancel} onClick={onCancel}>取消</button>
     <button type="button" className="defense-undo" disabled={!canUndo} onClick={onUndo}>1つ戻す</button>
     <button type="button" className="order-position-confirm defense-confirm" disabled={!canConfirm}
-      onClick={onConfirm}>確定</button>
+      onClick={onConfirm}>{confirmLabel}</button>
   </div>;
 }
 

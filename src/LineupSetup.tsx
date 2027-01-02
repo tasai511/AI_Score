@@ -9,7 +9,7 @@ import {
 import { BattingStrip, BenchMark, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
 import { completePracticeLineup, practiceSwap } from "./sample";
 import type { OrderLesson } from "./Lesson";
-import { currentDefense, usedPlayerIds } from "./defense";
+import { currentDefense } from "./defense";
 import { maxLineupRows } from "./data";
 import { protectedSubstitutes, type PlayerInfoField } from "./starterCorrection";
 import type { AppState, Player, TeamKey } from "./types";
@@ -44,7 +44,7 @@ type ViewProps = {
   onSide: (side: "top" | "bottom") => void;
   onChange: (team: TeamKey, next: Player[]) => void;
   onClear: () => void;
-  starterCorrection?: StarterCorrection;
+  orderEdit?: OrderEdit;
   updateOrderValue: (team:TeamKey, rowId:string, field:PlayerInfoField, value:string) => void;
   onAddReserve?: (team:TeamKey) => void;
   onColor?: (team: TeamKey) => void;
@@ -67,54 +67,50 @@ function OrderTeamTabs({state,team,onChoose,draft}: {
   );
 }
 
-export type StarterCorrection = {
-  get: (team: TeamKey) => Player[];
+export type OrderEdit = {
+  past?: boolean;
   apply: (team: TeamKey, rows: Player[]) => string | undefined;
   onEditingChange: (editing: boolean) => void;
 };
 
-type CorrectionDraft = { rows: Player[]; protectedIds: ReadonlySet<string> };
-
 export function LineupSetup(props: ViewProps) {
-  const [side,setSide] = useState<TeamKey>("own");
-  const [draft,setDraft] = useState<CorrectionDraft>();
-  const {state,practiceStep,starterCorrection} = props;
+  const {state,practiceStep,orderEdit} = props;
+  const [side,setSide] = useState<TeamKey>(()=>orderEdit?.past ?
+    (state.ownTeam.battingSide === (state.game.half==="表" ? "top" : "bottom") ? "own" : "opponent") : "own");
+  const [draft,setDraft] = useState<Player[]>();
   const team = practiceStep === "order" ? "opponent" : side;
-  // The visible order includes substitutions. Load the opening nine only on request.
-  function start() {
-    if (!starterCorrection) return;
-    const rows = starterCorrection.get(team);
-    setDraft({rows,protectedIds:protectedSubstitutes(state,team,rows)});
-    starterCorrection.onEditingChange(true);
-  }
-  function close() {
-    setDraft(undefined);
-    starterCorrection?.onEditingChange(false);
+  // Editing a formation is a single transaction. Leave the current team and
+  // main navigation available until an actual change has been made.
+  function edit(rows?: Player[]) {
+    setDraft(rows);
+    orderEdit?.onEditingChange(!!rows);
   }
   return <section className="view order-view lineup-setup">
-    <OrderTeamTabs state={state} team={team} draft={draft?.rows} onChoose={next=>{
+    <OrderTeamTabs state={state} team={team} draft={draft} onChoose={next=>{
       setSide(next);
       if (practiceStep==="opponent" && next==="opponent") props.onStep("order");
       if (practiceStep==="lateOpponent" && next==="opponent") props.onStep("lateEntry");
     }}/>
-    <OrderBoard {...props} key={team+(draft ? "-opening" : "")} team={team}
-      onStart={start} onCancel={close} correction={draft}
-      onChange={draft ? (_,rows)=>setDraft({...draft,rows}) : props.onChange}/>
+    <OrderBoard {...props} key={team} team={team} draft={draft} onClose={()=>edit()}
+      onChange={orderEdit ? (_,rows)=>edit(rows) : props.onChange}/>
   </section>;
 }
 
 function OrderBoard(props: ViewProps & {
-  team:TeamKey; correction?:CorrectionDraft; onStart:()=>void; onCancel:()=>void;
+  team:TeamKey; draft?:Player[]; onClose:()=>void;
 }) {
-  const {state,team,onChange,correction,practiceStep} = props;
+  const {state,team,onChange,draft,orderEdit,practiceStep} = props;
   const setup = !state.game.gameStarted && !state.game.gameEnded;
-  const locked = !setup && !correction;
+  const locked = !setup && !orderEdit;
+  const past = !!orderEdit?.past;
+  // During a match, simple profile edits keep their existing immediate save.
+  // Edits to a historical plate or an open formation draft stay provisional.
+  const directInfo = !setup && !past && !draft;
   // A short screen can still be scrolled to the previous roster or score sheet.
   // Keep the team, the opening-order notice and the first slot visible on entry.
   useLayoutEffect(() => {
     if (!setup) window.scrollTo(0,0);
   }, [setup,locked,team]);
-  const protectedIds = correction?.protectedIds;
   const own = team === "own";
   const showSaves = setup && own && !practiceStep;
   const [savedStarters,setSavedStarters] = useState(() => showSaves ? readSavedStarters() : "");
@@ -126,9 +122,9 @@ function OrderBoard(props: ViewProps & {
   }, [showSaves]);
   const club = own ? "自チーム" : "相手チーム";
   const currentRows = own ? state.ownOrder : state.opponentOrder;
-  const rows = locked ? currentRows : ensureVacantReserve(correction?.rows ?? currentRows,team,protectedIds);
-  const live = locked ? currentDefense(state,team) : undefined;
-  const used = locked ? usedPlayerIds(state,team) : undefined;
+  const protectedIds = setup ? undefined : protectedSubstitutes(state,team,currentRows);
+  const rows = directInfo ? currentRows : ensureVacantReserve(draft ?? currentRows,team,protectedIds);
+  const live = setup ? undefined : currentDefense(draft ? {...state, [own ? "ownOrder" : "opponentOrder"]: rows} : state,team);
   const unlinked = new Map<string,string>();
   if (live) for (const [pos,p] of Object.entries(live.fielders)) {
     if (p && !live.battingOrders[pos]) unlinked.set(p.rowId,pos);
@@ -155,7 +151,7 @@ function OrderBoard(props: ViewProps & {
   rows.forEach((p,i) => {
     if (i >= 9) {
       if (unlinked.has(p.rowId)) waiting.push({player:p,index:i});
-      else if (protectedIds?.has(p.rowId) || used?.has(p.rowId)) entered.push({player:p,index:i});
+      else if (protectedIds?.has(p.rowId)) entered.push({player:p,index:i});
       else if (nameOf(p)) bench.push({player:p,index:i});
       else if (spare < 0) spare = i;
     } else if (p.positionNumber) {
@@ -167,9 +163,9 @@ function OrderBoard(props: ViewProps & {
     }
   });
   const canAdd = hasRosterSpace(rows);
-  const canRegister = canAdd && !(locked && state.game.gameEnded);
-  const canExpand = locked && props.onAddReserve && rows.length < maxLineupRows;
-  const activeTitle = locked ? (state.game.gameEnded ? "終了時" : "出場中") : "スタメン";
+  const canRegister = canAdd && (!state.game.gameEnded || !!orderEdit);
+  const canExpand = directInfo && props.onAddReserve && rows.length < maxLineupRows;
+  const activeTitle = setup ? "スタメン" : state.game.gameEnded ? "終了時" : "出場中";
   const benchCount = bench.length + entered.filter(({player})=>occupied(player)).length;
   const activeCount = starterCount(rows) + waiting.filter(({player})=>occupied(player)).length;
   const vacant = rows.slice(0,9).findIndex(p => !occupied(p));
@@ -177,6 +173,9 @@ function OrderBoard(props: ViewProps & {
   const current = position && slots[position] ? slots[position]-1 : -1;
   const selected = person !== null && person < 9 ? person : current;
   const target = selected >= 0 ? selected : vacant;
+  // The first missing position takes priority over the next empty batting
+  // slot unless a specific player, position or batting row has been picked.
+  const nextSlot = person === null && !position && incomplete >= 0 ? incomplete : vacant;
   const dup = getDuplicateValues(rows,"jerseyNumber");
   const invalid = duplicate || dup.size > 0;
   function clear() {
@@ -189,7 +188,7 @@ function OrderBoard(props: ViewProps & {
       if (!field || editing.current !== field) setHistory(prev => [...prev,rows]);
       // Keep the editable empty row at the bottom even after a player moves up.
       // Preserve row order when composing a name or correcting a match with anonymous substitutes.
-      const ready = field || correction ? next : [...next.slice(0,9),...next.slice(9).filter(p=>nameOf(p)),
+      const ready = field || orderEdit ? next : [...next.slice(0,9),...next.slice(9).filter(p=>nameOf(p)),
         ...next.slice(9).filter(p=>!nameOf(p))];
       onChange(team,ready);
     }
@@ -201,7 +200,8 @@ function OrderBoard(props: ViewProps & {
   }
   function restore(all: boolean) {
     if (!history.length) return;
-    onChange(team,history[all ? 0 : history.length-1]);
+    if (orderEdit && (all || history.length === 1)) props.onClose();
+    else onChange(team,history[all ? 0 : history.length-1]);
     setHistory(all ? [] : history.slice(0,-1));
     clear();
   }
@@ -224,11 +224,11 @@ function OrderBoard(props: ViewProps & {
     setNotice(result.missing ? "名簿にいない"+result.missing+"人分は空欄にしました" : "オーダーを読み込みました");
   }
   function confirm() {
-    if (correction) {
-      if (!props.starterCorrection) return;
-      const warning = props.starterCorrection.apply(team,normalize(rows));
-      if (warning) setError(warning);
-      else props.onCancel();
+    if (orderEdit) {
+      const warning = orderEdit.apply(team,normalize(rows));
+      if (warning) return setError(warning);
+      props.onClose();
+      clear(); setHistory([]);
       return;
     }
     clear(); setHistory([]);
@@ -304,12 +304,18 @@ function OrderBoard(props: ViewProps & {
   function editNumber(i:number, value:string) {
     const p = rows[i];
     if (value === p.jerseyNumber) return;
-    if ((locked || i >= 9) && value && !nameOf(p) && !canAdd) {
+    if ((directInfo || i >= 9) && value && !nameOf(p) && !canAdd) {
       setError("名簿が満員です");
       return;
     }
-    // Matching a bench number must never exchange people outside correction mode.
-    if (locked) return props.updateOrderValue(team,p.rowId,"jerseyNumber",value);
+    // A simple number edit must never silently exchange two people.
+    if (directInfo) {
+      if (value && rows.some((row,j)=>j!==i && row.jerseyNumber===value)) {
+        setError("背番号 " + value + " は登録済みです");
+        return;
+      }
+      return props.updateOrderValue(team,p.rowId,"jerseyNumber",value);
+    }
     if (i < 9 && value && rows.some(row=>row.jerseyNumber===value && protectedIds?.has(row.rowId))) {
       setError("背番号 " + value + " は途中出場済みです");
       return;
@@ -323,14 +329,14 @@ function OrderBoard(props: ViewProps & {
     if (i<9 && !next[i].positionNumber && nameOf(next[i])) setPerson(i);
   }
   function editName(i:number,name:string) {
-    if (locked) return props.updateOrderValue(team,rows[i].rowId,"name",name);
+    if (directInfo) return props.updateOrderValue(team,rows[i].rowId,"name",name);
     const next = rows.map((p,j)=>j===i ? {...p,name} : p);
     stage(next,"name-"+i);
     if (i < 9 && !rows[i].positionNumber) setPerson(name.trim() || rows[i].jerseyNumber ? i : null);
   }
   function toggleSide(i:number) {
     const batterBox = rows[i].batterBox==="left" ? "right" : "left";
-    if (locked) return props.updateOrderValue(team,rows[i].rowId,"batterBox",batterBox);
+    if (directInfo) return props.updateOrderValue(team,rows[i].rowId,"batterBox",batterBox);
     stage(rows.map((p,j)=>j===i ? {...p,batterBox} : p));
   }
   const trouble = duplicate ? "重複した守備位置を直してください" :
@@ -365,15 +371,15 @@ function OrderBoard(props: ViewProps & {
   function fields(p:Player,i:number) {
     const starter = i<9;
     const pos = unlinked.get(p.rowId);
-    const played = used?.has(p.rowId) || protectedIds?.has(p.rowId);
+    const played = protectedIds?.has(p.rowId);
     const label = starter ? (i+1)+"番" : pos ? positionName(pos) :
-      played ? (locked ? "交代済み " : "途中出場 ")+(nameOf(p)||"未登録 "+(i-8))
+      played ? "交代済み "+(nameOf(p)||"未登録 "+(i-8))
       : nameOf(p) ? "控え "+nameOf(p) : "新しい控え";
     const pending = typing?.index === i;
     return <>
       <input className={"order-jersey"+(dup.has(p.jerseyNumber)?" is-invalid":"")} inputMode="numeric" data-long={p.jerseyNumber.length>=3||undefined}
         autoComplete="off" enterKeyHint="done" aria-label={label+"の背番号"} placeholder="#"
-        disabled={(locked || !starter) && !canAdd && !nameOf(p)}
+        disabled={(directInfo || !starter) && !canAdd && !nameOf(p)}
         ref={!starter && i===spare ? benchEnd : undefined}
         value={pending ? typing.value : p.jerseyNumber}
         onFocus={()=>{clear();setTyping({index:i,value:p.jerseyNumber});}}
@@ -404,10 +410,10 @@ function OrderBoard(props: ViewProps & {
   return <section className={"order-team "+team+"-order"} role="tabpanel" aria-label={club+"オーダー"}>
     <header>
       {props.onColor ? <button type="button" className="team-color-button" aria-label={club+"の帽子の色を変更"}
-        aria-haspopup="dialog" disabled={!!correction} onClick={()=>props.onColor?.(team)}/> :
+        aria-haspopup="dialog" disabled={!!draft || past} onClick={()=>props.onColor?.(team)}/> :
         <span className="team-color-button" aria-hidden="true"/>}
       <input type="text" className="team-name-input" aria-label={club+"名"} placeholder={club+"名"}
-        readOnly={!!correction} value={own ? state.ownTeam.name:state.opponentTeam.name}
+        readOnly={!!draft || past} value={own ? state.ownTeam.name:state.opponentTeam.name}
         onChange={e=>{setNotice("");props.onName(team,e.target.value);}}/>
       <select className="batting-side-select" aria-label="先攻後攻" disabled={!setup}
         value={(state.ownTeam.battingSide==="top") === own ? "top" : "bottom"}
@@ -421,22 +427,22 @@ function OrderBoard(props: ViewProps & {
         <button type="button" disabled={invalid || !canLoadStartingOrder(state,savedStarters)} onClick={loadOrder}>オーダーを読み込み</button>
       </div>
     )}
-    {correction && <div className="opening-note" role="status">
-      <strong>スタメン訂正中</strong> 試合開始時の打順と守備を直します。
+    {orderEdit && <div className="opening-note" role="status">
+      {past ? "この打席からのオーダーを直します。交代は記録されません。" :
+        "オーダー画面での変更は、選手交代として記録されません。"}
     </div>}
     <div className="setup-board">
-      <BattingStrip rows={rows} order={order} selected={selected} target={target}
+      <BattingStrip rows={rows} order={order} selected={selected} target={nextSlot}
         onPick={locked ? undefined : selectOrder} onSwap={locked ? undefined : swap}/>
       <div className="setup-field">
         <DefenseField compact fielders={live?.fielders ?? fielders} points={compactPoints} showVacant showOrders positionName={positionName}
           cap={own ? 'var(--own-cap, url("assets/cap-red.svg"))' : 'var(--opponent-cap, url("assets/cap-blue.svg"))'}
           battingOrders={live?.battingOrders ?? slots} selected={position} onChoose={locked ? undefined : chooseHat}/>
         <div className="setup-controls">
-          {locked ? props.starterCorrection && <button type="button" className="starter-edit"
-            onClick={props.onStart}>スタメン訂正</button> :
-          <PositionActions canCancel={!!correction || !!history.length || !!position || person!==null || order!==null} canUndo={history.length>0}
+          {!locked && <PositionActions confirmLabel={past ? "反映" : "確定"}
+            canCancel={!!history.length || !!position || person!==null || order!==null} canUndo={history.length>0}
             canConfirm={(!!history.length || !!typing && typing.value !== rows[typing.index]?.jerseyNumber) && (!setup || incomplete<0) && !invalid && !error}
-            onCancel={correction ? props.onCancel : ()=>history.length ? restore(true) : clear()} onUndo={()=>restore(false)} onConfirm={confirm}/>}
+            onCancel={()=>history.length ? restore(true) : clear()} onUndo={()=>restore(false)} onConfirm={confirm}/>}
         </div>
       </div>
     </div>
@@ -448,7 +454,7 @@ function OrderBoard(props: ViewProps & {
           if (next === rows) {setError("控えの空き枠がありません"); return;}
           setList("bench");stage(next);
         }}>控えに戻す</button>}
-      {correction && person!==null && person>=9 && vacant>=0 && <button type="button"
+      {orderEdit && person!==null && person>=9 && vacant>=0 && <button type="button"
         onClick={()=>place(person,vacant,"")}>打順だけ登録</button>}
     </div>
     <div className="setup-bench-head">
@@ -459,7 +465,7 @@ function OrderBoard(props: ViewProps & {
       {showSaves && <button type="button" className="save-roster" disabled={invalid} onClick={()=>save("roster")}>名簿を保存</button>}
       {canRegister && (spare>=0 || canExpand) && <button type="button" aria-label="控え選手を追加" onClick={addPlayer}>＋ 追加</button>}
     </div>
-    <section className="setup-bench" aria-label={starters ? (locked ? activeTitle+"の選手" : "スタメンの編集") : "控え選手"}>
+    <section className="setup-bench" aria-label={starters ? (!setup ? activeTitle+"の選手" : "スタメンの編集") : "控え選手"}>
       {starters && waiting.length>0 && <>
         <div className="entered-label">出場中（打順未登録）</div>
         {waiting.map(({player:p,index:i})=><div key={p.rowId} className="setup-reserve"
@@ -487,7 +493,7 @@ function OrderBoard(props: ViewProps & {
           {fields(p,i)}
         </div>)}
       {!starters && entered.length>0 && <>
-        <div className="entered-label">{locked ? "交代済みの選手" : "途中出場済み（選手情報のみ編集可）"}</div>
+        <div className="entered-label">交代済みの選手</div>
         {entered.map(({player:p,index:i})=><div key={p.rowId} className="setup-reserve"
           data-order-row={p.rowId} data-order-team={team}>
           <span className="entered-mark" aria-label={locked ? "交代済み" : "途中出場済み"}>済</span>{fields(p,i)}

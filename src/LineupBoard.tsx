@@ -69,20 +69,20 @@ export function BattingStrip({rows,order=null,selected=-1,target=-1,onPick,onSwa
     {rows.slice(0,9).map((p,i)=>{
       const filled=occupied(p);
       const label=p.name.trim() || formatJerseyNumber(p.jerseyNumber) || (filled ? "未登録" : "–");
-      const pos=p.positionNumber;
+      const pos=positionName(p.positionNumber);
       const content = (
         <span className="strip-content">
-          <b>{i+1}</b><span>{pos ? positionName(pos)[0] : "–"}</span>
+          <b>{i+1}</b><span>{pos ? pos[0] : "？"}</span>
           <strong>{label}</strong>
         </span>
       );
-      const description = [(i+1)+"番",positionName(pos),nameOf(p)||(filled ? "未登録":"空き")].filter(Boolean).join(" ");
+      const description = [(i+1)+"番",pos || "守備未定",nameOf(p)||(filled ? "未登録":"空き")].filter(Boolean).join(" ");
       if (!onSwap || !onPick) return <div key={i} className="strip-row" data-slot={i+1}
         data-filled={filled||undefined} data-selected={selected===i||undefined}
         role="group" aria-label={description}>{content}</div>;
       const moving=dragging?.index===i;
       return <button type="button" key={i} className="strip-row" data-slot={i+1}
-        data-filled={filled||undefined} data-next={i===target && !filled && order===null || undefined}
+        data-filled={filled||undefined} data-next={i===target && selected<0 && order===null || undefined}
         data-selected={selected===i || order===i || undefined}
         data-moving={moving||undefined} data-drop={dragging?.over===i && !moving || undefined}
         aria-label={description+" 打順を入れ替え"}

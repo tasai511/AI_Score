@@ -162,6 +162,14 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
         game[pitcherKey] = defense.replacement.game[pitcherKey];
     }
     const plate = { ...frame.plate };
+    // Pinch hitters do not appear in lineupChanges. A backdated edit must
+    // still leave the incoming player on the bench until the actual change.
+    const entry = state.scoreLog[i];
+    if (!defense && batting && entry?.pinchHitAfterPitch &&
+        (entry.playerRowId ?? entry.unregisteredId) === order[entry.battingOrder - 1]?.rowId) {
+      conflict = "この後に代打で入る選手が、すでに同じ打順に入っています。";
+      return frame;
+    }
     if (batting && plate.pinchHit) {
       const ph = plate.pinchHit;
       const current = order[slot - 1];
@@ -170,6 +178,10 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
         const original = ph.afterPitch && corrected[i] ? corrected[i][key][slot - 1] :
           prior[slot - 1].rowId === ph.original.rowId ? previousOrder[slot - 1] :
           order.find(p => p.rowId === ph.original.rowId) ?? ph.original;
+        if (!defense && original.rowId === current.rowId) {
+          conflict = "この後に代打で入る選手が、すでに同じ打順に入っています。";
+          return frame;
+        }
         plate.pinchHit = { ...ph, incomingId: current.rowId,
           original: slotRow(original, slot - 1, current.positionNumber) };
       }
@@ -228,13 +240,24 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
     const start = corrected[i], slot = e.battingOrder - 1;
     const player = start[key][slot];
     const prior = starts[i][key][slot];
-    if (samePlayer(player, prior) && samePlayer(start.plate.pinchHit?.original, starts[i].plate.pinchHit?.original)) return e;
     const { unregisteredId: _blank, pinchHitFor: _old, pinchHitAfterPitch: _pitch, ...rest } = e;
     if (e.pinchHitFor && e.pinchHitAfterPitch) {
       // A substitution after one or more pitches belongs to the original
       // batter's slot, and the incoming hitter still gets the final result.
-      return { ...e, pinchHitFor: batterRecord(player) };
+      const id = e.playerRowId ?? e.unregisteredId;
+      const incoming = start[key].find(p => p.rowId === id);
+      const old = starts[i][key].find(p => p.rowId === id);
+      if (incoming && old && !samePlayer(incoming, old)) {
+        // A number/name first supplied during the substitution takes precedence.
+        const hitter = { ...incoming, positionNumber: "",
+          jerseyNumber: old.jerseyNumber === e.jerseyNumber ? incoming.jerseyNumber : e.jerseyNumber,
+          name: old.name === e.playerName ? incoming.name : e.playerName,
+          batterBox: old.batterBox === e.batterBox ? incoming.batterBox : e.batterBox };
+        return { ...rest, ...batterRecord(hitter), pinchHitFor: batterRecord(player), pinchHitAfterPitch: e.pinchHitAfterPitch };
+      }
+      return samePlayer(player, prior) ? e : { ...e, pinchHitFor: batterRecord(player) };
     }
+    if (samePlayer(player, prior) && samePlayer(start.plate.pinchHit?.original, starts[i].plate.pinchHit?.original)) return e;
     const sub = start.plate.pinchHit;
     return { ...rest, ...batterRecord(player),
       ...(sub && { pinchHitFor: batterRecord(sub.original), pinchHitAfterPitch: sub.afterPitch, positionNumber: "" }) };
@@ -275,7 +298,9 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
         outPitcher: owner(m.outPitcher, out?.at ?? i, out?.pitch ?? Math.max(0, (e.pitchOwners?.length ?? 0) - 1)) }) };
   });
   if (!live && getBattingTeamKey(next) !== team) Object.assign(next.plate, deliveries(next.plate, count));
-  const opening = !defense && at === 0 && fresh && !anchor.plate.pinchHit && !firstChange;
+  const opening = !defense && at === 0 && fresh &&
+    !(anchor.plate.pinchHit && getBattingTeamKey(anchor) === team) &&
+    !changes.slice(0, firstChange).some(c => c.team === team);
   const openingOrders = record.openingOrders ?? { ownOrder: anchor.ownOrder, opponentOrder: anchor.opponentOrder };
   return { record: { ...record,
     ...(opening && { openingOrders: { ...openingOrders, [key]: draft } }),

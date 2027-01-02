@@ -5558,3 +5558,73 @@ console.log("Sequential anonymous substitution identities passed");
   }
 }
 console.log("Late registration of rostered starters passed");
+
+// Correct the sheet after the game, including the identity of a future pinch hitter.
+{
+  const start = clone(data.initialState);
+  start.game.gameStarted = true;
+  const strikeout = s => confirmLoggedPlate(applyPitches(s, ["looking", "looking", "looking"]));
+  const ball = s => rules.confirmPlateAppearance(rules.applyPitch(s, "ball"));
+  const game = (state, ...starts) => ({
+    state, preAtBatSnapshots: starts.map(snapshotState), currentAtBatStartSnapshot: snapshotState(state),
+    openingOrders: {ownOrder:start.ownOrder, opponentOrder:start.opponentOrder}
+  });
+  const firstPH = rules.selectBenchBatter(start, start.ownOrder[9].rowId);
+  const known = firstPH.opponentOrder.map((p,i) => !i ? {...p, name:"先発", jerseyNumber:"36", positionNumber:"1"} : p);
+  const corrected = correctOrderAt(game(strikeout(firstPH), firstPH), "opponent", known, 0).record;
+  assert.equal(corrected.openingOrders.opponentOrder[0].jerseyNumber, "36");
+  assert.deepEqual(corrected.openingOrders.ownOrder, start.ownOrder);
+  assert.deepEqual(corrected.state.scoreLog[0].pitchOwners, ["36","36","36"]);
+  assert.equal(corrected.state.scoreLog[0].pinchHitFor.playerRowId, start.ownOrder[0].rowId);
+
+  const second = strikeout(start);
+  const bench = start.ownOrder[9];
+  for (const mid of [false,true]) {
+    const ph = rules.selectBenchBatter(mid ? ball(second) : second, bench.rowId);
+    const original = game(strikeout(ph), start, mid ? second : ph);
+    const untouched = clone(original);
+    const draft = start.ownOrder.map(p => p.rowId === bench.rowId ?
+      {...p, name:"代打", jerseyNumber:"39", batterBox:"right"} : p);
+    const updated = correctOrderAt(original, "own", draft, 0).record;
+    const entry = updated.state.scoreLog[1];
+    assert.deepEqual([entry.playerRowId,entry.playerName,entry.jerseyNumber,entry.batterBox,entry.positionNumber],
+      [bench.rowId,"代打","39","right",""]);
+    assert.equal(entry.pinchHitFor.playerRowId, start.ownOrder[1].rowId);
+    assert.equal(entry.pinchHitAfterPitch, mid ? 1 : 0);
+    assert.deepEqual(updated.state.lineupChanges, original.state.lineupChanges);
+    assert.equal(updated.state.ownOrder[1].jerseyNumber,"39");
+    const impossible = rules.exchangePlayers(start.ownOrder,1,9);
+    assert.ok(correctOrderAt(original,"own",impossible,0).conflict);
+    assert.deepEqual(original,untouched);
+  }
+}
+console.log("Historical order corrections with pinch hitters passed");
+
+// A late starting sheet links an unidentified pitcher to the correct slot even
+// after two relief changes. Neither the count nor the delivery boundaries move.
+{
+  const { isGameRecord } = await importTypeScript("src/validateGameRecord.ts");
+  const start = clone(data.initialState);
+  start.game.gameStarted = true;
+  const strike = s => rules.confirmPlateAppearance(rules.applyPitch(s,"looking"));
+  const sub = (s,rowId) => fieldEditor.previewDefense(s,[{position:"1",rowId}]).next;
+  const mid = sub(strike(start),"opponent-10");
+  const next = sub(strike(mid),"opponent-11");
+  const end = confirmLoggedPlate(rules.applyPitch(next,"looking"));
+  const game = {state:end,preAtBatSnapshots:[snapshotState(start)],currentAtBatStartSnapshot:snapshotState(end),
+    openingOrders: {ownOrder:start.ownOrder,opponentOrder:start.opponentOrder}};
+  const rows = start.opponentOrder.map((p,i) => i === 3 ? {...p,jerseyNumber:"45",positionNumber:"1",name:"先発"} :
+    i === 9 || i === 10 ? {...p,jerseyNumber:String(40+i),name:"救援"+i} : p);
+  const result = correctOrderAt(game,"opponent",rows,0);
+  assert.equal(result.conflict,undefined);
+  const revised = result.record;
+  assert.deepEqual(revised.state.scoreLog[0].pitchOwners,["45","49","50"]);
+  assert.deepEqual(revised.state.lineupChanges.map(c => [c.slot,c.before.jerseyNumber,c.after.jerseyNumber,c.defense.pitch]),
+    [[4,"45","49",1],[4,"49","50",2]]);
+  assert.equal(revised.state.opponentOrder[3].rowId,"opponent-11");
+  assert.equal(revised.state.game.currentOpponentPitcherJerseyNumber,"50");
+  assert.equal(revised.openingOrders.opponentOrder[3].jerseyNumber,"45");
+  assert.equal(fieldEditor.pendingFielders(revised.state,"opponent").size,0);
+  assert.ok(isGameRecord(JSON.parse(JSON.stringify(revised))));
+}
+console.log("Late historical order correction with anonymous pitchers passed");

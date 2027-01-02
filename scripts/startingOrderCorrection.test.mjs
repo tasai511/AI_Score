@@ -38,9 +38,8 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     const { LineupSetup } = await vite.ssrLoadModule("/src/LineupSetup.tsx");
     const render = (state, canCorrect = state.game.gameStarted) => renderToStaticMarkup(createElement(LineupSetup, {
       state, updateOrderValue() {},
-      starterCorrection: canCorrect ? {
+      orderEdit: canCorrect ? {
         onEditingChange() {},
-        get() { assert.fail("Opening order loaded before スタメン訂正"); },
         apply() { assert.fail("Unexpected roster change"); }
       } : undefined
     }));
@@ -50,14 +49,30 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     assert.ok(before.includes("を配置"));
     assert.ok(!before.includes("スタメン訂正"));
 
-    // Even when correction is temporarily unavailable the order must remain locked.
+    // Prompt and highlight must both point to the player awaiting a position.
+    const partial = blankOwnOrder();
+    for (let i = 0; i < 3; i++) {
+      partial[i].jerseyNumber = String(i+1);
+      partial[i].positionNumber = ["","1","8"][i];
+    }
+    const board = () => render({ ...initialState, ownOrder:partial });
+    assert.match(board(), /data-slot="1"[^>]*data-next="true"/);
+    assert.doesNotMatch(board(), /data-slot="4"[^>]*data-next/);
+    assert.ok(board().includes("1番の守備位置をタップ"));
+    assert.match(board(), /1番 守備未定[^>]*>.*?？/);
+    partial[0].positionNumber="3";
+    assert.match(board(), /data-slot="4"[^>]*data-next="true"/);
+
+    // Live and finished games allow direct correction except during transient locks.
     for (const [gameEnded, canCorrect] of [[false, true], [true, true], [false, false]]) {
       const html = render({ ...initialState, game: { ...initialState.game, gameStarted: true, gameEnded } }, canCorrect);
-      assert.equal(html.includes("スタメン訂正"), canCorrect);
-      assert.equal(html.match(/<div [^>]*data-slot=/g)?.length, 9);
-      assert.equal(html.match(/<div [^>]*data-defense-position=/g)?.length, 9);
+      assert.ok(!html.includes("スタメン訂正"));
+      assert.equal(html.includes("オーダー画面での変更は、選手交代として記録されません。"), canCorrect);
+      const tag = canCorrect ? "button" : "div";
+      assert.equal(html.match(new RegExp("<"+tag+" [^>]*data-slot=", "g"))?.length, 9);
+      assert.equal(html.match(new RegExp("<"+tag+" [^>]*data-defense-position=", "g"))?.length, 9);
       assert.equal(html.match(/class="field-order-badge"/g)?.length, 9);
-      assert.ok(!/<button [^>]*(data-slot=|data-defense-position=|を配置|の守備を選択|打順を入れ替え)/.test(html));
+      assert.equal(/<button [^>]*(data-slot=|data-defense-position=|を配置|の守備を選択|打順を入れ替え)/.test(html), canCorrect);
       for (const label of ["1番の名前", "1番の背番号", "1番の打席"]) {
         const field = html.match(new RegExp('<(?:input|button) [^>]*aria-label="' + label + '[^>]*>'))?.[0];
         assert.ok(field && !/disabled|readonly/i.test(field), label);
@@ -233,3 +248,148 @@ for (const team of ["own", "opponent"]) {
   assert.deepEqual(protectedSubstitutes(running, team, opening), locked);
 }
 console.log("Starter correction preserved anonymous substitute identities and pitching history for both teams.");
+
+// The order tab edits the present lineup, including the final lineup after
+// game set. Rewinding across an actual substitution must still reveal it.
+const { correctCurrentOrder } = await load("starterCorrection");
+for (const team of ["own", "opponent"]) {
+  const key = team + "Order";
+  const pitcherKey = team === "own" ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber";
+  const start = structuredClone(initialState);
+  start.ownTeam.battingSide = team === "own" ? "bottom" : "top";
+  start.game.gameStarted = true;
+  start[key] = prepareForPlay(structuredClone(initialState.ownOrder), team);
+  start.game[pitcherKey] = "10";
+  const openingOrders = { ownOrder:start.ownOrder, opponentOrder:start.opponentOrder };
+  const [a,b,c] = start[key].slice(9,12).map(p=>p.rowId);
+  const first = ball(start);
+  const relief = replacePitcher(first, a);
+  const second = ball(relief);
+  const saved = { state:second, currentAtBatStartSnapshot:snapshot(start), preAtBatSnapshots:[], openingOrders };
+  const original = structuredClone(saved);
+  const draft = rules.exchangePlayers(second[key],2,10);
+  const result = correctCurrentOrder(saved,team,draft,[start,first,relief,second]);
+  assert.equal(result.conflict, undefined);
+  assert.ok(isGameRecord(result.record));
+  assert.deepEqual(original, saved);
+  assert.deepEqual(result.record.state.plate.pitchOwners, ["10","8"]);
+  assert.deepEqual(result.record.state.lineupChanges.map(e=>[e.slot,e.before.jerseyNumber,e.after.jerseyNumber]),[[3,"10","8"]]);
+  assert.deepEqual(result.history.map(s=>s.game[pitcherKey]),["10","10","8","8"]);
+  assert.equal(result.record.openingOrders[key][2].rowId,start[key][2].rowId);
+  assert.equal(result.record.state[key][2].rowId,b);
+  const returned = rules.exchangePlayers(second[key],2,second[key].findIndex(p=>p.rowId === start[key][2].rowId));
+  assert.ok(correctCurrentOrder(saved,team,returned).conflict);
+  const named = structuredClone(draft);
+  Object.assign(named[2],{jerseyNumber:"55",name:"新投手",batterBox:"left"});
+  const revised = correctCurrentOrder(result.record,team,named,result.history);
+  assert.deepEqual(revised.record.state.plate.pitchOwners, ["10","55"]);
+  assert.equal(revised.record.state.lineupChanges[0].after.playerName,"新投手");
+  assert.equal(revised.record.state.lineupChanges[0].after.batterBox,"left");
+  assert.equal(revised.record.state.lineupChanges[0].before.jerseyNumber,"10");
+
+  // A batting order correction unrelated to the relief change belongs to
+  // the two starters and must not promote the substitute to a starter.
+  const swapped = [...second[key]];
+  [swapped[0],swapped[3]] = [swapped[3],swapped[0]];
+  const moved = correctCurrentOrder(saved,team,swapped,[start,second]);
+  assert.ok(isGameRecord(moved.record));
+  for (const order of [moved.record.openingOrders[key],moved.record.state[key],...moved.history.map(s=>s[key])])
+    assert.deepEqual([order[0].jerseyNumber,order[3].jerseyNumber],["2","3"]);
+  assert.deepEqual(moved.record.state.lineupChanges,second.lineupChanges);
+  assert.equal(moved.record.openingOrders[key][2].jerseyNumber,"10");
+  const switched = correctCurrentOrder(saved,team,rules.exchangePlayers(second[key],0,2),[start,first,second]);
+  assert.ok(isGameRecord(switched.record));
+  assert.deepEqual(switched.history.map(s=>s.game[pitcherKey]),["10","10","3"]);
+  assert.deepEqual(switched.record.state.plate.pitchOwners,["10","3"]);
+  assert.equal(switched.record.state.lineupChanges.length,1);
+  const fourth = rules.applyPitch(ball(second),"ball");
+  const closed = rules.confirmPlateAppearance({...fourth,scoreLog:[rules.buildScoreLogEntry(fourth)]});
+  closed.game.gameEnded = true;
+  const final = { state:closed,openingOrders,preAtBatSnapshots:[snapshot(start)],currentAtBatStartSnapshot:snapshot(closed) };
+  for (const [order,number] of [[draft,"8"],[rules.exchangePlayers(closed[key],0,2),"3"]]) {
+    const fixed = correctCurrentOrder(final,team,order,[start,first,second]);
+    assert.ok(isGameRecord(fixed.record));
+    assert.equal(fixed.record.state.game.gameEnded,true);
+    assert.deepEqual(fixed.record.state.scoreLog[0].pitchOwners,["10",number,number,number]);
+    const totals = rules.pitchingTotals(fixed.record.state,team==="own"?"opponent":"own");
+    assert.equal(totals.sum.total,4);
+    assert.equal(totals.rows.get("10").total,1);
+    assert.equal(totals.rows.get(number).total,3);
+    assert.equal(totals.rows.get(number).walks,1);
+    assert.equal(totals.rows.has("11"),false);
+  }
+
+  const hitting = { ...start, ownTeam:{ ...start.ownTeam, battingSide:team==="own"?"top":"bottom" } };
+  // After a relief appearance and a PH for that reliever, changing the PH
+  // must not transfer the earlier pitcher's deliveries to the new batter.
+  const battingThird = { ...closed, game:{...start.game,half:"裏",battingOrder:3,
+    [team+"BattingOrder"]:3,[pitcherKey]:"11"} };
+  const pinchForPitcher = rules.selectBenchBatter(battingThird,b);
+  const replacedPH = correctCurrentOrder({...final,state:pinchForPitcher,currentAtBatStartSnapshot:snapshot(battingThird)},
+    team,rules.exchangePlayers(pinchForPitcher[key],2,11));
+  assert.ok(isGameRecord(replacedPH.record));
+  assert.equal(replacedPH.record.state.plate.pinchHit.original.rowId,a);
+  assert.equal(replacedPH.record.state.plate.pinchHit.incomingId,c);
+  assert.deepEqual(replacedPH.record.state.scoreLog[0].pitchOwners,["10","11","11","11"]);
+  // A batting-slot swap involving a reliever only takes effect when both
+  // players have entered. It must not draw a second substitution mark.
+  const hit = rules.applyPitch(ball(ball(ball(hitting))), "ball");
+  const oldEntry = rules.buildScoreLogEntry(hit);
+  const fielding = { ...start, scoreLog:[oldEntry] };
+  const change = replacePitcher(fielding,a);
+  const later = { ...change, ownTeam:hitting.ownTeam, game:{...hitting.game,inning:2} };
+  const laterHit = rules.applyPitch(ball(ball(ball(later))),"ball");
+  const last = rules.confirmPlateAppearance({ ...laterHit, scoreLog:[oldEntry,rules.buildScoreLogEntry(laterHit)] });
+  const reorder = [...last[key]];
+  [reorder[0],reorder[2]] = [reorder[2],reorder[0]];
+  const reordered = correctCurrentOrder({ state:last,openingOrders,preAtBatSnapshots:[snapshot(hitting),snapshot(later)],
+    currentAtBatStartSnapshot:snapshot(last) },team,reorder,[hitting,fielding,change,last]);
+  assert.ok(isGameRecord(reordered.record));
+  const after = reordered.record.state;
+  assert.deepEqual(after.scoreLog.map(e=>e.jerseyNumber),["3","11"]);
+  assert.deepEqual(reordered.history.map(s=>s[key][0].jerseyNumber),["3","3","11","11"]);
+  assert.equal(after.lineupChanges.length,1);
+  assert.equal(rules.getBatterHistory(after.scoreLog,team,1,after.lineupChanges,after).changes.size,0);
+  const pinch = rules.selectBenchBatter(ball(hitting),a);
+  const corrected = correctCurrentOrder({ state:pinch, openingOrders, preAtBatSnapshots:[],
+    currentAtBatStartSnapshot:snapshot(hitting) },team,rules.exchangePlayers(pinch[key],0,10),[hitting,pinch]);
+  assert.equal(corrected.record.state.plate.pinchHit.incomingId,b);
+  assert.equal(corrected.record.state.plate.pinchHit.original.rowId,hitting[key][0].rowId);
+  assert.equal(corrected.record.state.lineupChanges?.length ?? 0,0);
+  const walk = rules.applyPitch(ball(ball(pinch)),"ball");
+  const onBase = rules.confirmPlateAppearance({ ...walk,scoreLog:[rules.buildScoreLogEntry(walk)] });
+  const plate = { state:onBase, openingOrders, preAtBatSnapshots:[snapshot(hitting)], currentAtBatStartSnapshot:snapshot(onBase) };
+  const ph = correctCurrentOrder(plate,team,rules.exchangePlayers(onBase[key],0,10));
+  assert.ok(isGameRecord(ph.record));
+  assert.equal(ph.record.state.scoreLog[0].playerRowId,b);
+  assert.equal(ph.record.state.scoreLog[0].pinchHitFor.playerRowId,hitting[key][0].rowId);
+  assert.equal(ph.record.state.game.runners.first.jerseyNumber,"8");
+  const running = rules.selectBenchRunner(onBase,"first",b);
+  const pr = correctCurrentOrder({...plate, state:running, currentAtBatStartSnapshot:snapshot(running)},team,
+    rules.exchangePlayers(running[key],0,11),[pinch,onBase,running]);
+  assert.ok(isGameRecord(pr.record));
+  assert.equal(pr.record.state.scoreLog[0].playerRowId,a);
+  assert.equal(pr.record.state.scoreLog[0].pinchHitFor.playerRowId,hitting[key][0].rowId);
+  assert.deepEqual(pr.record.state.lineupChanges.map(e=>[e.before.playerRowId,e.after.playerRowId]),[[a,c]]);
+  assert.equal(pr.history[1].game.runners.first.jerseyNumber,"11");
+  assert.equal(pr.record.state.game.runners.first.jerseyNumber,"12");
+
+  const blank = structuredClone(start);
+  blank[key] = prepareForPlay(team === "own" ? blankOwnOrder() : initialState.opponentOrder, team);
+  blank.game[pitcherKey] = "";
+  const arm1 = replacePitcher(blank,blank[key][9].rowId);
+  const arm2 = replacePitcher(ball(arm1),blank[key][10].rowId);
+  const latest = ball(arm2);
+  const assign = structuredClone(latest[key]);
+  Object.assign(assign[4],{positionNumber:"1",jerseyNumber:"42",name:"抑え"});
+  const linked = correctCurrentOrder({state:latest,openingOrders:{ownOrder:blank.ownOrder,opponentOrder:blank.opponentOrder},
+    preAtBatSnapshots:[],currentAtBatStartSnapshot:snapshot(arm1)},team,assign,[blank,arm1,arm2]);
+  assert.equal(linked.conflict,undefined);
+  assert.ok(isGameRecord(linked.record));
+  assert.equal(pendingFielders(linked.record.state,team).size,0);
+  assert.deepEqual(linked.record.state.lineupChanges.map(e=>[e.slot,e.after.jerseyNumber]),[[5,""],[5,"42"]]);
+  assert.deepEqual(linked.record.state.plate.pitchOwners,["","42"]);
+  assert.equal(linked.record.state[key][4].name,"抑え");
+  assert.equal(linked.record.openingOrders[key][4].name,"");
+}
+console.log("Current lineup corrections retained real pitching, PH, PR and unlinked defensive history for both teams.");

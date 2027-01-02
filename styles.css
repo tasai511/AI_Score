@@ -3359,6 +3359,9 @@ i.red {
   text-align: center;
   font-size: .86rem;
 }
+.correction-tabs.with-order { grid-template-columns: .8fr 1.18fr 1.65fr .8fr; gap: 4px; }
+.correction-tabs.past-order-tabs { grid-template-columns: 1fr 2fr; }
+.correction-tabs.with-order strong { font-size: clamp(11px, 3.2vw, 14px); }
 .correction-tabs button { border-radius: 9px; background: #ffffff1a; }
 .correction-tabs .correction-save { background: #ffd267; color: var(--paper-ink); }
 .correction-tabs button:disabled { opacity: .55; }
