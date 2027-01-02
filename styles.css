@@ -4568,3 +4568,17 @@ html:has(.game-file-dialog[open]) { overflow:hidden; }
 .score-shell button[data-pitch-cause] { min-height: 29px; font-size: 11px; white-space: nowrap; }
 .score-shell .call-choice [data-error-side] { min-height: 36px; font-size: 12px; }
 .score-shell .call-choice [data-error-side]:not(.selected) { color: #854409; }
+
+/* Each batting slot has three roster lines, even after multiple changes. */
+.output-grid tr td.output-col-order {
+  font: 700 12px/15px system-ui;
+  color: var(--scorebook-green);
+  padding: 0;
+}
+.output-grid tbody tr:nth-child(3n+1) td.output-col-order { font-size: 15px; }
+.output-grid :is(.borrowed, .extra-player) td.output-col-order {
+  background: #e6f4eb;
+  color: #114e31;
+}
+.output-grid .extra-player td.output-col-name { text-align: left; padding-inline: 4px; }
+.output-grid .extra-player th { height: 20px; text-align: left; padding-left: 8px; }

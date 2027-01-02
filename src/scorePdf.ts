@@ -4,7 +4,11 @@ type Context = CanvasRenderingContext2D;
 const green = "#18894c";
 const pen = '"Yomogi", "Hiragino Maru Gothic ProN", sans-serif';
 const width = 1440;
-const height = Math.round(width * 210 / 297);
+const pageHeight = Math.round(width * 210 / 297);
+// Allow long substitution lists to scale the entire sheet uniformly.
+function sheetHeight(sheet: HTMLElement) {
+  return pageHeight + Math.max(0, sheet.querySelectorAll(".extra-player").length - 5) * 20;
+}
 const margin = 34;
 const inner = width - margin * 2;
 
@@ -54,6 +58,7 @@ function drawSvg(ctx: Context, svg: SVGSVGElement, x: number, y: number, w: numb
 }
 
 function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Record<string, string>) {
+  const height = sheetHeight(sheet);
   const grid = sheet.querySelector<HTMLTableElement>(".output-grid")!;
   const pitchers = sheet.querySelector<HTMLTableElement>(".pitching table")!;
   const board = sheet.querySelector<HTMLTableElement>('[aria-label="回別得点"]');
@@ -142,7 +147,9 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   const matrixEnd = 1382;
   const squareUnits = matrixEnd - 350;
   const headerHeight = 100 + 38;
-  const availableHeight = height - 2 * margin - headerHeight - 28 - 26 - 46 - pitchHeight;
+  const extra = [...grid.tFoot!.rows].slice(1);
+  const extraHeight = extra.length * 20;
+  const availableHeight = height - extraHeight - 2 * margin - headerHeight - 28 - 26 - 46 - pitchHeight;
   const totalUnits = weights.reduce((sum, weight) => sum + weight, 0);
   const unitWidth = Math.min(availableHeight / (9 * squareUnits), (remaining - 130) / totalUnits);
   const slotHeight = squareUnits * unitWidth;
@@ -174,7 +181,7 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   const marks: (() => void)[] = [];
   const spanWidth = (col: number, count: number) => sizes.slice(col,col+count).reduce((a,b)=>a+b,0);
   function paintRow(row: HTMLTableRowElement, h: number, continuation = false) {
-    let col = continuation ? 1 : 0;
+    let col = 0;
     for (const td of row.cells) {
       if (continuation && col === 7) col += innings;
       const x = margin + spanWidth(0,col);
@@ -220,13 +227,9 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
     y += h;
   }
   paintRow(grid.tHead!.rows[0], 28);
-  let slotRows = 3;
-  for (const row of rows) {
-    const startsSlot = row.cells[0].classList.contains("output-col-order");
-    if (startsSlot) slotRows = row.cells[0].rowSpan;
-    paintRow(row, slotHeight/slotRows, !startsSlot);
-  }
+  rows.forEach((row, index) => paintRow(row, slotHeight / 3, index % 3 !== 0));
   paintRow(grid.tFoot!.rows[0],26);
+  for (const row of extra) paintRow(row, 20);
   marks.forEach(draw=>draw());
   y += 12;
   const split = pitchers.rows[0].querySelector<HTMLTableCellElement>("[data-inning]")!.cellIndex;
@@ -269,6 +272,7 @@ export async function downloadSheets(sheets: HTMLElement[], notes: Record<string
   const canvas = document.createElement("canvas");
   try {
     for (const [i,sheet] of sheets.entries()) {
+      const height = sheetHeight(sheet);
       canvas.width = width * 2;
       canvas.height = height * 2;
       const ctx = canvas.getContext("2d")!;
@@ -278,7 +282,8 @@ export async function downloadSheets(sheets: HTMLElement[], notes: Record<string
       renderSheet(ctx,sheet,i,notes);
       const jpeg = await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b ? resolve(b) : reject(new Error("Canvas export failed")), "image/jpeg", .97));
       const image = await pdf.embedJpg(await jpeg.arrayBuffer());
-      pdf.addPage([w,h]).drawImage(image,{x:0,y:0,width:w,height:h});
+      const printedWidth = w * pageHeight / height;
+      pdf.addPage([w,h]).drawImage(image,{x:(w-printedWidth)/2,y:0,width:printedWidth,height:h});
     }
   } finally {
     canvas.width = canvas.height = 0;

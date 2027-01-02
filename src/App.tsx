@@ -1,3 +1,4 @@
+import { arrangeScoreRows } from "./scoreRows";
 import { ReplayScreen } from "./ReplayScreen";
 import type { ReplayCell, ReplayStep } from "./replay";
 import { LineupSetup, type OrderEdit } from "./LineupSetup";
@@ -2266,7 +2267,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v243</small>
+      <small className="app-version">v244</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2617,7 +2618,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onReplay, onEdi
   </dialog>;
 }
 
-function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
+export function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
   const prefs = useMarks();
   const order = teamKey === "own" ? state.ownOrder : state.opponentOrder;
   const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
@@ -2677,6 +2678,29 @@ function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, notes, on
     return { rows, changes };
   }
 
+  const histories = battingOrderSlots.map(getSlotPlayers);
+  const { slots, extra } = arrangeScoreRows(histories.map(history => history.rows));
+  type SheetRow = typeof extra[number];
+  function playerCells({ player, positions, code, order, index }: SheetRow) {
+    return <>
+      <td className="output-col-order" aria-label={order + "番 " + (index + 1) + "人目"}>{code}</td>
+      <td className="output-col-name">
+        {player?.playerName}
+        {player?.fieldedAt && <small className="fielding-time">（{player.fieldedAt.join("、")}）</small>}
+      </td>
+      {positions.map((position, positionIndex) => (
+        <td className="output-col-position-cell" key={positionIndex}>
+          {position === "H" ? prefs.ph : position === "R" ? prefs.pr : position ?? ""}
+        </td>
+      ))}
+      <td className="output-col-box">{player ? (player.batterBox === "left" ? "左" : "右") : ""}</td>
+      <td className="output-col-number">{player ? player.jerseyNumber : ""}</td>
+    </>;
+  }
+  function playerStats({ order, player }: SheetRow) {
+    return statCells(records.filter(e => e.battingOrder === order), player);
+  }
+
   function statCells(group: ScoreLogEntry[], player?: BatterRecord | null) {
     const stats = player === undefined ? battingTotals(group, credits)
       : player && playerBattingTotals(group, player, state.lineupChanges, credits);
@@ -2723,25 +2747,11 @@ function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, notes, on
           </thead>
           <tbody>
             {battingOrderSlots.flatMap((battingOrder) => {
-              const { rows: slotPlayers, changes } = getSlotPlayers(battingOrder);
-              return slotPlayers.map(({ player, positions }, playerIndex) => (
-                <tr key={`${battingOrder}-${playerIndex}`}>
-                  {playerIndex === 0 && (
-                    <td className="output-col-order" rowSpan={slotPlayers.length}>
-                      {battingOrder}
-                    </td>
-                  )}
-                  <td className="output-col-name">
-                    {player?.playerName}
-                    {player?.fieldedAt && <small className="fielding-time">（{player.fieldedAt.join("、")}）</small>}
-                  </td>
-                  {positions.map((position, positionIndex) => (
-                    <td className="output-col-position-cell" key={positionIndex}>
-                      {position === "H" ? prefs.ph : position === "R" ? prefs.pr : position ?? ""}
-                    </td>
-                  ))}
-                  <td className="output-col-box">{player ? (player.batterBox === "left" ? "左" : "右") : ""}</td>
-                  <td className="output-col-number">{player ? player.jerseyNumber : ""}</td>
+              const slotPlayers = slots[battingOrder - 1];
+              const { changes } = histories[battingOrder - 1];
+              return slotPlayers.map((row, playerIndex) => (
+                <tr key={`${battingOrder}-${playerIndex}`} className={row.order !== battingOrder ? "borrowed" : undefined}>
+                  {playerCells(row)}
                   {playerIndex === 0 &&
                     columns.map(({ inning, column, parts }, columnIndex) => {
                       const found = getEntry(battingOrder, inning, column);
@@ -2785,7 +2795,7 @@ function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, notes, on
                         </td>
                       );
                     })}
-                  {statCells(records.filter(e => e.battingOrder === battingOrder), player)}
+                  {playerStats(row)}
                   {playerIndex === 0 && <td className="output-cell output-cell-supplement" rowSpan={slotPlayers.length}>
                     <textarea aria-label={battingOrder + "番の補足"} key={teamKey} readOnly
                       value={slotMemos(battingOrder)} />
@@ -2805,7 +2815,14 @@ function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, notes, on
               <textarea aria-label="得点の補足" value={notes[teamKey + "-runs"] ?? ""}
                 onChange={event => onNote(teamKey + "-runs", event.currentTarget.value)} />
             </td>
-          </tr></tfoot>
+          </tr>
+          {extra.map(row => <tr key={row.code} className="extra-player">
+            {playerCells(row)}
+            <th colSpan={columns.length}>{row.order}番　{row.index + 1}人目</th>
+            {playerStats(row)}
+            <td />
+          </tr>)}
+          </tfoot>
         </table>
       </div>
 

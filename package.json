@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
-    "test": "node scripts/scoreRules.covered.test.mjs && node scripts/defenseInfo.test.mjs && node scripts/startingOrderCorrection.test.mjs && node scripts/partialLineup.test.mjs && node scripts/opponentPrompts.test.mjs && node scripts/replay.test.mjs",
+    "test": "node scripts/scoreRules.covered.test.mjs && node scripts/defenseInfo.test.mjs && node scripts/startingOrderCorrection.test.mjs && node scripts/partialLineup.test.mjs && node scripts/opponentPrompts.test.mjs && node scripts/replay.test.mjs && node scripts/scoreRows.test.mjs",
     "test:opponent": "node scripts/opponent-late-audit.mjs",
     "preview": "vite preview --host 0.0.0.0"
   },
