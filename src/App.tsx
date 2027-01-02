@@ -1,5 +1,6 @@
 import { LineupSetup, type OrderEdit } from "./LineupSetup";
 import { StarterPicker, positionNames } from "./StarterPicker";
+import { markBatterPrompted, shouldPromptBatter } from "./batterPrompts";
 import { DefenseEditor } from "./DefenseEditor";
 import { buildDefensePreview, applyDefenseInfo } from "./defenseInfo";
 import { availableBench, formerPlayers, pendingFielders, previewDefense, observeUnlinkedPitcher, swapPendingPitcher, type DefenseDraft } from "./defense";
@@ -314,6 +315,7 @@ export function App() {
   const [pinchBase, setPinchBase] = useState<BaseKey | null>(null);
   const [defense, setDefense] = useState<DefenseDraft | null>(null);
   const [forceRegistration, setForceRegistration] = useState(false);
+  const [deferOpponentRegistration, setDeferOpponentRegistration] = useState(false);
   const [fieldSelection, setFieldSelection] = useState<string | null>(null);
   const [needsPlateConfirm, setNeedsPlateConfirm] = useState(false);
   const [contactStarted, setContactStarted] = useState(false);
@@ -374,7 +376,7 @@ export function App() {
 
   function currentRecord(): GameRecord {
     return { state, notes, preAtBatSnapshots, currentAtBatStartSnapshot: preAtBatSnapshotRef.current,
-      openingOrders: openingOrders.current };
+      openingOrders: openingOrders.current, ...(deferOpponentRegistration && { deferOpponentRegistration }) };
   }
 
   function clearPitchHistory() {
@@ -396,7 +398,7 @@ export function App() {
     const ok = saveGame(currentGameId, currentRecord());
     setSaveFailed(!ok);
     setGameIndex(loadGameIndex());
-  }, [state, preAtBatSnapshots, currentGameId, notes, correctionActive, needsPlateConfirm, pitchAdvanceRequest]);
+  }, [state, preAtBatSnapshots, currentGameId, notes, correctionActive, needsPlateConfirm, pitchAdvanceRequest, deferOpponentRegistration]);
 
   function applyRosterEdit({ record, history }: { record: GameRecord; history: AppState[] }) {
     openingOrders.current = record.openingOrders;
@@ -501,6 +503,7 @@ export function App() {
 
   function handleStartNewGame(lesson = false) {
     openingOrders.current = undefined;
+    setDeferOpponentRegistration(false);
     setHint(false);
     const id = lesson ? practiceId : createNewGameId();
     const freshState = lesson ? practiceState() : newGameWithStarters();
@@ -533,6 +536,7 @@ export function App() {
     if (!record) return;
     setHint(false);
     justLoaded.current = true;
+    setDeferOpponentRegistration(!!record.deferOpponentRegistration);
     openingOrders.current = record.state.game.gameStarted ? getOpeningOrders(record) : record.openingOrders;
     setOutputTeamKey(null);
     setNotes(record.notes ?? {});
@@ -678,8 +682,7 @@ export function App() {
   const ownBatting = isOwnBattingNow(fieldView);
   const battingTeamKey = getBattingTeamKey(state);
   const currentBatter = getCurrentBatter(state);
-  const needsBatterRegistration = !normalizeNumber(currentBatter?.jerseyNumber) ||
-    (battingTeamKey === "opponent" && !practicing && !currentBatter?.positionNumber);
+  const promptBatter = !correctionActive && shouldPromptBatter(state, practicing, deferOpponentRegistration);
   const currentOwnBatter = getCurrentOwnBatter(state);
   const currentOpponentBatter = getCurrentOpponentBatter(state);
   const correctionGhostEntry = (() => {
@@ -768,27 +771,26 @@ export function App() {
   }, [currentGameId, activeTab, practicing]);
 
   useEffect(() => {
-    if (!currentGameId || activeTab !== "score" || correctionActive || !canScore) return;
+    if (!currentGameId || activeTab !== "score" || !canScore || !promptBatter) return;
     if (practicing && (battingTeamKey !== "opponent" || ![3,4].includes(state.scoreLog.length))) return;
-    if (!needsBatterRegistration) return;
-
-    const key = getCurrentBatterPromptKey(state);
-    if (state.promptedBatterKeys.includes(key)) return;
-
-    setState((current) => ({
-      ...current,
-      promptedBatterKeys: [...current.promptedBatterKeys, key]
-    }));
-    setForceRegistration(true);
-    setDialogMode("batter");
-  }, [currentGameId, activeTab, practicing, canScore, correctionActive, state.scoreLog.length, battingTeamKey, needsBatterRegistration, state.game.battingOrder, state.game.half, state.game.inning, state.promptedBatterKeys]);
+    openBatterPrompt();
+  }, [currentGameId, activeTab, practicing, canScore, state.scoreLog.length, battingTeamKey, promptBatter]);
 
   useEffect(() => {
     if (canScore && state.plate.result) setNeedsPlateConfirm(true);
   }, [canScore, state.plate.result]);
 
-  function getCurrentBatterPromptKey(current: AppState) {
-    return `${getBattingTeamKey(current)}-${current.game.inning}-${current.game.half}-${current.game.battingOrder}`;
+  function openBatterPrompt() {
+    setState(markBatterPrompted);
+    setForceRegistration(true);
+    setDialogMode("batter");
+  }
+
+  function toggleOpponentPrompts() {
+    // Resuming must not immediately reopen the dialog for this same batter.
+    setState(markBatterPrompted);
+    setDeferOpponentRegistration(!deferOpponentRegistration);
+    closeDialog();
   }
 
   function captureInputSnapshot(current: AppState) {
@@ -825,23 +827,9 @@ export function App() {
 
   function requestPitchInput(type: PitchType, origin: PitchInputOrigin = "button") {
     if (!canScore || confirmDialog) return false;
-    if (needsBatterRegistration && !correctionActive) {
-      const key = getCurrentBatterPromptKey(state);
-      const alreadyPrompted = state.promptedBatterKeys.includes(key);
-
-      if (!alreadyPrompted) {
-        setState((current) =>
-          current.promptedBatterKeys.includes(key)
-            ? current
-            : {
-                ...current,
-                promptedBatterKeys: [...current.promptedBatterKeys, key]
-              }
-        );
-        setForceRegistration(true);
-        setDialogMode("batter");
-        return false;
-      }
+    if (promptBatter) {
+      openBatterPrompt();
+      return false;
     }
 
     if (type === "dead" || (type === "ball" && state.game.balls >= 3)) {
@@ -1148,9 +1136,7 @@ export function App() {
     setState(current => {
       const next = selectBenchBatter(current, rowId, jerseyNumber);
       if (next === current) return next;
-      const key = getCurrentBatterPromptKey(next);
-      return next.promptedBatterKeys.includes(key) ? next :
-        { ...next, promptedBatterKeys: [...next.promptedBatterKeys, key] };
+      return markBatterPrompted(next);
     });
     closeDialog();
   }
@@ -1659,6 +1645,8 @@ export function App() {
             practiceSkip={lesson === "skipFirst"}
             practiceJersey={lesson === "registerSecond" ? "2" : lesson === "registerRunner" ? "12" : undefined}
             forceRegistration={forceRegistration}
+            deferOpponentRegistration={deferOpponentRegistration}
+            toggleOpponentPrompts={!practicing && !correctionActive && canScore ? toggleOpponentPrompts : undefined}
             ownBatting={ownBatting}
             closeDialog={closeDialog}
             registerBatter={registerBatter}
@@ -2194,7 +2182,7 @@ function TitleScreen({
           <path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/>
           <path d="M5 9L9 10M5 13L9 14M15 10L19 9M15 14L19 13"/>
         </svg>
-        <span><strong>チュートリアル</strong>{hint && <b>初めての方はここから</b>}</span>
+        <span className="lesson-link-copy"><strong>チュートリアル</strong><small>約5分</small>{hint && <b>初めての方はここから</b>}</span>
         <span aria-hidden="true">›</span>
       </button>
       <SettingsButton Symbol={LegendSymbol}/>
@@ -2234,7 +2222,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v238</small>
+      <small className="app-version">v239</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -4133,11 +4121,16 @@ function FieldStage({
   }
 
   function getDecisionBubbleSize(node: FieldPlayNode) {
-    // Reserve only the space needed for the actions shown by renderDecisionButtons.
-    const height = 42;
-    if (isHomeRunDecisionNode(node)) return { width: 82, height };
-    if (isFoulCatchNode(node)) return { width: 54, height };
-    return { width: 86, height };
+    // Use the same dimensions for placement, hit testing and rendering.
+    // Keep the footprint stable when a third out removes a choice.
+    const stageWidth = stageRef.current?.clientWidth ?? 0;
+    const small = (fieldArtBox?.height ?? 0) < 340 || stageWidth < 360;
+    const height = (small ? 32 : 36) + 21; // title and borders
+    if (isHomeRunDecisionNode(node)) return { width: 88, height };
+    if (isFoulCatchNode(node)) return { width: 60, height };
+    // Fit two three-way decisions side by side on narrow landscape fields.
+    const buttonWidth = Math.min(small ? 44 : 48, Math.max(40, Math.floor((stageWidth - 24) / 6)));
+    return { width: (node.kind === "base" ? 3 : 2) * buttonWidth + 2, height };
   }
 
   function getDecisionBubbleEntries() {
@@ -4292,7 +4285,11 @@ function FieldStage({
       // Give calls above shallow fly balls room on either side of the ball.
       const beside = bubbleSize.width / 2 + 24;
       const alongsideY = Math.max(placementBounds.top + bubbleSize.height - point.y + 22, 22 + bubbleSize.height / 2);
-      const topRow = placementBounds.top + bubbleSize.height + 22 - point.y;
+      // Try both sidelines, including the gap below the corner outfielders.
+      const outfieldY = getTargetPoint("position-7").y;
+      const infieldY = getTargetPoint("position-6").y;
+      const edgeBottoms = [placementBounds.top + bubbleSize.height, placementBounds.bottom,
+        outfieldY + 13 + bubbleSize.height, (outfieldY + infieldY + bubbleSize.height) / 2];
       // A base and its runner are separate targets. Try the runner's side of
       // the diamond before sending a call to a free corner in the outfield.
       const destination = node.kind === "base" && getBaseDestinationFromKey(node.key);
@@ -4318,8 +4315,12 @@ function FieldStage({
       }
       const ranked = [...candidates,
         ...nearRunner,
-        { x: placementBounds.left + bubbleSize.width / 2 - point.x, y: topRow },
-        { x: placementBounds.right - bubbleSize.width / 2 - point.x, y: topRow },
+        ...[placementBounds.left + bubbleSize.width / 2, placementBounds.right - bubbleSize.width / 2]
+          .flatMap(x => edgeBottoms.map(bottom => ({ x: x - point.x, y: bottom + 22 - point.y }))),
+        // A previous call may already occupy the only open corner near the bag.
+        ...placedRects.flatMap(rect => [rect.left, rect.right - bubbleSize.width].flatMap(left =>
+          [rect.top - 8, rect.bottom + 8 + bubbleSize.height].map(bottom =>
+            ({ x: left + bubbleSize.width / 2 - point.x, y: bottom + 22 - point.y })))),
         { x: -beside, y: alongsideY }, { x: beside, y: alongsideY },
         { x: -beside, y: 0 }, { x: beside, y: 0 }
       ]
@@ -4343,15 +4344,17 @@ function FieldStage({
           const linePenalty = getLinePenalty(rect) * 0.72;
           const targetPenalty = Math.max(0, 14 - getPointRectDistance(point, rect)) * 50;
           const farPenalty = Math.max(0, Math.abs(shift.y) - 36) * 34 + Math.max(0, Math.abs(shift.x) - 34) * 28;
+          // On very short fields, temporarily covering part of the scoreboard
+          // costs less than blocking the next fielder or base.
+          const badgePenalty = Math.min(260000, badges.reduce((sum, badge) => sum + getOverlapArea(rect, badge) * 250, 0));
           const movementPenalty = runner
             ? Math.hypot((rect.left + rect.right) / 2 - runner.x, (rect.bottom + rect.top) / 2 - runner.y) * 400
               + (rect.top > runner.y ? 14000 : 0)
-              + badges.reduce((sum, badge) => sum + getOverlapArea(rect, badge) * 250, 0)
             : Math.abs(shift.y) * 5.4 + Math.abs(shift.x) * 3.1 + farPenalty + clamped.penalty;
           return {
             shift: clamped.shift,
             rect,
-            score: runnerPenalty + bubbleOverlap + obstacleOverlap + linePenalty + targetPenalty + movementPenalty
+            score: runnerPenalty + bubbleOverlap + obstacleOverlap + linePenalty + targetPenalty + movementPenalty + badgePenalty
           };
         })
         .sort((a, b) => a.score - b.score || Math.abs(a.shift.y) - Math.abs(b.shift.y) || Math.abs(a.shift.x) - Math.abs(b.shift.x));
@@ -6047,7 +6050,7 @@ function FieldStage({
     if (node.decision === "out" || node.decision === "fly-out") return "アウト";
     if (node.kind === "foul") return "";
     if (node.decision === "error") return "エラー";
-    return "";
+    return node.kind === "base" ? "セーフ" : "";
   }
 
   function renderCallChoice(id: string) {
@@ -6075,9 +6078,11 @@ function FieldStage({
       );
     }
 
-    // Tap a selected call again to return to the unmarked play.
+    // Safe is already the result of an unmarked arrival. Merely displaying
+    // or re-tapping it must not move the runner or apply a second advance.
     const foul = isFoulCatchNode(node);
     const battedBall = isInitialHitDecisionNode(node) || foul;
+    const safe = !node.decision || node.decision === "safe";
     const out = battedBall ? "fly-out" : "out";
     function select(decision: FieldDecision) {
       if (node.decision === decision) {
@@ -6088,6 +6093,9 @@ function FieldStage({
     }
     return (
       <>
+        {node.kind === "base" && <button type="button" aria-pressed={safe}
+          className={safe ? "selected safe-text" : "safe-text"}
+          onClick={() => { if (!safe) chooseDecision(node.id, "safe"); }}>セーフ</button>}
         {(!thirdOut || node.decision === out) && <button type="button" aria-pressed={node.decision === out}
           className={node.decision === out ? "selected danger-text" : "danger-text"}
           onClick={() => select(out)}>アウト</button>}
@@ -6111,6 +6119,7 @@ function FieldStage({
     getForceOutRunnerSource({ id: "", runnerId: pendingPlay.runnerId }, pendingCover)
   );
   const hint = !practicing && !balkPending && fieldHint({
+    standalonePickoff: fieldSelection?.startsWith("pickoff-"),
     cover: pendingPlay ? (forcePlay ? "force" : "tag") : undefined,
     needsPlateConfirm, thirdOut, canRunOnThirdStrike, droppedStrikeCall: droppedStrikePending,
     hasRunners: Object.values(state.game.runners).some(runner => runner && !isScorebookCurrentBatterRunner(state, runner)),
@@ -6626,7 +6635,7 @@ function FieldStage({
                   left: `${point.x}px`,
                   top: `${point.y}px`,
                   zIndex,
-                  width: getDecisionBubbleSize(node).width,
+                  ...getDecisionBubbleSize(node),
                   "--bubble-shift-x": `${shift.x}px`,
                   "--bubble-shift-y": `${shift.y}px`
                 } as CSSProperties & Record<"--bubble-shift-x" | "--bubble-shift-y", string>
@@ -6697,13 +6706,15 @@ function FieldStage({
   );
 }
 
-function PlayerDialog({
+export function PlayerDialog({
   state,
   pinchBase,
   pendingBench, setPendingBench, practiceSkip,
   practiceJersey,
   mode,
   forceRegistration,
+  deferOpponentRegistration,
+  toggleOpponentPrompts,
   ownBatting,
   closeDialog,
   registerBatter,
@@ -6720,6 +6731,8 @@ function PlayerDialog({
   practiceSkip: boolean;
   practiceJersey?: string;
   forceRegistration: boolean;
+  deferOpponentRegistration: boolean;
+  toggleOpponentPrompts?: () => void;
   ownBatting: boolean;
   closeDialog: () => void;
   registerBatter: (jerseyNumber: string, position?: string) => void;
@@ -6744,11 +6757,20 @@ function PlayerDialog({
   const [position, setPosition] = useState("");
   const batter = getCurrentBatter(state);
   const [pickerMode,setPickerMode] = useState<"choose"|"manual"|"pinch">("choose");
+  const registeringBatter = mode === "batter" && !pendingBench && !pinchBase;
+  const promptAction = registeringBatter && !ownBatting && toggleOpponentPrompts && pickerMode !== "pinch" &&
+    (forceRegistration || deferOpponentRegistration) && (
+      <button type="button" className={deferOpponentRegistration ? "resume-opponent-registration" : "defer-opponent-registration"}
+        onClick={toggleOpponentPrompts}>
+        {deferOpponentRegistration ? "次の打席から自動確認を再開" : "この試合は後で入力"}
+        {!deferOpponentRegistration && <small>自動確認は「バッター」から再開できます。</small>}
+      </button>
+    );
   if (mode === "batter" && !pinchBase && chooseStarter && pickerMode === "choose" && batter)
     return <StarterPicker state={state} team={ownBatting ? "own":"opponent"} player={batter}
+      promptAction={promptAction}
       onChoose={chooseStarter} onSkip={closeDialog} onManual={pos=>{setPosition(pos);setRegisterCurrent(true);setPickerMode("manual");}}
       onPinch={!forceRegistration ? ()=>{setRegisterCurrent(false);setPickerMode("pinch");} : undefined} />;
-  const registeringBatter = mode === "batter" && !pendingBench && !pinchBase;
   const knownNumber = registeringBatter ? batter?.jerseyNumber || "" : "";
   const knownPosition = registeringBatter ? batter?.positionNumber || "" : "";
   const { selectedNumber, selectedPosition, warning, unnumberedSub } = registeringBatter && batter
@@ -6787,6 +6809,7 @@ function PlayerDialog({
               <button type="button" className="bench-player-button register-current" onClick={() => {setPickerMode(chooseStarter ? "choose":"manual"); setRegisterCurrent(true);}}>
                 {registeringBatter ? "今のバッターの背番号・守備位置を登録" : "今のバッターの背番号を登録"}
               </button>}
+            {promptAction}
             {bench.map((player, index) => (
               <button className="bench-player-button" data-player={player.rowId}
                 data-unregistered={player === openRow || undefined} type="button" key={player.rowId}
@@ -6842,6 +6865,7 @@ function PlayerDialog({
           </form>
         )}
 
+        {showRegistration && promptAction}
         {showOwnPitchers && (
           <div className="bench-player-list">
             {!state.ownOrder.some(p => p.name || p.jerseyNumber) &&

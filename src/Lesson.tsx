@@ -10,7 +10,7 @@ const sheet = '.score-paper[aria-hidden="false"]';
 const correctionCell = sheet + ' .output-cell-button[aria-label^="5番 2回 "]';
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination | BatterBox];
 const intro = {
-  order: ['[data-tab="order"]', "試合前は「オーダー」", "試合前にオーダーを作れます。何も登録しないですぐにスコア入力を始めることもできます。"],
+  order: ['[data-tab="order"]', "試合前は「オーダー」", "約5分で試合の流れを練習できます。オーダーは試合前に作っても、空欄のまま始めても大丈夫です。"],
   score: ['[data-tab="score"]', "試合中は「スコア入力」", "投球や打球、ランナーの動きを見たままタップして記録します。"],
   output: ['[data-tab="output"]', "試合後は「スコア出力」", "打席の解説を見ながら、スコアの付け方を覚えられます。記録の修正も可能です。"]
 } satisfies Record<TabKey, Instruction>;
@@ -25,12 +25,12 @@ const steps = {
   centerSlot: ['.setup-starters [data-slot="2"]', "あおいの打順が分かりました", "左の打順表で「2番」をタップしましょう。センターの帽子に打順が付きます。"],
   resumeFirst: ['.setup-starters [data-slot="1"]', "1番の選手を決めましょう", "オレンジの枠は、まだ分からない情報です。先ほど選手を空けておいた「1番」をタップしましょう。"],
   firstPlayer: [`[data-roster-id="${practiceNewPlayerId}"]`, "1番のピッチャーはそら", "控えから、最初に登録した選手（背番号「3」または「そら」）をタップしましょう。"],
-  thirdSlot: ['.setup-starters [data-slot="3"]', "次は打順と選手から", "守備が分からないときは、打順と選手で配置できます。「3番」をタップしましょう。"],
-  thirdPlayer: ['[data-roster-id="practice-11"]', "3番打者はひなた", "控えの「ひなた」をタップしましょう。"],
+  thirdPlayer: ['[data-order-row="practice-11"] .reserve-up', "今度は選手から", "控えの「ひなた」の左にある上矢印をタップしましょう。背番号や名前の欄は編集に使います。"],
+  thirdSlot: ['.setup-starters [data-slot="3"]', "3番打者はひなた", "守備が分からなくても、選手と打順で配置できます。「3番」をタップしましょう。"],
   thirdPosition: ['[data-defense-position="3"]', "ひなたの守備はファースト", "ファーストの帽子「3」をタップしましょう。この練習では、残りの6人を自動で配置します。"],
   starterTab: ['.roster-switch button:nth-child(2)', "スタメンの情報を補いましょう", "配置した選手の名前や背番号は、後から入力できます。下の「スタメン」をタップしましょう。"],
   completePlayer: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"]`, "1番の背番号と名前を確認", "背番号「3」と名前「そら」がそろうように空欄を埋めて、「次へ」をタップしましょう。"],
-  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "4番を1番に繰り上げよう", "2人の交換は打順を順にタップ。今回は4番の「ゆう」を1番までドラッグして差し込みましょう。"],
+  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "4番を1番に繰り上げよう", "2人の交換は打順を順にタップ。今回は左端の「4」のつまみを1番までドラッグして、ゆうを差し込みましょう。"],
   orderSecond: ['[data-defense-position="4"]', "セカンドとショートを入れ替えよう", "セカンドの帽子「4」をタップしましょう。"],
   orderShort: ['[data-defense-position="6"]', "次はショート", "ショートの帽子「6」をタップすると、2人の守備が入れ替わります。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "打順はそのままです", "りくはショート、つばさはセカンドになりました。「確定」をタップしましょう。"],
@@ -107,7 +107,7 @@ const steps = {
   singlePickup: [".pos-right", "ライトが拾いました", "ライトの帽子「9」をタップしましょう。"],
   singleThrow: [".base-first", "ライトから一塁へ送球", "白い一塁ベースをタップしましょう。"],
   singleCover: [".pos-first", "ファーストが受け取りました", "ファーストの帽子「3」をタップしましょう。"],
-  saveSingle: [confirm, "一塁はセーフ！", "一塁に投げましたがセーフでした。この場合、スコアには「右中間へのヒット」ということだけが記録され、送球されたことは記録に残らないので、セーフなら送球の入力は省けます。「確定」をタップしましょう。"],
+  saveSingle: [confirm, "一塁はセーフ！", "最初から「セーフ」が選ばれています。スコアには右中間へのヒットだけが残るので、セーフなら送球の入力は省けます。そのまま「確定」をタップしましょう。"],
   bunt: [".hit-zone.bt-left", "三塁側に送りバント", "6番が送りバント。三塁側の「BT」をタップしましょう。中央のサークルは、普通に打ったゴロがピッチャーの手前に転がったときに使います。"],
   buntPickup: [".pos-third", "誰が拾った？", "転がったボールをサードが拾いました。帽子の「5」をタップしましょう。"],
   buntThrow: [".base-first", "サードから一塁へ送球", "サードが一塁へ投げました。白い一塁ベースをタップしましょう。"],
@@ -132,7 +132,7 @@ const steps = {
 } satisfies Record<string, Instruction>;
 
 export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "firstPosition" | "chooseCenter" | "centerPlayer" | "centerSlot" |
-  "resumeFirst" | "firstPlayer" | "thirdSlot" | "thirdPlayer" | "thirdPosition" | "starterTab" | "completePlayer" |
+  "resumeFirst" | "firstPlayer" | "thirdPlayer" | "thirdSlot" | "thirdPosition" | "starterTab" | "completePlayer" |
   "swap" | "orderSecond" | "orderShort" | "confirmOrder" | "opponent" | "order" |
   "lateOpponent" | "lateEntry" | "output";
 export type OutputLesson = "explain" | "note" | "editCell" | "reviewCorrection" | "pdf" | "finish";
@@ -343,7 +343,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
         }
       }
       const decision = call?.getBoundingClientRect();
-      const rect = el?.getBoundingClientRect();
+      const grip = dragging && el?.querySelector<HTMLElement>("[data-batting-grip]");
+      const rect = (grip || el)?.getBoundingClientRect();
       swapPartner = step === "swap" && el
         ? el.closest(".setup-starters")?.querySelector<HTMLElement>(`[data-slot="${practiceSwap.to}"]`) ?? null : null;
       const first = swapPartner?.getBoundingClientRect();
@@ -645,7 +646,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     </svg>}
     {/* Show the entire instruction with its target, never a transient caption during the run. */}
     <aside className="lesson-coach" hidden={waiting} ref={box} aria-label="チュートリアル">
-      <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1} / ${order.length}`}</span>
+      <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
       <div aria-live="polite">{!waiting && <><strong>{title}</strong><p>{pdfError || message}</p></>}</div>
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
@@ -658,14 +659,12 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
 
 export function LessonFinish({ onExit }: { onExit: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const total = Object.keys(steps).length;
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
   }, []);
   return <dialog ref={ref} className="lesson-coach lesson-finish" aria-label={steps.finish[1]} onCancel={onExit}>
-    <header><span>練習　{total} / {total}</span></header>
     <p className="lesson-takeaway">{steps.finish[2]}</p>
     <p>相手チームの情報がわからなくてもそのまま入力を続けて、あとで補足しましょう。</p>
     <p>よくわからないことが起きた時は、確定前に「メモ」で残しておきましょう。</p>

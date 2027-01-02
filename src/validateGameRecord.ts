@@ -120,6 +120,7 @@ const snapshot: Fields<StateSnapshot> = {
   orderCorrections: optional(list(orderCorrection))
 };
 const record = shape<GameRecord>({
+  deferOpponentRegistration: optional(bool),
   openingOrders: optional(shape({ ownOrder: lineup, opponentOrder: lineup })),
   state: shape<AppState>({ ...snapshot, scoreLog: list(entry) }),
   preAtBatSnapshots: list(shape(snapshot)), currentAtBatStartSnapshot: shape(snapshot),

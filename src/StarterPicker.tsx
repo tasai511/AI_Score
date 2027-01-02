@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatJerseyNumber } from "./scoreRules";
 import { starterBench } from "./starterCorrection";
 import type { AppState, Player, TeamKey } from "./types";
@@ -7,7 +7,7 @@ import "./starter-picker.css";
 export const positionNames = ["", "投手", "捕手", "一塁手", "二塁手", "三塁手", "遊撃手", "左翼手", "中堅手", "右翼手"];
 
 // Identify a previously unknown starter without recording a substitution.
-export function StarterPicker({ state, team, player, onChoose, onManual, onSkip, onPinch }: {
+export function StarterPicker({ state, team, player, onChoose, onManual, onSkip, onPinch, promptAction }: {
   state: AppState;
   team: TeamKey;
   player: Player;
@@ -15,6 +15,7 @@ export function StarterPicker({ state, team, player, onChoose, onManual, onSkip,
   onManual: (position: string) => void;
   onSkip: () => void;
   onPinch?: () => void;
+  promptAction?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -64,5 +65,6 @@ export function StarterPicker({ state, team, player, onChoose, onManual, onSkip,
       {onPinch && <button type="button" onClick={onPinch}>代打を選ぶ</button>}
       <button type="button" onClick={() => onManual(position)}>背番号を入力</button>
     </footer>
+    {promptAction}
   </dialog>;
 }

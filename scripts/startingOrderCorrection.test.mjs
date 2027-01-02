@@ -44,6 +44,10 @@ const { ensureVacantReserve, prepareForPlay, blankOwnOrder } = await load("start
       const onField = fielders(rows);
       const space = rows.filter((p,i)=>p.positionNumber || (i<9 && (p.name || p.jerseyNumber))).length < 9;
       const reserve = typeof target === "number";
+      if (reserve && !pick) {
+        pick = { reserveId:rows[target].rowId };
+        continue;
+      }
       if (reserve) assert.ok(canChoose(rows,onField,pick,space));
       const result = reserve ? tapReserve(rows,onField,pick,target) : tapBoard(rows,onField,pick,target,space);
       assert.equal(result.error,undefined);
@@ -59,7 +63,7 @@ const { ensureVacantReserve, prepareForPlay, blankOwnOrder } = await load("start
     const assigned = base.slice();
     assigned[i] = {...base[9], battingOrder:String(i+1), positionNumber:pos.pos};
     assigned[9] = {...base[i], battingOrder:""};
-    for (const taps of [[slot,pos,9], [slot,9,pos], [pos,slot,9], [pos,9,slot]]) {
+    for (const taps of [[slot,pos,9], [slot,9,pos], [pos,slot,9], [pos,9,slot], [9,slot,pos], [9,pos,slot]]) {
       assert.deepEqual(play(base,...taps),assigned);
     }
 
@@ -70,6 +74,8 @@ const { ensureVacantReserve, prepareForPlay, blankOwnOrder } = await load("start
     assert.deepEqual(anonymous,pair);
     assert.deepEqual(play(anonymous,slot,9),assigned);
     assert.deepEqual(play(anonymous,pos,9),assigned);
+    assert.deepEqual(play(anonymous,9,slot),assigned);
+    assert.deepEqual(play(anonymous,9,pos),assigned);
 
     // Tap swaps affect the endpoints only. On the field only the positions move.
     const batting = full.slice(), defense = full.slice();
@@ -108,7 +114,7 @@ const { ensureVacantReserve, prepareForPlay, blankOwnOrder } = await load("start
       assert.deepEqual(split,expected);
     }
   }
-  console.log("Lineup taps passed for 81 slot/position pairs, four input sequences, anonymous rows, swaps and both conflict choices.");
+  console.log("Lineup taps passed for 81 slot/position pairs, six input sequences, anonymous rows, swaps and both conflict choices.");
 }
 
 // Use the real board, including its buttons, instead of inferring its lock state from game data.
@@ -157,6 +163,8 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
       onPick() {}, onInsert() {}
     }));
     assert.match(preview,/data-slot="1"[^>]*data-moving="true"/);
+    assert.equal(preview.match(/data-batting-grip="true"/g)?.length,9);
+    assert.doesNotMatch(renderToStaticMarkup(createElement(BattingStrip,{rows:starters})),/data-batting-grip/);
     assert.equal(preview.match(/data-slide="down"/g)?.length,3);
     assert.doesNotMatch(preview,/strip-ghost|data-insert/);
     const before = render(initialState);
@@ -166,8 +174,11 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     assert.match(before,/class="strip-heading"[^>]*><span>打<\/span><span>守<\/span><span>#<\/span><span>名前<\/span>/);
     assert.match(before,/class="jersey-field"><span aria-hidden="true">#<\/span>/);
     assert.doesNotMatch(before,/交代済み|data-cap-handle|bench-cap|setup-assign|守備位置と名簿を表示/);
-    assert.ok(before.includes("打順はタップで交換、ドラッグで挿入"));
+    assert.ok(before.includes("打順はタップで交換、つまみで挿入"));
     assert.ok(!before.includes("スタメン訂正"));
+    assert.match(before,/class="reserve-up"/);
+    for (const label of ["次回用に保存","保存済みを読み込む","変更を破棄","名簿を保存"])
+      assert.ok(before.includes(label));
 
     // Both live substitutions and historical revisions use the same read-only list.
     const { DefenseEditor } = await vite.ssrLoadModule("/src/DefenseEditor.tsx");
@@ -187,7 +198,7 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
       assert.match(dialog, /class="defense-hand"[^>]*>[左右]/);
       assert.match(dialog, /class="setup-reserve reserve-choice defense-reserve"/);
       assert.match(dialog, /class="defense-add"[^>]*disabled/);
-      assert.doesNotMatch(dialog, /bench-cap|data-cap-handle|data-slot="[^"]+"[^>]*aria-pressed/);
+      assert.doesNotMatch(dialog, /bench-cap|data-cap-handle|data-batting-grip|reserve-up|data-slot="[^"]+"[^>]*aria-pressed/);
       assert.match(dialog, /aria-label="打順表（固定）" data-fixed="true"/);
       assert.match(dialog, /class="order-position-confirm defense-confirm" disabled/);
     }
@@ -228,7 +239,7 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
       for (const rows of [five, partial, blankOwnOrder()]) {
         const html = during(rows);
         assert.doesNotMatch(html, /data-next=|data-selected=|autofocus/i);
-        assert.match(html, /打順か守備をタップして配置|オレンジの枠は未入力/);
+        assert.match(html, /打順か守備をタップして配置|打順・守備・控えの矢印から配置|オレンジの枠は未入力/);
         assert.doesNotMatch(html, /番の帽子|帽子をタップ/);
         const slot = html.match(/<button [^>]*data-slot="7"[^>]*>/)?.[0];
         assert.ok(slot && !slot.includes("disabled") && slot.includes("この打順に登録"));

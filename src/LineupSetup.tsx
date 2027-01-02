@@ -192,8 +192,20 @@ function OrderBoard(props: ViewProps & {
   const former = list==="former" && entered.length>0;
   const displayOrders = move ? Object.fromEntries(displayRows.slice(0,9)
     .filter(p=>p.positionNumber).map(p=>[p.positionNumber,Number(p.battingOrder)])) : live?.battingOrders ?? slots;
-  const picked=pick ? rowOf(rows,onField,pick) : -1;
+  const picked=pick && !pick.reserveId ? rowOf(rows,onField,pick) : -1;
   const player=rows[picked];
+  const source = pick?.reserveId ? bench.find(e=>e.player.rowId===pick.reserveId) : undefined;
+  function isTarget(target:Pick) {
+    if (!pick || move || locked) return false;
+    const result = tapBoard(rows,onField,pick,target,space);
+    return !!(result.rows || result.conflict);
+  }
+  function chooseReserve(id:string) {
+    if (locked || (practiceStep && (practiceStep !== "thirdPlayer" || id !== "practice-11"))) return;
+    clear();
+    if (pick?.reserveId !== id) setPick({reserveId:id});
+    if (practiceStep === "thirdPlayer") props.onStep("thirdSlot");
+  }
   const paired=player && !nameOf(player) && player.positionNumber && picked<9;
   const highlighted = move?.to ?? pick?.slot ?? (paired ? picked : -1);
   const highlightedPosition = move ? "" : pick?.pos || (paired ? player.positionNumber : "");
@@ -273,8 +285,8 @@ function OrderBoard(props: ViewProps & {
       chooseFirst: ["slot:0","firstPosition"], firstPosition: ["pos:1","chooseCenter"],
       chooseCenter: ["pos:8","centerPlayer"], centerPlayer: ["reserve:practice-10","centerSlot"],
       centerSlot: ["slot:1","resumeFirst"], resumeFirst: ["slot:0","firstPlayer"],
-      firstPlayer: ["reserve:"+practiceNewPlayerId,"thirdSlot"],
-      thirdSlot: ["slot:2","thirdPlayer"], thirdPlayer: ["reserve:practice-11","thirdPosition"],
+      firstPlayer: ["reserve:"+practiceNewPlayerId,"thirdPlayer"],
+      thirdSlot: ["slot:2","thirdPosition"],
       thirdPosition: ["pos:3","starterTab"], orderSecond: ["pos:4","orderShort"], orderShort: ["pos:6","confirmOrder"]
     } as const;
     const lesson=practiceStep && practiceStep in practice ? practice[practiceStep as keyof typeof practice] : undefined;
@@ -347,10 +359,15 @@ function OrderBoard(props: ViewProps & {
   const destination=move ? [nameOf(rows[move.from]),(move.from+1)+"番 → "+(move.to+1)+"番に挿入"].filter(Boolean).join("　") : "";
   function instruction() {
     if (locked) return state.game.gameEnded ? "試合終了時のオーダー" : "試合中の選手交代は「スコア入力」から";
+    if (source) {
+      const label = nameOf(source.player);
+      return label + (space ? "　空いている打順か守備をタップ" :
+        rows.slice(0,9).some(p=>p.positionNumber && !nameOf(p)) ? "　選手未定の打順か守備をタップ" : "　入れ替える守備をタップ");
+    }
     if (!pick) {
       if (rows.slice(0,9).some(p=>occupied(p)&&(!p.name.trim()||!p.positionNumber))) return "オレンジの枠は未入力です";
       if (unlinked.size) return "打順が未定の選手は守備をタップ";
-      return space ? "打順か守備をタップして配置" : "打順はタップで交換、ドラッグで挿入";
+      return space ? (bench.length ? "打順・守備・控えの矢印から配置" : "打順か守備をタップして配置") : "打順はタップで交換、つまみで挿入";
     }
     if (paired) return (picked+1)+"番・"+positionName(player.positionNumber)+(bench.length ? "　選手を選ぶか次の配置へ" : "　選手は後で入力できます");
     const title=pick.slot!=null ? (pick.slot+1)+"番" : positionName(pick.pos!);
@@ -435,8 +452,8 @@ function OrderBoard(props: ViewProps & {
     </header>
     {showSaves && (
       <div className="setup-saves" role="group" aria-label="オーダーの保存と読み込み">
-        <button type="button" disabled={invalid || !activeCount} onClick={()=>save("lineup")}>オーダーを保存</button>
-        <button type="button" disabled={invalid || !canLoadStartingOrder(state,savedStarters)} onClick={loadOrder}>オーダーを読み込み</button>
+        <button type="button" disabled={invalid || !activeCount} onClick={()=>save("lineup")}>次回用に保存</button>
+        <button type="button" disabled={invalid || !canLoadStartingOrder(state,savedStarters)} onClick={loadOrder}>保存済みを読み込む</button>
       </div>
     )}
     {orderEdit && <div className="opening-note" role="status">
@@ -446,15 +463,15 @@ function OrderBoard(props: ViewProps & {
     <LineupGuide hint={hint} destination={destination} error={trouble}
       action={pick && !move && <button type="button" className="guide-release" onClick={clear}>{pick.continuing ? "あとで" : "解除"}</button>}/>
     <div className="setup-board">
-      <BattingStrip rows={displayRows} move={move} onPreview={setMove} selected={highlighted} allowEmpty
+      <BattingStrip rows={displayRows} move={move} onPreview={setMove} selected={highlighted} allowEmpty isTarget={i=>isTarget({slot:i})}
         onPick={locked ? undefined : i=>act({slot:i})} onInsert={locked ? undefined : insert}/>
       <div className="setup-field">
         <DefenseField compact fielders={onField} points={compactPoints} showVacant showOrders positionName={positionName}
           cap={cap}
-          battingOrders={displayOrders} selected={highlightedPosition} onChoose={locked ? undefined : pos=>act({pos})}/>
+          battingOrders={displayOrders} selected={highlightedPosition} isTarget={pos=>isTarget({pos})} onChoose={locked ? undefined : pos=>act({pos})}/>
         <div className="setup-controls">
-          {!locked && <PositionActions confirmLabel={past ? "反映" : "確定"}
-            canCancel={!!history.length || !!pick} canUndo={history.length>0}
+          {!locked && <PositionActions cancelLabel="変更を破棄" confirmLabel={past ? "反映" : "確定"}
+            canCancel={!!history.length} canUndo={history.length>0}
             canConfirm={(!!history.length || !!typing && typing.value !== rows[typing.index]?.jerseyNumber) && !invalid && !error}
             onCancel={()=>history.length ? restore(true) : clear()} onUndo={()=>restore(false)} onConfirm={confirm}/>}
         </div>
@@ -502,7 +519,17 @@ function OrderBoard(props: ViewProps & {
             <span className="defense-hand" data-box={entry.player.batterBox}>{entry.player.batterBox==="left" ? "左" : "右"}</span>
           </button>) : visibleBench.map(({player:p,index:i})=>
         <div key={p.rowId} className="setup-reserve reserve-edit" data-order-row={p.rowId} data-order-team={team}
-          data-empty={!nameOf(p)||undefined}>{fields(p,i)}</div>)}
+          data-empty={!nameOf(p)||undefined} data-selected={p.rowId===pick?.reserveId || undefined}>
+          {!locked && nameOf(p) ?
+            <button type="button" className="reserve-up" aria-pressed={p.rowId===pick?.reserveId}
+              aria-label={nameOf(p)+"を選択して配置"} onClick={()=>chooseReserve(p.rowId)}>
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" aria-hidden="true"
+                stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m5 12 7-7 7 7m-14 7 7-7 7 7"/>
+              </svg>
+            </button> : <span aria-hidden="true"/>}
+          {fields(p,i)}
+        </div>)}
       {!starters && !former && !visibleBench.length && <span className="roster-empty">控え選手はいません</span>}
     </section>
     {conflict && <dialog ref={conflictBox} className="lineup-conflict" onCancel={()=>setConflict(undefined)}>

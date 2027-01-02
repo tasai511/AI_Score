@@ -6,6 +6,8 @@ import { upgradeLegacyScoreLogRecord } from "./scoreRules";
 export type StateSnapshot = Omit<AppState, "scoreLog">;
 
 export interface GameRecord {
+  // A preference for the whole game, independent of plate history and undo.
+  deferOpponentRegistration?: boolean;
   // Frozen at Play Ball, even when a substitution precedes the first delivery.
   openingOrders?: Pick<AppState, "ownOrder" | "opponentOrder">;
   notes?: Record<string, string>;
@@ -194,7 +196,8 @@ export function loadGame(id: string): GameRecord | null {
     if ((id === sampleId || id === legacySampleId) && typeof notes.memo === "string" && notes.memo.startsWith(legacySampleIntro)) {
       notes.memo = notes.memo.slice(legacySampleIntro.length);
     }
-    return { ...record, notes, ...(parsed.openingOrders && { openingOrders: parsed.openingOrders }) };
+    return { ...record, notes, ...(parsed.openingOrders && { openingOrders: parsed.openingOrders }),
+      ...(parsed.deferOpponentRegistration === true && { deferOpponentRegistration: true }) };
   } catch {
     return null;
   }

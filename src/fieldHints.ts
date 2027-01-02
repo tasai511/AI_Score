@@ -11,6 +11,7 @@ type Step = {
 
 type HintContext = {
   cover?: "force" | "tag";
+  standalonePickoff?: boolean;
   needsPlateConfirm: boolean;
   hasRunners: boolean;
   thirdOut: boolean;
@@ -63,14 +64,15 @@ export function fieldHint(c: HintContext): string {
   if (last?.kind === "position" && last !== first) return fielderActionHint(last);
 
   // Follow the current play, even when a previous out is still visible.
-  const call = last?.kind === "base" && !last.decision && c.baseCalls.includes(last)
+  if (c.standalonePickoff) return "けん制でセーフなら「キャンセル」";
+  const call = last?.kind === "base" && c.baseCalls.includes(last)
     ? last
-    : c.baseCalls.find(node => !node.decision);
-  if (call) {
-    if (call.pickoff) return "けん制はアウト？　エラー？";
-    if (call.advanceReason === "steal") return "盗塁はアウト？　エラー？";
+    : c.baseCalls[c.baseCalls.length - 1];
+  if (call && (!call.decision || call.decision === "safe")) {
+    if (call.pickoff) return "けん制でセーフならそのまま";
+    if (call.advanceReason === "steal") return "盗塁成功ならそのまま";
     const base = call.label === "本塁" ? "ホーム" : call.label;
-    return base ? base + "はアウト？　エラー？" : "アウト？　エラー？";
+    return (base ? base + "で" : "") + "セーフならそのまま";
   }
   if (last?.decision === "error" && last.kind === "base") return "エラーでどこまで進んだ？";
   if (last?.kind === "base" && !last.decision && last.advanceReason === "steal") return "アウトやエラーなら誰が受けた？";

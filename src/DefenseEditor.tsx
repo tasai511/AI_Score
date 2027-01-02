@@ -90,7 +90,8 @@ export function PositionDialog({ team, title, live = false, onClose, children }:
   </dialog>;
 }
 
-export function PositionActions({ confirmLabel = "確定", canCancel = true, canUndo, canConfirm, onCancel, onUndo, onConfirm }: {
+export function PositionActions({ cancelLabel = "取消", confirmLabel = "確定", canCancel = true, canUndo, canConfirm, onCancel, onUndo, onConfirm }: {
+  cancelLabel?: string;
   confirmLabel?: string;
   canCancel?: boolean;
   canUndo: boolean;
@@ -100,7 +101,7 @@ export function PositionActions({ confirmLabel = "確定", canCancel = true, can
   onConfirm: () => void;
 }) {
   return <div className="order-position-dialog-actions order-position-final-actions">
-    <button type="button" className="defense-cancel" disabled={!canCancel} onClick={onCancel}>取消</button>
+    <button type="button" className="defense-cancel" disabled={!canCancel} onClick={onCancel}>{cancelLabel}</button>
     <button type="button" className="defense-undo" disabled={!canUndo} onClick={onUndo}>1つ戻す</button>
     <button type="button" className="order-position-confirm defense-confirm" disabled={!canConfirm}
       onClick={onConfirm}>{confirmLabel}</button>
@@ -108,7 +109,7 @@ export function PositionActions({ confirmLabel = "確定", canCancel = true, can
 }
 
 // Shared field, caps and coordinate system for position selection and substitutions.
-export function DefenseField({ fielders, cap, compact, points, positionName, selected, onChoose, origins, battingOrders, showVacant = true, showOrders }: {
+export function DefenseField({ fielders, cap, compact, points, positionName, selected, isTarget, onChoose, origins, battingOrders, showVacant = true, showOrders }: {
   compact?: boolean;
   showOrders?: boolean;
   fielders: Record<string, Player | undefined>;
@@ -116,6 +117,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
   points: Record<string, { x: number; y: number }>;
   positionName: (number: string) => string;
   selected?: string;
+  isTarget?: (position:string) => boolean;
   onChoose?: (position: string) => void;
   origins?: ReturnType<typeof defenseOrigins>;
   battingOrders?: Record<string, number>;
@@ -134,7 +136,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
           const changed = (origins?.[position] ?? position) !== position;
           return <Fielder key={position} className="defense-fielder"
             type={onChoose ? "button" : undefined} role={onChoose ? undefined : "img"}
-            data-defense-position={position} data-changed={changed || undefined}
+            data-defense-position={position} data-target={isTarget?.(position) || undefined} data-changed={changed || undefined}
             data-vacant={showVacant && !name || undefined} data-numbered={!!battingOrders?.[position] || undefined}
             aria-pressed={onChoose ? selected === position : undefined}
             aria-label={[position + " " + positionName(position), battingOrders?.[position] ? battingOrders[position] + "番" : "",
@@ -251,7 +253,7 @@ export function DefenseEditor({
         <BattingStrip rows={rows} selected={slot}/>
         <div className="setup-field">
           <DefenseField compact fielders={fielders} battingOrders={battingOrders} showOrders cap={cap}
-            points={compactPoints} positionName={positionName} selected={selected} onChoose={choosePosition} origins={origins}/>
+            points={compactPoints} positionName={positionName} selected={selected} isTarget={pos=>!!selected && selected!==pos} onChoose={choosePosition} origins={origins}/>
           <div className="setup-controls defense-controls">
             <PositionActions canUndo={dirty} canConfirm={dirty && !error && !selected}
               onCancel={onCancel} onUndo={()=>onChange({selected:"", changes:changes.slice(0,-1)})} onConfirm={onConfirm}/>

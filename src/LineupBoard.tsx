@@ -41,9 +41,10 @@ function MissingCell({kind}: {kind:"position" | "name" | "player"}) {
 }
 
 // A tap selects a batting slot. Only a vertical drag inserts a player.
-export function BattingStrip({rows,selected=-1,allowEmpty=true,onPick,onInsert,move,onPreview}: {
+export function BattingStrip({rows,selected=-1,allowEmpty=true,onPick,onInsert,isTarget,move,onPreview}: {
   rows: Player[]; selected?: number; allowEmpty?:boolean;
   move?: BattingMove; onPreview?: (move?:BattingMove)=>void;
+  isTarget?: (i:number)=>boolean;
   onPick?: (i:number)=>void; onInsert?: (from:number,to:number)=>void;
 }) {
   const drag = useRef<{id:number; index:number; y:number; moved:boolean; last:number} | null>(null);
@@ -88,7 +89,7 @@ export function BattingStrip({rows,selected=-1,allowEmpty=true,onPick,onInsert,m
       const pos=positionName(p.positionNumber);
       const content = (
         <span className="strip-content">
-          <b>{i+1}</b>
+          <b data-batting-grip={!!onInsert && filled || undefined}>{i+1}</b>
           <span className="strip-position">{pos ? pos[0] : filled && <MissingCell kind="position"/>}</span>
           <span className="strip-jersey">{number}</span>
           <strong className="strip-player">{name || (filled && <MissingCell kind={number ? "name" : "player"}/>)}</strong>
@@ -102,7 +103,7 @@ export function BattingStrip({rows,selected=-1,allowEmpty=true,onPick,onInsert,m
       const moving=move?.to===i;
       const slide=move && (move.to<i && i<=move.previous ? "down" : move.previous<=i && i<move.to ? "up" : undefined);
       return <button type="button" key={i} className="strip-row" data-slot={i+1}
-        data-filled={filled||undefined}
+        data-filled={filled||undefined} data-target={isTarget?.(i) || undefined}
         data-selected={selected===i || undefined}
         data-moving={moving||undefined}
         data-slide={slide} data-capturing={move?.from===i || undefined}
@@ -111,7 +112,9 @@ export function BattingStrip({rows,selected=-1,allowEmpty=true,onPick,onInsert,m
         onPointerDown={e=>{
           if (!e.isPrimary || e.button!==0 || drag.current) return;
           ignoreClick.current=false;
-          if (!onInsert || !filled) return;
+          // Only the tab owns this gesture. A swipe over any other column
+          // belongs to the browser, even when it crosses into the tab later.
+          if (!onInsert || !filled || !(e.target instanceof Element) || !e.target.closest("[data-batting-grip]")) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current={id:e.pointerId,index:i,y:e.clientY,moved:false,last:i};
         }}

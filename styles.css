@@ -1539,6 +1539,20 @@ i.red {
   border-left: 1px solid #d3d8e2;
 }
 
+/* getDecisionBubbleSize reserves the full card, including the title and
+   borders. Fill the remaining height with the actual button hit areas. */
+.play-decision-bubble[data-play-key] {
+  grid-template: 18px minmax(0, 1fr) / minmax(0, 1fr);
+}
+.play-decision-bubble[data-play-key] > .play-decision-subject {
+  font-size: 11px;
+  line-height: 16px;
+}
+.play-decision-bubble[data-play-key] > .play-decision-actions button {
+  font-size: 12px;
+  line-height: 1.1;
+}
+
 .play-decision-actions .danger-text {
   color: #df1e1e;
 }
@@ -2262,6 +2276,27 @@ i.red {
   color: var(--paper-ink);
 }
 .opponent-registration-help[role=alert] { color: #a32f26; }
+:is(.batter-dialog-panel, .starter-picker) :is(.defer-opponent-registration, .resume-opponent-registration) {
+  flex: none;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 4px;
+  border: 1px solid var(--paper-green);
+  border-radius: 8px;
+  box-shadow: none;
+  background: var(--paper-card);
+  color: var(--paper-green);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.defer-opponent-registration small {
+  display: block;
+  margin-top: 2px;
+  color: var(--paper-ink);
+  font-size: 12px;
+  font-weight: 400;
+}
 .opponent-batter-form input,
 .opponent-batter-form select {
   width: 100%;
@@ -3086,7 +3121,7 @@ i.red {
   .score-shell .broadcast-counts span { line-height: 11px; }
 }
 
-/* Lightweight decision cards keep the original action layout and hit areas. */
+/* Match decision cards to the selected call. */
 .score-shell :is(.play-decision-bubble, .advance-bubble) {
   border-color: var(--paper-ink);
   background: var(--paper);
@@ -3701,7 +3736,9 @@ button { touch-action: manipulation; }
   color: #153f3c; background: #ffd267; border-radius: 6px;
   font-size: 11px; padding: 3px 6px; white-space: nowrap;
 }
-.lesson-link b { margin-left: 8px; }
+.lesson-link-copy { display:flex; align-items:center; gap:4px 8px; flex-wrap:wrap; }
+.lesson-link-copy strong { white-space:nowrap; }
+.lesson-link-copy small { font-size:13px; font-weight:600; white-space:nowrap; }
 .lesson-link > span:last-child { margin-left:auto; font-size: 23px; }
 .sample-tag { background: #dcefe1; }
 .save-warning, .lesson-finish { position: fixed; }
@@ -4524,6 +4561,6 @@ html:has(.game-file-dialog[open]) { overflow:hidden; }
   white-space: nowrap;
 }
 .choice-back::before { content: "‹"; position: absolute; left: 7px; font-size: 16px; line-height: 12px; }
-.score-shell .call-choice [data-error-side],
 .score-shell button[data-pitch-cause] { min-height: 29px; font-size: 11px; white-space: nowrap; }
+.score-shell .call-choice [data-error-side] { min-height: 36px; font-size: 12px; }
 .score-shell .call-choice [data-error-side]:not(.selected) { color: #854409; }

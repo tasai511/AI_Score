@@ -2,7 +2,7 @@ import { hasPlayerInfo } from "./data";
 import { assignPosition, exchangePlayers } from "./scoreRules";
 import type { Player } from "./types";
 
-export type Pick = {slot?:number; pos?:string; continuing?:boolean};
+export type Pick = {slot?:number; pos?:string; reserveId?:string; continuing?:boolean};
 type Fielders = Record<string,Player|undefined>;
 export type LineupConflict = {slot:number; pos:string; fielder:number};
 type Result = {rows?:Player[]; next?:Pick; conflict?:LineupConflict; error?:string};
@@ -27,7 +27,7 @@ function selected(rows:Player[],fielders:Fielders,pick:Pick) {
 }
 
 export function canChoose(rows:Player[], fielders:Fielders, pick:Pick|undefined, space:boolean) {
-  if (!pick) return false;
+  if (!pick || pick.reserveId) return false;
   const p=selected(rows,fielders,pick);
   if (!p) return space;
   return !hasPlayerInfo(p) || (!!pick.pos&&!pick.continuing);
@@ -43,6 +43,17 @@ export function resolveLineup(rows:Player[],{slot,pos,fielder}:LineupConflict,ke
 
 export function tapBoard(rows:Player[],fielders:Fielders,current:Pick|undefined,target:Pick,space:boolean):Result {
   if (!current) return {next:target};
+  if (current.reserveId) {
+    // Resolve by ID: editing and moving a player can change the row index.
+    const index = rows.findIndex(p => p.rowId === current.reserveId);
+    const prior = selected(rows,fielders,target);
+    // Fill empty or anonymous entries first. Replacing a known player is an
+    // explicit field-first operation, except when all nine places are taken.
+    if (prior && hasPlayerInfo(prior) && (space || target.slot!=null))
+      return {error:space ? "空いている打順か守備をタップ" : "入れ替える守備をタップ"};
+    if (!canChoose(rows,fielders,target,space)) return {error:"選手が未定の打順か、入れ替える守備をタップ"};
+    return tapReserve(rows,fielders,target,index);
+  }
   const byOrder=target.slot!=null;
   if (byOrder ? current.slot===target.slot : current.pos===target.pos) return {};
   // The two facts are already in the draft. Continue recording the next player.
