@@ -33,6 +33,7 @@ try {
     const body = html.split("<tbody>")[1].split("</tbody>")[0];
     assert.equal(body.match(/<tr[ >]/g).length,27);
     assert.equal(body.match(/rowSpan="3"/gi).length,90);
+    if (teamKey === "own") assert.ok(body.includes('aria-label="ST 2-6 T.O."'));
     if (teamKey === "opponent") {
       const footer = html.split("<tfoot>")[1];
       assert.ok(!footer.includes("extra-player"));

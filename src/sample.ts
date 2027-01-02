@@ -177,8 +177,8 @@ export function createSample(): GameRecord {
     snapshots.push(snapshot());
     for (const [i, symbol] of [...sequence].entries()) {
       s = applyPitch(s, pitches[symbol]);
-      // The public record identifies the attempt, but not the covering infielder.
-      if (i + 1 === caughtStealingAt) s = applyFieldOut(s, "first", "CS", "second");
+      // The covering infielder is unconfirmed. Use the shortstop for this example.
+      if (i + 1 === caughtStealingAt) s = applyFieldOut(s, "first", "CS 2-6", "second");
       if (!s.plate.result) s = confirmPlateAppearance(s);
     }
     if (contact) {
@@ -332,7 +332,7 @@ export function createSample(): GameRecord {
     preAtBatSnapshots: snapshots, currentAtBatStartSnapshot: snapshot(),
     notes: {
       date: "2026-06-04", time: "18:00", event: sampleEvent, place: "阪神甲子園球場",
-      memo: "NPBの試合記録とスポーツナビの一球速報から再現。\n勝利投手は平良、敗戦投手は西勇。セーブは岩城。"
+      memo: "NPBの試合記録とスポーツナビの一球速報から再現。3回表の滝澤の盗塁死は、捕手から遊撃手への送球を仮定。\n勝利投手は平良、敗戦投手は西勇。セーブは岩城。"
     }
   };
 }

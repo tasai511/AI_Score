@@ -89,7 +89,7 @@ try {
   assert.equal(caught[1].state.game.outs,1);
   assert.ok(!has(caught[1].runners.first,"out"));
   assert.equal(caught[2].state.game.outs,2);
-  assert.ok(has(caught[2].runners.first,"fielderOut","CS"));
+  assert.ok(has(caught[2].runners.first,"fielderOut","CS 2-6"));
   assert.equal(caught[2].state.game.runners.first,null);
   assert.equal(caught.at(-1).state.game.outs,3);
   assert.equal(end(25).state.game.ownScore,3);
@@ -110,7 +110,8 @@ try {
   assert.doesNotMatch(field(2), /data-flight="throw"/);
   assert.equal(field(7).match(/data-flight="throw"/g)?.length,2);
   assert.equal(field(7).match(/data-out="true"/g)?.length,2);
-  assert.doesNotMatch(field(18,2), /data-flight="throw"/);
+  assert.doesNotMatch(field(18,1), /data-flight="throw"/);
+  assert.equal(field(18,2).match(/data-flight="throw"/g)?.length,1);
   assert.match(field(3), /＋1点/);
   assert.deepEqual(sample,raw);
   const legacy = structuredClone(sample);
