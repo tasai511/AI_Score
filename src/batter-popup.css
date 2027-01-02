@@ -5,11 +5,14 @@
   touch-action:manipulation;
 }
 .batter-missing .strip-missing {height:21px; min-width:20px; margin:0; padding:0 2px;}
+.batter-missing:has(> :nth-child(4)) {gap:2px; white-space:nowrap;}
+.batter-missing:has(> :nth-child(4)) .strip-missing {font-size:11px; padding-inline:1px; min-width:18px;}
 .batter-missing .missing-number {font-size:15px;}
 .batter-missing:disabled {opacity:.55;}
 .batter-missing:active .strip-missing {background:#ffdb9f;}
 .batter-row:has(.batter-missing) .batter-select {row-gap:5px;}
-@media(max-width:360px),(orientation:landscape) and (max-height:540px) {
+@media(max-width:374px),(orientation:landscape) and (max-height:540px) {
+  .batter-missing:has(> :nth-child(4)) .strip-missing {font-size:10px; min-width:15px; padding-inline:0;}
   .batter-missing {gap:2px; min-height:19px;}
   .batter-missing .strip-missing {font-size:10px; min-width:16px; height:18px; padding:0 1px;}
   .batter-missing .strip-missing svg {width:13px;}
@@ -39,3 +42,7 @@
 .batter-popup .reserve-up:disabled {opacity:.35;}
 .batter-popup [aria-invalid=true] {border-color:#af321f;}
 html:has(.batter-popup[open]) {overflow:hidden;}
+
+.batter-popup .focused-batter {grid-template-columns:1fr;}
+.batter-popup .focused-batter .setup-reserve {--bench-row-h:48px; --hand-w:46px; --number-w:66px;}
+.batter-popup .defense-fielder:disabled {opacity:.48; cursor:default;}

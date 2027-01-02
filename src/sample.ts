@@ -79,6 +79,7 @@ export const practiceNewPlayerId = `practice-${10 + practiceRosterSize}`;
 
 export function practiceState() {
   const s = structuredClone(initialState);
+  s.opponentOrder.forEach(player => { player.batterBox = "unknown"; });
   s.ownTeam = { name: "自チーム", color: "red", colorHex: "#ff4048", battingSide: "top" };
   s.ownOrder = s.opponentOrder.map((empty, i) => {
     const reserve = practiceRoster[i - 9];

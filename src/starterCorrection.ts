@@ -78,7 +78,7 @@ export function editPlayerInfo(record: GameRecord, team: TeamKey, rowId: string,
   value: string, history: AppState[] = []): RevisedGame {
   const roster = rosterHistory(record, team);
   const player = roster.original.find(p => p.rowId === rowId);
-  if (!player || player[field] === value || (field === "batterBox" && value !== "left" && value !== "right")) {
+  if (!player || player[field] === value || (field === "batterBox" && value !== "left" && value !== "right" && value !== "unknown")) {
     return { record, history };
   }
   const next = { ...player, [field]: value };

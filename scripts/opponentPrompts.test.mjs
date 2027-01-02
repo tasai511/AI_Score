@@ -7,7 +7,7 @@ const vite = await createServer({ configFile:false, server:{ middlewareMode:true
   optimizeDeps:{ noDiscovery:true } });
 try {
   const { BatterPopup } = await vite.ssrLoadModule("/src/BatterPopup.tsx");
-  const { PlayerDialog } = await vite.ssrLoadModule("/src/App.tsx");
+  const { PlayerDialog, MissingBatterInfo } = await vite.ssrLoadModule("/src/App.tsx");
   const { newGameWithStarters, prepareForPlay } = await vite.ssrLoadModule("/src/startingOrder.ts");
   const { saveGame, loadGame, stripScoreLog } = await vite.ssrLoadModule("/src/persistence.ts");
   const { parseGameFile, exportGame } = await vite.ssrLoadModule("/src/gameTransfer.ts");
@@ -52,7 +52,15 @@ try {
       state:start, mode, ownBatting:team==="own", ...extra
     }));
     const popup = (register,state=start) => renderToStaticMarkup(createElement(BatterPopup,{state,register}));
+    const icons = player => renderToStaticMarkup(createElement(MissingBatterInfo,{player,slot:1}));
+    assert.match(icons(slot),/背番号・名前・守備位置・打席/);
+    const onlyBox = {...slot, name:"みき",jerseyNumber:"31",positionNumber:"7"};
+    assert.match(icons(onlyBox),/1番の打席をオーダーで入力/);
+    assert.equal(icons({...onlyBox,batterBox:"right"}),"");
+    assert.equal(icons({...onlyBox,batterBox:"left"}),"");
     const manual = popup(true);
+    assert.match(manual,/1番の打席　？/);
+    assert.deepEqual(["unknown","right","left"].map(rules.nextBox),["right","left","unknown"]);
     assert.match(manual,/1番　オーダー/);
     assert.match(manual,/data-selected="true"/);
     assert.match(manual,/1番の背番号/);
@@ -61,9 +69,17 @@ try {
       const frame=structuredClone(start);
       frame.game.battingOrder=n;
       const html=popup(true,frame);
+      assert.equal(html.match(/の背番号"/g).length,1);
+      assert.equal(html.match(/の名前"/g).length,1);
+      assert.equal(html.match(/の打席　/g).length,1);
+      assert.doesNotMatch(html,/data-batting-grip|控え選手を追加|控えに戻す|交代済み|解除/);
+      assert.match(html,/打順表（固定）/);
       assert.match(html,new RegExp('data-slot="'+n+'"[^>]*data-selected="true"'));
       assert.match(html,new RegExp('data-selected="true"><span class="setup-slot"><b>'+n+'</b></span><label[^>]*><span[^>]*>#</span><input[^>]*aria-label="'+n+'番の背番号"'));
     }
+    const occupied = structuredClone(start);
+    occupied[key][1].positionNumber = "4";
+    assert.match(popup(true,occupied), /<button[^>]*disabled=""[^>]*data-defense-position="4"/);
     const initialRows=structuredClone(start[key]);
     Object.assign(initialRows[0],{name:"みき",jerseyNumber:"31",positionNumber:"7"});
     const corrected=correctCurrentOrder(record(start),team,initialRows);

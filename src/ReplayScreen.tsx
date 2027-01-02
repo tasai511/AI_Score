@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import type { AppState, BaseKey, TeamKey } from "./types";
 import type { GameRecord } from "./persistence";
-import { formatJerseyNumber, formatPlayerLabel, pitcherNumber, pitchingTotals } from "./scoreRules";
+import { formatJerseyNumber, formatPlayerLabel, pitcherNumber, activePitcherKey, pitchingTotals } from "./scoreRules";
 import { replayOrder, replayPlate, type ReplayCell, type ReplayStep } from "./replay";
 import { ReplayField } from "./ReplayField";
 
@@ -89,7 +89,7 @@ export function ReplayScreen({ record, start, onClose, Matrix, Board }: Props) {
   const pitcher = pitcherNumber(state);
   const pitching = own ? state.opponentOrder : state.ownOrder;
   const pitcherText = formatPlayerLabel(pitching.find(p => pitcher ? p.jerseyNumber === pitcher : p.positionNumber === "1"), pitcher);
-  const pitchCount = pitchingTotals(state, entry.teamKey).rows.get(pitcher)?.total ?? 0;
+  const pitchCount = pitchingTotals(state, entry.teamKey).rows.get(activePitcherKey(state))?.total ?? 0;
   const beforePinch = !!entry.pinchHitFor && !!entry.pinchHitAfterPitch && pitch <= entry.pinchHitAfterPitch;
   const batter = beforePinch ? entry.pinchHitFor! : entry;
   const batterText = formatPlayerLabel({ name: batter.playerName, jerseyNumber: batter.jerseyNumber });

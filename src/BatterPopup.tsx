@@ -3,7 +3,7 @@ import { availableBench, formerPlayers } from "./defense";
 import { hasPlayerInfo } from "./data";
 import { BatterOrder, ReserveArrow, type OrderEdit } from "./LineupSetup";
 import { nameOf } from "./LineupBoard";
-import { getBattingTeamKey, getCurrentBattingIndex } from "./scoreRules";
+import { getBattingTeamKey, getCurrentBattingIndex, boxLabel, nextBox } from "./scoreRules";
 import type { AppState, Player } from "./types";
 import "./batter-popup.css";
 
@@ -49,7 +49,7 @@ function PinchBench({state,choose}:{state:AppState;choose:(id:string,profile?:Pi
   const pool=availableBench(state,team).filter(p=>!used.has(p.rowId));
   const bench=pool.filter(hasPlayerInfo);
   const blank=pool.find(p=>!hasPlayerInfo(p));
-  const [draft,setDraft]=useState<PinchProfile>({jerseyNumber:"",name:"",batterBox:"right"});
+  const [draft,setDraft]=useState<PinchProfile>({jerseyNumber:"",name:"",batterBox:"unknown"});
   const duplicate=draft.jerseyNumber && rows.some(p=>p.jerseyNumber===draft.jerseyNumber);
   function choice(p:Player) {
     const original=state.plate.pinchHit?.original.rowId===p.rowId;
@@ -59,7 +59,7 @@ function PinchBench({state,choose}:{state:AppState;choose:(id:string,profile?:Pi
       <span className="reserve-up"><ReserveArrow/></span>
       <span className="defense-jersey">{p.jerseyNumber && "#"+p.jerseyNumber}</span>
       <span className="defense-name">{original?"元の打者":p.name || (!p.jerseyNumber && "未登録")}</span>
-      <span className="defense-hand" data-box={p.batterBox}>{p.batterBox==="left"?"左":"右"}</span>
+      <span className="defense-hand" data-box={p.batterBox}>{boxLabel(p.batterBox)}</span>
     </button>;
   }
   return <>
@@ -77,8 +77,8 @@ function PinchBench({state,choose}:{state:AppState;choose:(id:string,profile?:Pi
         <input className="order-name" aria-label="新しい代打の名前" autoComplete="off" placeholder="名前"
           value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/>
         <button type="button" className="setup-box" data-box={draft.batterBox} aria-label="新しい代打の打席"
-          onClick={()=>setDraft({...draft,batterBox:draft.batterBox==="left"?"right":"left"})}>
-          <span>{draft.batterBox==="left"?"左":"右"}</span>
+          onClick={()=>setDraft({...draft,batterBox:nextBox(draft.batterBox)})}>
+          <span>{boxLabel(draft.batterBox)}</span>
         </button>
       </div>}
       {!blank && !bench.length && <span className="roster-empty">控え選手はいません</span>}

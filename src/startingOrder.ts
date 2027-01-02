@@ -25,7 +25,7 @@ export function enterStarterNumber(rows: Player[], slot: number, number: string)
       const next = exchangePlayers(rows, slot, match);
       if (position) next[slot] = { ...next[slot], positionNumber: position };
       // A provisional name is the same player, not an extra reserve.
-      next[match] = { ...next[match], name:"", batterBox:"right" };
+      next[match] = { ...next[match], name:"", batterBox:"unknown" };
       return next;
     }
     if (!hasPlayerInfo(current) && !hasRosterSpace(rows)) return "名簿が満員です。控えから選んでください";
@@ -52,7 +52,7 @@ function padRows(rows: Player[], team: TeamKey, length: number): Player[] {
   const prefix = team === "own" ? "own-slot-" : "opponent-";
   for (let i = 1; next.length < length; i++) {
     const rowId = prefix + i;
-    if (!ids.has(rowId)) next.push({ ...initialState.opponentOrder[9], rowId });
+    if (!ids.has(rowId)) next.push({ ...initialState.opponentOrder[9], rowId, batterBox:"unknown" });
   }
   return next;
 }

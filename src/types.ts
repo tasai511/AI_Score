@@ -7,7 +7,7 @@ export type BaseKey = "first" | "second" | "third";
 export type TieBreakBase = "first" | "second";
 export type RunnerDestination = BaseKey | "home";
 export type RunnerSource = "batter" | BaseKey;
-export type BatterBox = "right" | "left";
+export type BatterBox = "right" | "left" | "unknown";
 export type DroppedStrikeCause = "PB" | "WP" | "2-3E" | "2E-3";
 export type AdvanceReason =
   | "walk"
@@ -96,6 +96,8 @@ export interface RunnerState {
 
 export type ScoreCellMark = {
   outPitcher?: string;
+  /** A runner's out can occur during a later batter's turn. */
+  outAtKey?: string;
   kind: "pitch" | "timing" | "result" | "out" | "note" | "advance" | "fielderOut" | "hitLocation" | "score";
   timing?: number;
   /** Number of preceding pitch symbols when kind is timing. */

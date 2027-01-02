@@ -29,7 +29,7 @@ const inningPlateIndex = optional(integer(0, 9999));
 const battingOrder = integer(1, 9);
 const teamKey = oneOf("own", "opponent");
 const side = oneOf("top", "bottom");
-const batterBox = oneOf("left", "right");
+const batterBox = oneOf("left", "right", "unknown");
 const hitType = oneOf("", "single", "two-base", "three-base", "home-run");
 const destination = oneOf("first", "second", "third", "home");
 const tieBreakBase = optional(oneOf("first", "second"));
@@ -102,7 +102,7 @@ const plate = shape<PlateAppearance>({
 const mark = shape<ScoreCellMark>({
   kind: oneOf("pitch", "timing", "result", "out", "note", "advance", "fielderOut", "hitLocation", "score"),
   text, area: optional(oneOf("pitch", "center", "result", "first", "second", "third", "home")),
-  outPitcher: optional(text), timing, pitchIndex: optional(count), playGroup, droppedStrikeCause,
+  outPitcher: optional(text), outAtKey: optional(text), timing, pitchIndex: optional(count), playGroup, droppedStrikeCause,
   over: flag, nonHit: flag, batterAdvance: flag, recoveredAfterError: flag, flyOut: flag, sacrificeFly: flag,
   bunt: flag, sacrificeBunt: flag, grounder: flag, flyThrow: flag, pickoff: flag, arrow: flag
 });

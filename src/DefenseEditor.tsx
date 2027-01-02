@@ -4,7 +4,7 @@ import { BattingBadges } from "./BattingBadges";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DefenseDraft, DefenseMove } from "./defense";
 import { DefenseArrows, defenseOrigins } from "./DefenseArrows";
-import { formatJerseyNumber } from "./scoreRules";
+import { formatJerseyNumber, boxLabel } from "./scoreRules";
 import type { Player, TeamKey } from "./types";
 import "./defense-editor.css";
 
@@ -109,7 +109,7 @@ export function PositionActions({ cancelLabel = "取消", confirmLabel = "確定
 }
 
 // Shared field, caps and coordinate system for position selection and substitutions.
-export function DefenseField({ fielders, cap, compact, points, positionName, selected, isTarget, onChoose, origins, battingOrders, showVacant = true, showOrders }: {
+export function DefenseField({ fielders, cap, compact, points, positionName, selected, isTarget, disabledPosition, onChoose, origins, battingOrders, showVacant = true, showOrders }: {
   compact?: boolean;
   showOrders?: boolean;
   fielders: Record<string, Player | undefined>;
@@ -118,6 +118,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
   positionName: (number: string) => string;
   selected?: string;
   isTarget?: (position:string) => boolean;
+  disabledPosition?: (position:string) => boolean;
   onChoose?: (position: string) => void;
   origins?: ReturnType<typeof defenseOrigins>;
   battingOrders?: Record<string, number>;
@@ -134,7 +135,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
           const name = playerName(player);
           const incoming = origins?.[position] === "";
           const changed = (origins?.[position] ?? position) !== position;
-          return <Fielder key={position} className="defense-fielder"
+          return <Fielder key={position} className="defense-fielder" disabled={disabledPosition?.(position)}
             type={onChoose ? "button" : undefined} role={onChoose ? undefined : "img"}
             data-defense-position={position} data-target={isTarget?.(position) || undefined} data-changed={changed || undefined}
             data-vacant={showVacant && !name || undefined} data-numbered={!!battingOrders?.[position] || undefined}
@@ -162,7 +163,7 @@ function PlayerDetails({ player }: { player: Player }) {
   return <>
     <span className="defense-jersey">{number}</span>
     <span className="defense-name">{player.name.trim() || (number ? "" : "未登録")}</span>
-    <span className="defense-hand" data-box={player.batterBox}>{player.batterBox === "left" ? "左" : "右"}</span>
+    <span className="defense-hand" data-box={player.batterBox}>{boxLabel(player.batterBox)}</span>
   </>;
 }
 

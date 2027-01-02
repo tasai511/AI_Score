@@ -121,7 +121,7 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
     if (space && order.length < maxOrderRows && !bench.some(p => !hasPlayerInfo(p))) {
       let n = order.length;
       while (order.some(p => p.rowId === team + "-reserve-" + n)) n++;
-      bench.push({ rowId: team + "-reserve-" + n, battingOrder:"", positionNumber:"", name:"", jerseyNumber:"", batterBox:"right" });
+      bench.push({ rowId: team + "-reserve-" + n, battingOrder:"", positionNumber:"", name:"", jerseyNumber:"", batterBox:"unknown" });
     }
     return bench;
   }

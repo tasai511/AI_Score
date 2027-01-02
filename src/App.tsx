@@ -56,7 +56,7 @@ import type { ScoreMarkArea, ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameRecord, GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
-  addDelivery, explainAtBat, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
+  addDelivery, explainAtBat, battingTotals, runsBattedIn, formatInnings, activePitcherKey, boxLabel, sheetNames, pitchingTotals, sameBatter,
   advanceReasonLabels,
   isBattingInterference,
   runnerAdvanceReasons,
@@ -296,6 +296,24 @@ function getBroadcastTeamName(name: string) {
 
 function getOpponentName(state: AppState) {
   return state.opponentTeam.name || "\u76f8\u624b\u30c1\u30fc\u30e0";
+}
+
+export function MissingBatterInfo({player:currentBatter, slot, disabled, onOpen}: {
+  player:Player; slot:number; disabled:boolean; onOpen:()=>void;
+}) {
+  const missingBatterInfo = [
+    ...(!normalizeNumber(currentBatter.jerseyNumber) ? ["number" as const] : []),
+    ...(!currentBatter.name.trim() ? ["name" as const] : []),
+    ...(!currentBatter.positionNumber ? ["position" as const] : []),
+    ...(currentBatter.batterBox === "unknown" ? ["box" as const] : [])
+  ];
+  if (!missingBatterInfo.length) return null;
+  return <button type="button" className="batter-missing" aria-haspopup="dialog" disabled={disabled}
+    aria-label={`${slot}番の${missingBatterInfo.map(key =>
+      ({number:"背番号",name:"名前",position:"守備位置",box:"打席"})[key]).join("・")}をオーダーで入力`}
+    onClick={onOpen}>
+    {missingBatterInfo.map(kind => <MissingCell key={kind} kind={kind}/>)}
+  </button>;
 }
 
 export function App() {
@@ -688,11 +706,6 @@ export function App() {
   const ownBatting = isOwnBattingNow(fieldView);
   const battingTeamKey = getBattingTeamKey(state);
   const currentBatter = getCurrentBatter(state);
-  const missingBatterInfo = canScore && !correctionActive && currentBatter ? [
-    ...(!normalizeNumber(currentBatter.jerseyNumber) ? ["number" as const] : []),
-    ...(!currentBatter.name.trim() ? ["name" as const] : []),
-    ...(!currentBatter.positionNumber ? ["position" as const] : [])
-  ] : [];
   const currentOwnBatter = getCurrentOwnBatter(state);
   const currentOpponentBatter = getCurrentOpponentBatter(state);
   const correctionGhostEntry = (() => {
@@ -1128,7 +1141,7 @@ export function App() {
     : ownBatting
     ? `${state.game.battingOrder}番 ${currentOwnBatter?.name.trim() || formatJerseyNumber(currentOwnBatter?.jerseyNumber) || "未登録"}`
     : `${state.game.battingOrder}番 ${formatPlayerLabel(currentOpponentBatter, state.game.currentOpponentBatterJerseyNumber) || positionName(currentOpponentBatter?.positionNumber ?? "") || "未登録"}`;
-  const activePitcher = pitcherNumber(fieldView);
+  const activePitcher = activePitcherKey(fieldView);
   const pitchCount = useMemo(() => pitchingTotals(state, finalPlate?.teamKey ?? battingTeamKey, correctionActive).rows.get(activePitcher)?.total ?? 0,
     [state, finalPlate, battingTeamKey, activePitcher, correctionActive]);
   const defenseTeam = ownBatting ? "opponent" : "own";
@@ -1390,13 +1403,9 @@ export function App() {
                           <span className="edit-cue" aria-hidden="true" />
                         </strong>
                       </button>
-                      {!!missingBatterInfo.length && <button type="button" className="batter-missing" aria-haspopup="dialog"
-                        disabled={(!orderEdit && !practicing) || endsPlate(state) || contactStarted || !!pitchAdvanceRequest || pendingFieldOuts.some(out => out.source === "batter")}
-                        aria-label={`${state.game.battingOrder}番の${missingBatterInfo.map(key =>
-                          ({number:"背番号",name:"名前",position:"守備位置"})[key]).join("・")}をオーダーで入力`}
-                        onClick={()=>setDialogMode("register")}>
-                        {missingBatterInfo.map(kind => <MissingCell key={kind} kind={kind}/>)}
-                      </button>}
+                      {canScore && !correctionActive && currentBatter && <MissingBatterInfo player={currentBatter}
+                        slot={state.game.battingOrder} onOpen={()=>setDialogMode("register")}
+                        disabled={(!orderEdit && !practicing) || endsPlate(state) || contactStarted || !!pitchAdvanceRequest || pendingFieldOuts.some(out => out.source === "batter")}/>}
                     </div>
                   </div>
                   <ScoreCell state={state} finalPlate={finalPlate} pendingOuts={pendingFieldOuts}
@@ -2196,7 +2205,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v252</small>
+      <small className="app-version">v253</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2265,7 +2274,7 @@ function TeamComparison({ state, teams }: { state: AppState; teams: TeamKey[] })
   </section>;
 }
 
-function PitchTable({ state, defense, inningCount, totals, slots }: {
+export function PitchTable({ state, defense, inningCount, totals, slots }: {
   state: AppState; defense: TeamKey; inningCount: number; totals: ReturnType<typeof pitchingTotals>; slots: number;
 }) {
   const batting = defense === "own" ? "opponent" : "own";
@@ -2274,7 +2283,7 @@ function PitchTable({ state, defense, inningCount, totals, slots }: {
     state.scoreLog.some(entry => entry.teamKey === batting && entry.inning === i);
   const name = defense === "own" ? state.ownTeam.name || state.ownTeam.shortName || "自チーム" : getOpponentName(state);
   const { rows, estimated } = totals;
-  const order = defense === "own" ? state.ownOrder : state.opponentOrder;
+  const names = sheetNames(state, defense);
   const pitchers = [...rows.entries()];
   const columns = [
     ["total","投球数"], ["outs","投球回"], ["batters","打者"], ["hits","被安打"],
@@ -2294,7 +2303,7 @@ function PitchTable({ state, defense, inningCount, totals, slots }: {
         <thead><tr><th>投手</th>{columns.map(([key,label]) => <th key={key}>{label}</th>)}
           {innings.map(i => <th key={i} data-inning={i}>{i}回</th>)}</tr></thead>
         <tbody>{pitchers.map(([number, row]) => (
-          <tr key={number}><td>{number ? formatPlayerLabel(order.find(p => p.jerseyNumber === number), number) : "投手不明"}</td>
+          <tr key={number}><td>{names.pitcher(number)}</td>
             {cells(row)}</tr>
         ))}
         {Array.from({ length: slots - pitchers.length }, (_, i) => (
@@ -2573,6 +2582,7 @@ export function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, no
       const fallback = order[battingOrder - 1];
       if (fallback) {
         players.push({
+          playerRowId: fallback.rowId,
           positionNumber: fallback.positionNumber,
           jerseyNumber: fallback.jerseyNumber,
           playerName: fallback.name,
@@ -2591,6 +2601,7 @@ export function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, no
   }
 
   const histories = battingOrderSlots.map(getSlotPlayers);
+  const names = sheetNames(state, teamKey);
   const { slots, extra } = arrangeScoreRows(histories.map(history => history.rows));
   type SheetRow = typeof extra[number];
   function playerCells({ player, positions, code, order, index }: SheetRow, printedCode = code) {
@@ -2599,15 +2610,15 @@ export function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, no
         {printedCode === code ? code : <><s className="printed-order">{printedCode}</s><span className="written-order">{code}</span></>}
       </td>
       <td className="output-col-name">
-        {player?.playerName}
+        {player && names.player(player, order)}
         {player?.fieldedAt && <small className="fielding-time">（{player.fieldedAt.join("、")}）</small>}
       </td>
       {positions.map((position, positionIndex) => (
         <td className="output-col-position-cell" key={positionIndex}>
-          {position === "H" ? prefs.ph : position === "R" ? prefs.pr : position ?? ""}
+          {position === "H" ? prefs.ph : position === "R" ? prefs.pr : position || (player && positionIndex === 0 ? "？" : "")}
         </td>
       ))}
-      <td className="output-col-box">{player ? (player.batterBox === "left" ? "左" : "右") : ""}</td>
+      <td className="output-col-box">{player ? boxLabel(player.batterBox) : ""}</td>
       <td className="output-col-number">{player ? player.jerseyNumber : ""}</td>
     </>;
   }
@@ -3195,7 +3206,7 @@ function FieldStage({
   const handledPitchAdvanceRequestRef = useRef<number | null>(null);
   const boardRef = useRef<HTMLElement | null>(null);
   const ownBatting = isOwnBattingNow(state);
-  const currentBatterBox = getCurrentBatter(state)?.batterBox ?? "right";
+  const currentBatterBox = getCurrentBatter(state)?.batterBox === "left" ? "left" : "right";
   const battingTeamKey = getBattingTeamKey(state);
   const homeRunPlayLocked = state.plate.result === "本" || state.game.hitType === "home-run";
   const currentBatterIsOnBase = Object.values(state.game.runners).some(

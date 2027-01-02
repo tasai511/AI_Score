@@ -814,7 +814,7 @@ export function batterRecord(player?: Player): BatterRecord {
     jerseyNumber: normalizeNumber(player?.jerseyNumber),
     playerName: normalizeNumber(player?.name),
     positionNumber: normalizeNumber(player?.positionNumber),
-    batterBox: player?.batterBox ?? "right"
+    batterBox: player?.batterBox ?? "unknown"
   };
 }
 
@@ -2668,7 +2668,10 @@ export function confirmPlateAppearance(state: AppState, hasFieldError = false): 
     for (const { entry } of getLatestScoreLogEntries(next.scoreLog)) {
       if (!outKeys.has(getScoreLogKey(entry))) continue;
       const out = entry.marks.find(m => m.kind === "out");
-      if (out) out.outPitcher = pitcherNumber(next);
+      if (out) {
+        out.outPitcher = pitcherNumber(next);
+        if (next.plate.runnerOutKeys?.includes(getScoreLogKey(entry))) out.outAtKey = getCurrentScoreLogKey(next);
+      }
     }
   }
   recordMultipleOuts(next, hasFieldError);
@@ -2787,6 +2790,73 @@ export function applyPitch(state: AppState, type: PitchType): AppState {
 }
 
 // A pitch can end with a batted ball or HP, neither of which has its own pitch mark.
+export function boxLabel(box: Player["batterBox"]) {
+  return box === "left" ? "左" : box === "right" ? "右" : "？";
+}
+
+export function nextBox(box: Player["batterBox"]): Player["batterBox"] {
+  return box === "unknown" ? "right" : box === "right" ? "left" : "unknown";
+}
+
+// Only the score sheet uses aliases. Never save a placeholder in the roster.
+export function sheetNames(state: AppState, team: TeamKey) {
+  const order = team === "own" ? state.ownOrder : state.opponentOrder;
+  const aliases = new Map<string, string>();
+  function alias(key: string) {
+    if (!aliases.has(key)) aliases.set(key, "不明選手" + (aliases.size + 1));
+    return aliases.get(key)!;
+  }
+  function player(p: BatterRecord, slot: number) {
+    const id = p.playerRowId || p.unregisteredId;
+    return p.playerName.trim() || alias(id ? "@" + id : p.jerseyNumber || "slot:" + slot);
+  }
+  // Register in batting order before either table renders, including players
+  // who left before their first plate appearance.
+  for (let slot = 1; slot <= 9; slot++) {
+    const { players } = getBatterHistory(state.scoreLog, team, slot, state.lineupChanges, state);
+    if (!players.length && order[slot-1]) players.push({...batterRecord(order[slot-1]), positions:[]});
+    for (const p of players) player(p, slot);
+  }
+  function pitcher(key: string) {
+    const linked = key.startsWith("@") ? order.find(p => p.rowId === key.slice(1))
+      : key ? order.find(p => p.jerseyNumber === key) : undefined;
+    if (linked) return formatPlayerLabel({ ...linked, name: player(batterRecord(linked), 0) });
+    if (/^\d+$/.test(key)) return formatJerseyNumber(key);
+    return alias(key);
+  }
+  return { player, pitcher };
+}
+
+// Saved pitchOwners remain jersey numbers for edits and file compatibility.
+// Resolve blank owners against each change at its exact pitch boundary.
+// The pending ID follows an unlinked fielder even when they swap back.
+function pitcherTimeline(state: AppState, batting: TeamKey) {
+  const order = batting === "own" ? state.opponentOrder : state.ownOrder;
+  const events = (state.lineupChanges ?? []).filter(c => c.team !== batting);
+  const first = events.find(c => c.before.positionNumber === "1");
+  const changes = events.filter(c => c.after.positionNumber === "1");
+  function identity(p: BatterRecord, pending?: string) {
+    const id = p.playerRowId || p.unregisteredId;
+    return id ? "@" + id : pending ? "~" + pending : "";
+  }
+  const current = order.find(p => p.positionNumber === "1");
+  const opening = first ? identity(first.before, first.pendingId)
+    : !changes.length && current ? "@" + current.rowId : "";
+  return (at: number, pitch: number) => {
+    for (let i = changes.length-1; i >= 0; --i) {
+      const c = changes[i];
+      if (c.at < at || (c.at === at && (c.defense?.pitch ?? 0) <= pitch))
+        return identity(c.after, c.pendingId);
+    }
+    return opening;
+  };
+}
+
+export function activePitcherKey(state: AppState) {
+  return pitcherNumber(state) || pitcherTimeline(state, getBattingTeamKey(state))(
+    state.scoreLog.length, state.plate.pitchOwners?.length ?? state.plate.pitches.length);
+}
+
 export function pitcherNumber(state: AppState) {
   const defendingOwn = !isOwnBattingNow(state);
   const number = defendingOwn ? state.game.currentPitcherJerseyNumber : state.game.currentOpponentPitcherJerseyNumber;
@@ -2856,24 +2926,41 @@ export function pitchingTotals(state: AppState, batting: TeamKey, correction = f
     }
   };
   const oldOuts: number[] = [];
-  for (const { entry } of getLatestScoreLogEntries(state.scoreLog)) {
+  const owner = pitcherTimeline(state, batting);
+  const latest = getLatestScoreLogEntries(state.scoreLog);
+  const outs = new Map<string,string>();
+  function recordOuts(plate: Pick<ScoreLogEntry,"steps"|"pitchOwners">, index: number, key: string) {
+    outs.set(key, owner(index, Math.max(0, (plate.pitchOwners?.length ?? 0)-1)));
+    for (const step of plate.steps ?? []) {
+      for (const id of step.outs ?? [])
+        outs.set(id, owner(index, step.between ? step.pitch : Math.max(0,step.pitch-1)));
+    }
+  }
+  for (const { entry, index } of latest)
+    if (entry.teamKey === batting) recordOuts(entry, index, getScoreLogKey(entry));
+  if (getBattingTeamKey(state) === batting)
+    recordOuts(state.plate, state.scoreLog.length, getCurrentScoreLogKey(state));
+  for (const { entry, index } of latest) {
     if (entry.teamKey !== batting) continue;
     if (correction && (entry.inning > state.game.inning ||
       (entry.inning === state.game.inning && (entry.inningPlateIndex ?? 0) >= (state.game.inningPlateIndex ?? 0)))) continue;
+    const pitchOwners = entry.pitchOwners?.map((n,i) => n || owner(index,i));
     if (!entry.tieBreakBase) {
       if (!entry.pitchOwners) estimated = true;
-      add(entry.inning, entry.pitchOwners ?? legacyDeliveries(entry));
+      add(entry.inning, pitchOwners ?? legacyDeliveries(entry));
     }
     const out = entry.marks.find(m => m.kind === "out");
-    if (out?.outPitcher !== undefined) row(out.outPitcher).outs++;
+    if (out?.outPitcher !== undefined) row(out.outPitcher || outs.get(out.outAtKey || getScoreLogKey(entry)) || "").outs++;
     else if (out) oldOuts.push(entry.inning);
     if (entry.tieBreakBase) {
-      if (entry.marks.some(m => m.kind === "score")) row(entry.tieBreakPitcher ?? "").runs++;
+      if (entry.marks.some(m => m.kind === "score")) row(entry.tieBreakPitcher || owner(index + (entry.tieBreakBase === "second" ? 2 : 1),0)).runs++;
       continue;
     }
     const battingStats = battingTotals([entry]);
     if (!battingStats.appearances) continue;
-    const stats = row(platePitcher(entry, !!battingStats.walks));
+    const stats = row(platePitcher({ ...entry, pitchOwners,
+      intentionalWalkPitcher: entry.intentionalWalkPitcher === "" ? owner(index,pitchOwners?.length ?? 0) : entry.intentionalWalkPitcher
+    }, !!battingStats.walks));
     stats.batters++;
     stats.hits += battingStats.hits;
     stats.homeRuns += Number(entry.hitType === "home-run");
@@ -2885,7 +2972,7 @@ export function pitchingTotals(state: AppState, batting: TeamKey, correction = f
     stats.earned += Number(entry.marks.some(m => m.kind === "score" && m.text === "E"));
   }
   if (getBattingTeamKey(state) === batting) {
-    add(state.game.inning, state.plate.pitchOwners ?? state.plate.pitches.map(() => ""));
+    add(state.game.inning, state.plate.pitchOwners?.map((n,i) => n || owner(state.scoreLog.length,i)) ?? state.plate.pitches.map(() => ""));
   }
   for (const inning of oldOuts) {
     const owners = byInning.get(inning);

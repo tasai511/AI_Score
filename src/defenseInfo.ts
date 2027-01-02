@@ -11,7 +11,7 @@ export type DefenseInfoEdit = { rowId: string; field: PlayerInfoField; value: st
 function finalEdits(edits: DefenseInfoEdit[]) {
   const latest = new Map<string, DefenseInfoEdit>();
   for (const edit of edits) {
-    if (edit.field === "batterBox" && edit.value !== "left" && edit.value !== "right") continue;
+    if (edit.field === "batterBox" && edit.value !== "left" && edit.value !== "right" && edit.value !== "unknown") continue;
     latest.set(edit.rowId + ":" + edit.field, edit);
   }
   return latest.values();
