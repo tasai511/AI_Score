@@ -12,7 +12,7 @@ type Instruction = [selector: string, title: string, message: string, destinatio
 const intro = {
   order: ['[data-tab="order"]', "試合前は「オーダー」", "試合前にオーダーを作れます。何も登録しないですぐにスコア入力を始めることもできます。"],
   score: ['[data-tab="score"]', "試合中は「スコア入力」", "投球や打球、ランナーの動きを見たままタップして記録します。"],
-  output: ['[data-tab="output"]', "試合後は「スコア出力」", "マスをタップすると、プレーの解説が読めます。記録を直すときは「修正」をタップします。"]
+  output: ['[data-tab="output"]', "試合後は「スコア出力」", "打席の解説を見ながら、スコアの付け方を覚えられます。記録の修正も可能です。"]
 } satisfies Record<TabKey, Instruction>;
 
 const steps = {
@@ -77,10 +77,9 @@ const steps = {
   relayCover: [".pos-catcher", "誰がタッチした？", "送球を受けたキャッチャーの帽子「2」をタップしましょう。"],
   relayOut: ['[data-play-key="base-home"] .danger-text', "ホームでタッチアウト！", "キャッチャーのタッチが先でした。ホームの吹き出しで「アウト」をタップしましょう。"],
   saveRelay: [confirm, "中継プレーで1アウト", "1番のマスに「7-6-2」が残ります。2番は一塁でセーフ。「確定」をタップしましょう。"],
-  pinchRun: ['.pinch-run-select[aria-label^="一塁"]', "一塁ランナーに代走", "背番号2の選手に代わって、別の選手が走ります。画面上の一塁のマスにある「#2」をタップしましょう。"],
+  pinchRun: ['.pinch-run-select[aria-label^="一塁"]', "一塁ランナーに代走", "一塁のマスの「#2」をタップしましょう。代走を出しても、ヒットは背番号2の選手に記録されます。"],
   pickRunner: ['.bench-player-button[data-unregistered]', "未登録の選手を代走に", "控えの名簿がなくても交代できます。「未登録」をタップしましょう。"],
   registerRunner: [".opponent-batter-form", "代走の背番号が分かりました", "背番号「12」を入力して「登録」をタップしましょう。実際の試合では、不明ならスキップもできます。"],
-  confirmRunner: [".confirm-ok", "代走の交代を確定", "一塁ランナーが背番号2から12に替わります。「実行」をタップしましょう。ヒットの記録は元の選手に残ります。"],
   pinch: [".batter-select", "相手の3番に代打です", "背番号11の選手が代打で打席に入ります。画面上の「3番」をタップしましょう。"],
   pickPinch: ['.bench-player-button[data-unregistered]', "代打も未登録の選手です", "代走とは別の選手です。もう一度「未登録」をタップしましょう。"],
   registerPinch: [".opponent-batter-form", "代打の背番号を登録", "背番号「11」を入力して「登録」をタップしましょう。"],
@@ -185,7 +184,6 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       return selection === "base-home" ? "relayOut" : "relayThrow";
     case 5:
       if (state.opponentOrder[1].jerseyNumber !== "12") {
-        if (confirming) return "confirmRunner";
         return dialog === "sub" ? "registerRunner" : dialog === "batter" ? "pickRunner" : "pinchRun";
       }
       if (state.opponentOrder[2].jerseyNumber !== "11")

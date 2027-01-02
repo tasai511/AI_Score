@@ -1104,20 +1104,15 @@ export function App() {
     setForceRegistration(false);
   }
 
-  function requestPinchRunner(base: BaseKey, rowId: string, jerseyNumber?: string) {
-    const runner = state.game.runners[base];
-    if (!runner) return;
+  function substituteRunner(base: BaseKey, rowId: string, jerseyNumber?: string) {
     const next = selectBenchRunner(state, base, rowId, jerseyNumber);
     if (next === state) return;
-    const label = (p: RunnerState) => p.name || formatJerseyNumber(p.jerseyNumber) || "未登録";
+    captureInputSnapshot(state);
+    playSnapshotTaken.current = false;
+    if (!next.plate.confirmedPlayCount && !next.plate.pitches.length)
+      preAtBatSnapshotRef.current = stripScoreLog(next);
+    setState(next);
     closeDialog();
-    requestConfirm(`${runner.battingOrder}番の${label(runner)}に代わって、${label(next.game.runners[base]!)}が${baseNames[base]}の代走として出場します。交代しますか？`, () => {
-      captureInputSnapshot(state);
-      playSnapshotTaken.current = false;
-      if (!next.plate.confirmedPlayCount && !next.plate.pitches.length)
-        preAtBatSnapshotRef.current = stripScoreLog(next);
-      setState(next);
-    });
   }
 
   function registerBatter(jerseyNumber: string, position = "") {
@@ -1651,7 +1646,7 @@ export function App() {
             ownBatting={ownBatting}
             closeDialog={closeDialog}
             registerBatter={registerBatter}
-            substituteBatter={pinchBase ? (id, jersey) => requestPinchRunner(pinchBase, id, jersey) : substituteBatter}
+            substituteBatter={pinchBase ? (id, jersey) => substituteRunner(pinchBase, id, jersey) : substituteBatter}
             setOwnPitcher={setOwnPitcher}
             setOpponentPitcher={number => setPitcher("opponent", number)}
             chooseStarter={!practicing && !correctionActive && canScore && currentBatter &&
