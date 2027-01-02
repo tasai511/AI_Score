@@ -49,6 +49,9 @@ type ViewProps = {
   updateOrderValue: (team:TeamKey, rowId:string, field:PlayerInfoField, value:string) => void;
   onAddReserve?: (team:TeamKey) => void;
   onColor?: (team: TeamKey) => void;
+  focusSlot?: number;
+  practiceNumber?: string;
+  practiceReady?: (ready:boolean) => void;
   practiceStep?: OrderLesson;
   onStep: (step: OrderLesson) => void;
 };
@@ -114,11 +117,11 @@ function OrderBoard(props: ViewProps & {
   const past = !!orderEdit?.past;
   // During a match, simple profile edits keep their existing immediate save.
   // Edits to a historical plate or an open formation draft stay provisional.
-  const directInfo = !setup && !past && !draft;
+  const directInfo = !setup && !past && !draft && props.focusSlot == null;
   // A short screen can still be scrolled to the previous roster or score sheet.
   // Keep the team, the opening-order notice and the first slot visible on entry.
   useLayoutEffect(() => {
-    if (!setup) window.scrollTo(0,0);
+    if (!setup && props.focusSlot == null) window.scrollTo(0,0);
   }, [setup,locked,team]);
   const own = team === "own";
   const showSaves = setup && own && !practiceStep;
@@ -146,7 +149,7 @@ function OrderBoard(props: ViewProps & {
   // Build each preview from the unchanged order. Only the final drop is staged.
   const [move,setMove] = useState<BattingMove>();
   const displayRows = move ? insertBattingSlot(rows,move.from,move.to) : rows;
-  const [pick,setPick] = useState<Pick>();
+  const [pick,setPick] = useState<Pick | undefined>(()=>props.focusSlot == null ? undefined : {slot:props.focusSlot});
   const [conflict,setConflict] = useState<LineupConflict>();
   const conflictBox=useRef<HTMLDialogElement>(null);
   useLayoutEffect(()=>{
@@ -187,7 +190,7 @@ function OrderBoard(props: ViewProps & {
   const activeCount = starterCount(rows) + unlinked.size;
   const space=activeCount<9;
   const [list,setList] = useState<"bench"|"starters"|"former">(()=>
-    setup || (bench.length && orderEdit && !practiceStep && space && !waiting.length) ? "bench" : "starters");
+    props.focusSlot != null ? "starters" : setup || (bench.length && orderEdit && !practiceStep && space && !waiting.length) ? "bench" : "starters");
   const starters = list==="starters";
   const former = list==="former" && entered.length>0;
   const displayOrders = move ? Object.fromEntries(displayRows.slice(0,9)
@@ -306,7 +309,7 @@ function OrderBoard(props: ViewProps & {
       stage(next,"",!!pick?.continuing && !result.next);
     } else clear();
     setPick(result.next);
-    setList(!bench.length && !setup ? "starters" : "bench");
+    setList(props.focusSlot != null || (!bench.length && !setup) ? "starters" : "bench");
     if (lesson) props.onStep(lesson[1]);
   }
 
@@ -342,7 +345,7 @@ function OrderBoard(props: ViewProps & {
         ? "背番号 " + value + " は登録済みです"
         : rows.map((row,j) => i===j ? {...row,jerseyNumber:value} : row);
     if (typeof next === "string") {setError(next);return;}
-    stage(next);
+    stage(next,props.focusSlot === i ? "number-"+i : "");
   }
   function editName(i:number,name:string) {
     if (directInfo) return props.updateOrderValue(team,rows[i].rowId,"name",name);
@@ -412,10 +415,15 @@ function OrderBoard(props: ViewProps & {
         disabled={(directInfo || !starter) && !canAdd && !nameOf(p)}
         ref={!starter && i===spare ? benchEnd : undefined}
         value={pending ? typing.value : p.jerseyNumber}
-        onFocus={()=>{clear();setTyping({index:i,value:p.jerseyNumber});}}
+        onFocus={()=>{if (props.focusSlot == null) clear();setTyping({index:i,value:p.jerseyNumber});}}
         onChange={e=>{
           const value=e.target.value.normalize("NFKC").replace(/\D/g,"");
           setTyping({index:i,value});
+          if (props.practiceNumber && i === props.focusSlot) {
+            stage(rows.map((row,j)=>i===j ? {...row,jerseyNumber:value} : row),"number-"+i);
+            if (value === props.practiceNumber) { const input=e.currentTarget; requestAnimationFrame(()=>input.blur()); }
+            props.practiceReady?.(value === props.practiceNumber);
+          }
           if (practiceStep==="lateEntry") props.updateOrderValue(team,p.rowId,"jerseyNumber",value);
           if (practiceStep==="roster" || practiceStep==="completePlayer") {
             // Validate the highlighted row immediately, including edits before blur.
@@ -426,7 +434,7 @@ function OrderBoard(props: ViewProps & {
         onBlur={e=>{setTyping(undefined);editNumber(i,e.currentTarget.value);}}/></label>
       <input className="order-name" data-long={p.name.length>=4||undefined} autoComplete="off" aria-label={label+"の名前"} value={p.name}
         disabled={!canAdd && !nameOf(p)} placeholder="名前"
-        onFocus={()=>{setNotice("");setPick(undefined);if(!starter && !played && !pos)setEditingReserve(i);}}
+        onFocus={()=>{setNotice("");if(props.focusSlot == null)setPick(undefined);if(!starter && !played && !pos)setEditingReserve(i);}}
         onChange={e=>editName(i,e.target.value)}
         onKeyDown={e=>{if(e.key==="Enter" && !e.nativeEvent.isComposing)e.currentTarget.blur();}}
         onBlur={()=>{editing.current="";setEditingReserve(undefined);}}/>
@@ -438,7 +446,7 @@ function OrderBoard(props: ViewProps & {
     </>;
   }
   return <section className={"order-team "+team+"-order"} role="tabpanel" aria-label={club+"オーダー"}>
-    <header>
+    {props.focusSlot == null && <header>
       {props.onColor ? <button type="button" className="team-color-button" aria-label={club+"の帽子の色を変更"}
         aria-haspopup="dialog" disabled={!!draft || past} onClick={()=>props.onColor?.(team)}/> :
         <span className="team-color-button" aria-hidden="true"/>}
@@ -450,14 +458,14 @@ function OrderBoard(props: ViewProps & {
         onChange={e=>props.onSide((e.target.value==="top") === own ? "top" : "bottom")}>
         <option value="top">先攻</option><option value="bottom">後攻</option>
       </select>
-    </header>
+    </header>}
     {showSaves && (
       <div className="setup-saves" role="group" aria-label="オーダーの保存と読み込み">
         <button type="button" disabled={invalid || !activeCount} onClick={()=>save("lineup")}>次回用に保存</button>
         <button type="button" disabled={invalid || !canLoadStartingOrder(state,savedStarters)} onClick={loadOrder}>保存済みを読み込む</button>
       </div>
     )}
-    {orderEdit && <div className="opening-note" role="status">
+    {orderEdit && props.focusSlot == null && <div className="opening-note" role="status">
       {past ? "この打席からのオーダーを直します。交代は記録されません。" :
         "オーダー画面での変更は、選手交代として記録されません。"}
     </div>}
@@ -480,9 +488,9 @@ function OrderBoard(props: ViewProps & {
     </div>
     <div className="setup-bench-head">
       <div className="roster-switch" role="group" aria-label="選手情報の編集">
-        <button type="button" aria-pressed={!starters && !former} onClick={()=>{clear();setList("bench");}}>控え <small>{bench.length}</small></button>
+        <button type="button" aria-pressed={!starters && !former} onClick={()=>{if(props.focusSlot == null)clear();setList("bench");}}>控え <small>{bench.length}</small></button>
         <button type="button" aria-pressed={starters} onClick={()=>{
-          clear(); setList("starters");
+          if(props.focusSlot == null)clear(); setList("starters");
           if (practiceStep==="starterTab") props.onStep("completePlayer");
         }}>{activeTitle} <small>{activeCount}</small></button>
         {entered.length>0 && <button type="button" aria-pressed={former} onClick={()=>{clear();setList("former");}}>
@@ -524,10 +532,7 @@ function OrderBoard(props: ViewProps & {
           {!locked && nameOf(p) ?
             <button type="button" className="reserve-up" aria-pressed={p.rowId===pick?.reserveId}
               aria-label={nameOf(p)+"を選択して配置"} onClick={()=>chooseReserve(p.rowId)}>
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" aria-hidden="true"
-                stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m5 12 7-7 7 7m-14 7 7-7 7 7"/>
-              </svg>
+              <ReserveArrow/>
             </button> : <span aria-hidden="true"/>}
           {fields(p,i)}
         </div>)}
@@ -545,4 +550,27 @@ function OrderBoard(props: ViewProps & {
       {own && !practiceStep && <button type="button" onClick={()=>{clear();setHistory([]);props.onClear();}}>選手をクリア</button>}
     </div>}
   </section>;
+}
+
+
+export function ReserveArrow() {
+  return <svg viewBox="0 0 24 24" width="21" height="21" fill="none" aria-hidden="true"
+                stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m5 12 7-7 7 7m-14 7 7-7 7 7"/>
+              </svg>;
+}
+
+export function BatterOrder({state,team,slot,apply,practiceNumber,practiceReady}: {
+  state:AppState; team:TeamKey; slot:number; apply:OrderEdit["apply"];
+  practiceNumber?:string; practiceReady?:(ready:boolean)=>void;
+}) {
+  const [draft,setDraft] = useState<Player[]>();
+  const rows = team === "own" ? state.ownOrder : state.opponentOrder;
+  const noop = () => {};
+  return <OrderBoard state={state} team={team} focusSlot={slot} draft={draft}
+    protectedIds={protectedSubstitutes(state,team,rows)}
+    practiceNumber={practiceNumber} practiceReady={practiceReady}
+    orderEdit={{apply,onEditingChange:noop}} onChange={(_,next)=>setDraft(next)}
+    onClose={()=>setDraft(undefined)} onName={noop} onSide={noop} onStep={noop}
+    onClear={noop} updateOrderValue={noop}/>;
 }

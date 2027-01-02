@@ -933,7 +933,7 @@ export function selectBenchRunner(state: AppState, base: BaseKey, incomingId: st
 
 // Re-selecting the original batter before confirmation cancels the change.
 // Keep the initial player through repeated selections, including in the first inning.
-export function selectBenchBatter(state: AppState, incomingId: string, jerseyNumber?: string): AppState {
+export function selectBenchBatter(state: AppState, incomingId: string, jerseyNumber?: string, profile?: Pick<Player,"name"|"batterBox">): AppState {
   const team = getBattingTeamKey(state);
   const rows = team === "own" ? state.ownOrder : state.opponentOrder;
   const slot = getCurrentBattingIndex(state);
@@ -941,7 +941,11 @@ export function selectBenchBatter(state: AppState, incomingId: string, jerseyNum
   if (bench < 9 || rows[bench].positionNumber || !rows[slot]) return state;
   const original = state.plate.pinchHit?.original ?? rows[slot];
   // Register the chosen bench row and swap it into the lineup atomically.
-  const registered = registerBenchJersey(rows, bench, jerseyNumber);
+  const incoming = rows[bench];
+  if (profile && (incoming.name.trim() || incoming.jerseyNumber ||
+      (jerseyNumber && rows.some(p=>p.jerseyNumber===jerseyNumber)))) return state;
+  const registered = registerBenchJersey(profile ? rows.map((p,i)=>i===bench ?
+    {...p,name:profile.name.trim(),batterBox:profile.batterBox} : p) : rows, bench, jerseyNumber);
   const next = updateLineup(state, team, exchangePlayers(registered, slot, bench), false);
   const pinchHit = original.rowId === incomingId ? undefined
     : { original, incomingId, afterPitch: state.plate.pitches.length };

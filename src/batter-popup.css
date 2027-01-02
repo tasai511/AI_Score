@@ -1,0 +1,41 @@
+.batter-row {position:relative;}
+.batter-missing {
+  position:absolute; right:0; top:0; display:flex; align-items:center;
+  gap:3px; padding:0; min-height:24px; background:transparent;
+  touch-action:manipulation;
+}
+.batter-missing .strip-missing {height:21px; min-width:20px; margin:0; padding:0 2px;}
+.batter-missing .missing-number {font-size:15px;}
+.batter-missing:disabled {opacity:.55;}
+.batter-missing:active .strip-missing {background:#ffdb9f;}
+.batter-row:has(.batter-missing) .batter-select {row-gap:5px;}
+@media(max-width:360px),(orientation:landscape) and (max-height:540px) {
+  .batter-missing {gap:2px; min-height:19px;}
+  .batter-missing .strip-missing {font-size:10px; min-width:16px; height:18px; padding:0 1px;}
+  .batter-missing .strip-missing svg {width:13px;}
+}
+.batter-popup {
+  position:fixed; inset:0; margin:auto; padding:0; width:min(500px,calc(100vw - 12px));
+  max-width:none; max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  background:var(--paper-card); color:var(--paper-ink); border:1px solid var(--paper-ink);
+  border-radius:14px; box-shadow:0 12px 36px #081b3640; overflow:visible;
+}
+.batter-popup[open] {display:flex;flex-direction:column;}
+.batter-popup::backdrop {background:#07172b77;}
+.batter-popup-title {
+  display:flex;align-items:center;justify-content:space-between;flex:none;
+  padding:2px 5px 2px 13px; background:var(--paper-ink); color:white;
+  border-radius:12px 12px 0 0; font-size:16px;
+}
+.batter-popup-title button {width:38px;height:36px;background:transparent;color:white;font:26px/1 system-ui;}
+.batter-popup-body {overflow:auto;overscroll-behavior:contain;min-height:0;border-radius:0 0 12px 12px;}
+.batter-popup .order-team {border:0;box-shadow:none;border-radius:0;}
+.batter-popup .setup-bench-head {font-size:14px;font-weight:700;color:var(--paper-green);}
+.batter-popup .setup-reserve {--bench-row-h:40px;}
+.batter-popup .pinch-choice {padding:0;border-radius:0;align-items:center;font-weight:600;}
+.pinch-choice .reserve-up {color:var(--paper-green);display:grid;place-items:center;}
+.batter-popup .pinch-choice:active {background:#ffe293;}
+.batter-popup [role=alert] {color:#a22a17;font-size:14px;margin:6px;}
+.batter-popup .reserve-up:disabled {opacity:.35;}
+.batter-popup [aria-invalid=true] {border-color:#af321f;}
+html:has(.batter-popup[open]) {overflow:hidden;}

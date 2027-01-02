@@ -2,7 +2,8 @@ import { arrangeScoreRows } from "./scoreRows";
 import { ReplayScreen } from "./ReplayScreen";
 import type { ReplayCell, ReplayStep } from "./replay";
 import { LineupSetup, type OrderEdit } from "./LineupSetup";
-import { StarterPicker, positionNames } from "./StarterPicker";
+import { BatterPopup, type PinchProfile } from "./BatterPopup";
+import { positionNames } from "./StarterPicker";
 import { MissingCell } from "./LineupBoard";
 import { DefenseEditor } from "./DefenseEditor";
 import { buildDefensePreview } from "./defenseInfo";
@@ -48,7 +49,7 @@ import {
 } from "./startingOrder";
 import { correctOrderAt, reviseDefense } from "./orderCorrection";
 import { defenseRevisions, restoreCorrectionDefense, type DefenseRevision } from "./defenseRevision";
-import { canRegisterStarter, registerStarterFromBench, starterBench, correctCurrentOrder, correctStarters, getStarters, getOpeningOrders, editPlayerInfo, opponentRegistration, registerOpponentPlayer, type PlayerInfoField } from "./starterCorrection";
+import { correctCurrentOrder, correctStarters, getStarters, getOpeningOrders, editPlayerInfo, registerOpponentPlayer, type PlayerInfoField } from "./starterCorrection";
 import { buildBatterAdvancePathD, buildLaterAdvancePathD, correctionGuide, SCORE_MATRIX_HIT_PATHS, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
 import type { ScoreMarkArea, ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameRecord, GameSummary, StateSnapshot } from "./persistence";
@@ -314,6 +315,7 @@ export function App() {
   const [editingOrder, setEditingOrder] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("score");
   const [outputTeamKey, setOutputTeamKey] = useState<TeamKey | null>(null);
+  const [practiceReady,setPracticeReady] = useState(false);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
   const [pendingBench, setPendingBench] = useState<Player | null>(null);
   const [pinchBase, setPinchBase] = useState<BaseKey | null>(null);
@@ -1078,6 +1080,7 @@ export function App() {
   }
 
   function closeDialog() {
+    setPracticeReady(false);
     setDialogMode(null);
     setPendingBench(null);
     setPinchBase(null);
@@ -1095,21 +1098,26 @@ export function App() {
     closeDialog();
   }
 
-  function registerBatter(jerseyNumber: string, position: string, name: string) {
-    if (!currentBatter || !canScore || correctionActive) return;
-    const result = registerOpponentPlayer(currentRecord(), currentBatter.rowId,
-      normalizeNumber(jerseyNumber), position, historyStackRef.current, battingTeamKey, name);
-    if (result.conflict) return result.conflict;
-    applyRosterEdit(result);
+  function applyBatterOrder(team:TeamKey,rows:Player[]) {
+    if (practicing) {
+      if (!currentBatter || rows[1]?.jerseyNumber !== "2") return "背番号に2を入力してください";
+      const result = registerOpponentPlayer(currentRecord(),currentBatter.rowId,"2","",historyStackRef.current,team);
+      if (result.conflict) return result.conflict;
+      applyRosterEdit(result);
+    } else {
+      if (!orderEdit) return "プレーの確定後に入力してください";
+      const warning = orderEdit.apply(team,rows);
+      if (warning) return warning;
+    }
     closeDialog();
   }
 
-  function substituteBatter(rowId: string, jerseyNumber?: string) {
+  function substituteBatter(rowId: string, profile?: PinchProfile) {
     if (!needsPlateConfirm && state.plate.pitches.length) {
       captureInputSnapshot(state);
       playSnapshotTaken.current = false;
     }
-    setState(current => selectBenchBatter(current, rowId, jerseyNumber));
+    setState(current => selectBenchBatter(current, rowId, profile?.jerseyNumber, profile));
     closeDialog();
   }
 
@@ -1260,7 +1268,7 @@ export function App() {
 
   const lesson = practicing ? lessonStep(activeTab, state, needsPlateConfirm, pendingFieldOuts, fieldSelection,
     outputLesson, orderLesson,
-    pendingBench ? "sub" : dialogMode, defense ? { count:defense.changes.length, selected:defense.selected } : undefined,
+    pendingBench ? "sub" : dialogMode === "register" && practiceReady ? "confirmSecond" : dialogMode, defense ? { count:defense.changes.length, selected:defense.selected } : undefined,
     !!confirmDialog, gameSetVisible, correctionActive) : null;
   const reviewHit = lesson === "saveHit";
   // Keep the offscreen row out of the layout until the lesson teaches the chevron.
@@ -1446,15 +1454,21 @@ export function App() {
                       <button className="player-copy batter-select battery-row" type="button"
                         disabled={endsPlate(state) || contactStarted || !!pitchAdvanceRequest || pendingFieldOuts.some(out => out.source === "batter")}
                         aria-haspopup="dialog"
-                        aria-label={missingBatterInfo.length ? `バッター ${batterText}、${missingBatterInfo.map(key =>
-                          ({number:"背番号",name:"名前",position:"守備位置"})[key]).join("・")}が未登録。タップして入力` : undefined}
-                        onClick={() => setDialogMode(missingBatterInfo.length ? "register" : "batter")}>
-                        <p>バッター{missingBatterInfo.map(kind => <MissingCell key={kind} kind={kind}/>)}</p>
+                        aria-label={`バッター ${batterText}、代打を選択`}
+                        onClick={() => setDialogMode("batter")}>
+                        <p>バッター</p>
                         <strong>
                           <span className="player-name-text">{batterText}</span>
                           <span className="edit-cue" aria-hidden="true" />
                         </strong>
                       </button>
+                      {!!missingBatterInfo.length && <button type="button" className="batter-missing" aria-haspopup="dialog"
+                        disabled={(!orderEdit && !practicing) || endsPlate(state) || contactStarted || !!pitchAdvanceRequest || pendingFieldOuts.some(out => out.source === "batter")}
+                        aria-label={`${state.game.battingOrder}番の${missingBatterInfo.map(key =>
+                          ({number:"背番号",name:"名前",position:"守備位置"})[key]).join("・")}をオーダーで入力`}
+                        onClick={()=>setDialogMode("register")}>
+                        {missingBatterInfo.map(kind => <MissingCell key={kind} kind={kind}/>)}
+                      </button>}
                     </div>
                   </div>
                   <ScoreCell state={state} finalPlate={finalPlate} pendingOuts={pendingFieldOuts}
@@ -1618,33 +1632,20 @@ export function App() {
           />
         )}
 
-        {dialogMode && (
-          <PlayerDialog key={dialogMode}
-            state={state}
-            mode={dialogMode}
-            pinchBase={pinchBase}
-            pendingBench={pendingBench} setPendingBench={setPendingBench}
-            practiceJersey={lesson === "registerSecond" ? "2" : lesson === "registerRunner" ? "12" : undefined}
-            onPinch={() => setDialogMode("batter")}
-            ownBatting={ownBatting}
-            closeDialog={closeDialog}
-            registerBatter={registerBatter}
-            substituteBatter={pinchBase ? (id, jersey) => substituteRunner(pinchBase, id, jersey) : substituteBatter}
-            setOwnPitcher={setOwnPitcher}
-            setOpponentPitcher={number => setPitcher("opponent", number)}
-            chooseStarter={!practicing && !correctionActive && canScore && currentBatter &&
-              canRegisterStarter(state, battingTeamKey, currentBatter.rowId) && starterBench(state,battingTeamKey).length
-              ? (id,position) => {
-                const result = registerStarterFromBench(currentRecord(), battingTeamKey, currentBatter.rowId, id, position, historyStackRef.current);
-                if (result.conflict) return result.conflict;
-                applyRosterEdit(result);
-                closeDialog();
-              } : undefined}
-          />
+        {(dialogMode === "register" || (dialogMode === "batter" && !pinchBase)) &&
+          <BatterPopup state={state} register={dialogMode==="register"} apply={applyBatterOrder}
+            choose={substituteBatter} close={closeDialog} lesson={lessonElement} practiceReady={setPracticeReady}/>}
+        {(dialogMode === "pitcher" || (dialogMode === "batter" && pinchBase)) && (
+          <PlayerDialog key={dialogMode} state={state} mode={dialogMode}
+            pinchBase={pinchBase} pendingBench={pendingBench} setPendingBench={setPendingBench}
+            practiceJersey={lesson === "registerRunner" ? "12" : undefined}
+            ownBatting={ownBatting} closeDialog={closeDialog}
+            substituteBatter={(id,jersey)=>pinchBase && substituteRunner(pinchBase,id,jersey)}
+            setOwnPitcher={setOwnPitcher} setOpponentPitcher={number => setPitcher("opponent", number)}/>
         )}
       </main>
       {saveFailed && <div className="save-warning" role="alert">保存できません。端末の空き容量と設定を確認してください。</div>}
-      {!defense && lessonElement}
+      {!defense && dialogMode !== "register" && !(dialogMode === "batter" && !pinchBase) && lessonElement}
       {correctionConflict && (
         <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-label="修正内容の確認">
           <div className="confirm-panel">
@@ -2267,7 +2268,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v247</small>
+      <small className="app-version">v248</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -6832,11 +6833,8 @@ export function PlayerDialog({
   pendingBench, setPendingBench,
   practiceJersey,
   mode,
-  onPinch,
   ownBatting,
   closeDialog,
-  registerBatter,
-  chooseStarter,
   substituteBatter,
   setOwnPitcher,
   setOpponentPitcher
@@ -6847,11 +6845,8 @@ export function PlayerDialog({
   pendingBench: Player | null;
   setPendingBench: (player: Player) => void;
   practiceJersey?: string;
-  onPinch: () => void;
   ownBatting: boolean;
   closeDialog: () => void;
-  registerBatter: (jerseyNumber: string, position: string, name: string) => string | undefined;
-  chooseStarter?: (id:string,position:string) => string | undefined;
   substituteBatter: (rowId: string, jerseyNumber?: string) => void;
   setOwnPitcher: (player: Player) => void;
   setOpponentPitcher: (jerseyNumber: string) => void;
@@ -6868,24 +6863,7 @@ export function PlayerDialog({
   const candidates = availableBench(state,battingTeam).filter(p=>!formerIds.has(p.rowId));
   const openRow = candidates.find(p => !hasPlayerInfo(p));
   const bench = [...candidates.filter(p => hasPlayerInfo(p) || p === openRow), ...former];
-  const [manual, setManual] = useState(false);
-  const [position, setPosition] = useState("");
-  const [name, setName] = useState("");
-  const [conflict, setConflict] = useState("");
-  const batter = getCurrentBatter(state);
-  const registeringBatter = mode === "register";
-  if (registeringBatter && chooseStarter && !manual && batter)
-    return <StarterPicker state={state} team={battingTeam} player={batter}
-      onChoose={chooseStarter} onSkip={closeDialog} onManual={pos=>{ setPosition(pos); setManual(true); }}
-      onPinch={onPinch} />;
-  const knownNumber = registeringBatter ? batter?.jerseyNumber || "" : "";
-  const knownPosition = registeringBatter ? batter?.positionNumber || "" : "";
-  const { selectedNumber, selectedPosition, knownName, warning, unnumberedSub } = registeringBatter && batter
-    ? opponentRegistration(state, batter, jerseyNumber, position, battingTeam, name)
-    : { selectedNumber: jerseyNumber, selectedPosition: "", knownName: "", warning: "", unnumberedSub: false };
-  const ready = !warning && !conflict && (practiceJersey ? selectedNumber === practiceJersey :
-    (!!selectedNumber && (!knownNumber || unnumberedSub && knownNumber !== selectedNumber)) ||
-    (!!selectedPosition && !knownPosition) || (!!name.trim() && !knownName));
+  const ready = !!jerseyNumber && (!practiceJersey || jerseyNumber === practiceJersey);
   // Keep the same first match as setPitcher when an older roster contains duplicates.
   const opponentPlayers = new Map<string, Player>();
   for (const player of state.opponentOrder) {
@@ -6893,7 +6871,7 @@ export function PlayerDialog({
     if (jersey && !opponentPlayers.has(jersey)) opponentPlayers.set(jersey, player);
   }
 
-  const showRegistration = registeringBatter || !!pendingBench;
+  const showRegistration = !!pendingBench;
   const showBench = mode === "batter" && !showRegistration;
   const showOwnPitchers = mode === "pitcher" && !ownBatting;
   const showOpponentPitchers = mode === "pitcher" && ownBatting;
@@ -6905,7 +6883,7 @@ export function PlayerDialog({
       <div className="batter-dialog-backdrop" onClick={closeDialog} />
       <section className="batter-dialog-panel" data-practice-jersey={practiceJersey} aria-label="選手変更">
         <header>
-          <strong>{mode === "pitcher" ? "ピッチャー交代" : pinchBase ? (pendingBench ? "代走の背番号登録" : baseNames[pinchBase] + "の代走を選択") : registeringBatter ? ((ownBatting ? "自チームの" : "相手の") + state.game.battingOrder + "番を登録") : "代打を選択"}</strong>
+          <strong>{mode === "pitcher" ? "ピッチャー交代" : pendingBench ? "代走の背番号登録" : pinchBase && baseNames[pinchBase] + "の代走を選択"}</strong>
           <button type="button" onClick={closeDialog} aria-label="close dialog">
             {"\u00d7"}
           </button>
@@ -6926,48 +6904,18 @@ export function PlayerDialog({
           </div>
         )}
 
-        {showRegistration && (
-          <form
-            className="opponent-batter-form"
-            onChange={() => setConflict("")}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!ready) return;
-              if (pendingBench) substituteBatter(pendingBench.rowId, jerseyNumber);
-              else setConflict(registerBatter(selectedNumber, selectedPosition, name.trim()) || "");
-            }}
-          >
-            <div className={registeringBatter ? "opponent-registration" : undefined}>
-              <label>
-                背番号
-                <input ref={jerseyInput} type="number" inputMode="numeric" min="0" value={selectedNumber}
-                  readOnly={!!knownNumber && !unnumberedSub} autoFocus={!!pendingBench && !practiceJersey} onChange={(event) => setJerseyNumber(event.target.value)} />
-              </label>
-              {registeringBatter && <label>
-                名前
-                <input type="text" autoComplete="off" value={name || knownName} readOnly={!!knownName && !name}
-                  onChange={event => setName(event.target.value)} />
-              </label>}
-              {registeringBatter && <label>
-                守備位置
-                <select aria-label="守備位置" value={selectedPosition} disabled={!!knownPosition}
-                  onChange={event => setPosition(event.target.value)}>
-                  <option value="">未登録</option>
-                  {positionNames.slice(1).map((name,i) => {
-                    const n = String(i + 1);
-                    return <option key={n} value={n} disabled={(ownBatting ? state.ownOrder : state.opponentOrder).slice(0,9).some(
-                      p => p.rowId !== batter?.rowId && p.positionNumber === n)}>{n} {name}</option>;
-                  })}
-                </select>
-              </label>}
-            </div>
-            {registeringBatter && <p className="opponent-registration-help" role={warning || conflict ? "alert" : undefined}>
-              {warning || conflict || "わかる項目だけで登録できます。"}
-            </p>}
+        {pendingBench && (
+          <form className="opponent-batter-form" onSubmit={event=>{
+            event.preventDefault();
+            if (ready) substituteBatter(pendingBench.rowId,jerseyNumber);
+          }}>
+            <div><label>背番号
+              <input ref={jerseyInput} type="number" inputMode="numeric" min="0" value={jerseyNumber}
+                autoFocus={!practiceJersey} onChange={event=>setJerseyNumber(event.target.value)}/>
+            </label></div>
             <div className="jersey-actions">
-              {pendingBench ? <button type="button" className="jersey-skip" disabled={!!practiceJersey}
-                onClick={() => substituteBatter(pendingBench.rowId)}>スキップ</button> :
-                <button type="button" className="select-pinch-hitter" disabled={!!practiceJersey} onClick={onPinch}>代打を選ぶ</button>}
+              <button type="button" className="jersey-skip" disabled={!!practiceJersey}
+                onClick={()=>substituteBatter(pendingBench.rowId)}>スキップ</button>
               <button type="submit" disabled={!ready}>登録</button>
             </div>
           </form>

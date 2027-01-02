@@ -2,7 +2,7 @@
 export function arrangeScoreRows<T extends { player: unknown }>(groups: T[][]) {
   const lines = groups.map((group, i) => group.map((row, index) => ({
     ...row, order: i + 1, index,
-    code: (index < 3 ? index : index + 1) * 10 + i + 1
+    code: index * 10 + i + 1
   })));
   const slots = lines.map(group => group.slice(0, 3));
   const extra: typeof lines[number] = [];

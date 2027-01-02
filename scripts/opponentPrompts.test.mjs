@@ -6,11 +6,12 @@ import { createServer } from "vite";
 const vite = await createServer({ configFile:false, server:{ middlewareMode:true, hmr:false, watch:null },
   optimizeDeps:{ noDiscovery:true } });
 try {
+  const { BatterPopup } = await vite.ssrLoadModule("/src/BatterPopup.tsx");
   const { PlayerDialog } = await vite.ssrLoadModule("/src/App.tsx");
   const { newGameWithStarters, prepareForPlay } = await vite.ssrLoadModule("/src/startingOrder.ts");
   const { saveGame, loadGame, stripScoreLog } = await vite.ssrLoadModule("/src/persistence.ts");
   const { parseGameFile, exportGame } = await vite.ssrLoadModule("/src/gameTransfer.ts");
-  const { opponentRegistration, registerOpponentPlayer, getStarters } = await vite.ssrLoadModule("/src/starterCorrection.ts");
+  const { correctCurrentOrder, opponentRegistration, registerOpponentPlayer, getStarters } = await vite.ssrLoadModule("/src/starterCorrection.ts");
   const { previewDefense } = await vite.ssrLoadModule("/src/defense.ts");
   const rules = await vite.ssrLoadModule("/src/scoreRules.ts");
   const store = new Map();
@@ -50,11 +51,43 @@ try {
     const dialog = (mode,extra={}) => renderToStaticMarkup(createElement(PlayerDialog,{
       state:start, mode, ownBatting:team==="own", ...extra
     }));
-    const manual = dialog("register");
-    for (const label of ["背番号","名前","守備位置","代打を選ぶ"]) assert.ok(manual.includes(label));
-    assert.doesNotMatch(manual,/この試合は後で入力|自動確認|スキップ/);
-    assert.doesNotMatch(dialog("batter"),/opponent-batter-form/);
-    assert.match(dialog("batter",{ pendingBench:start[key][9] }),/スキップ/);
+    const popup = (register,state=start) => renderToStaticMarkup(createElement(BatterPopup,{state,register}));
+    const manual = popup(true);
+    assert.match(manual,/1番　オーダー/);
+    assert.match(manual,/data-selected="true"/);
+    assert.match(manual,/1番の背番号/);
+    assert.doesNotMatch(manual,/代打を選ぶ/);
+    for (let n=1; n<=9; n++) {
+      const frame=structuredClone(start);
+      frame.game.battingOrder=n;
+      const html=popup(true,frame);
+      assert.match(html,new RegExp('data-slot="'+n+'"[^>]*data-selected="true"'));
+      assert.match(html,new RegExp('data-selected="true"><span class="setup-slot"><b>'+n+'</b></span><label[^>]*><span[^>]*>#</span><input[^>]*aria-label="'+n+'番の背番号"'));
+    }
+    const initialRows=structuredClone(start[key]);
+    Object.assign(initialRows[0],{name:"みき",jerseyNumber:"31",positionNumber:"7"});
+    const corrected=correctCurrentOrder(record(start),team,initialRows);
+    assert.ok(!corrected.conflict,corrected.conflict);
+    assert.equal(corrected.record.state[key][0].name,"みき");
+    assert.ok(!corrected.record.state.lineupChanges?.length);
+    assert.ok(!corrected.record.state.plate.pinchHit);
+    const pinch = popup(false);
+    assert.match(pinch,/新しい代打の名前/);
+    assert.match(pinch,/新しい代打の背番号/);
+    assert.match(pinch,/新しい代打を選択/);
+    assert.doesNotMatch(pinch,/batter-dialog-panel|opponent-batter-form/);
+    assert.match(dialog("batter",{pinchBase:"first",pendingBench:start[key][9]}),/スキップ/);
+    for(const jersey of ["","52"]) for(const name of [""," なお "]) {
+      const id=start[key][9].rowId;
+      const next=rules.selectBenchBatter(start,id,jersey,{name,batterBox:"left"});
+      assert.deepEqual([next[key][0].rowId,next[key][0].jerseyNumber,next[key][0].name,next[key][0].batterBox],[id,jersey,name.trim(),"left"]);
+      assert.equal(next.plate.pinchHit.original.rowId,slot.rowId);
+      assert.equal(rules.selectBenchBatter(next,slot.rowId).plate.pinchHit,undefined);
+    }
+    const listed=structuredClone(start);
+    Object.assign(listed[key][9],{jerseyNumber:"33",name:"ゆう"});
+    assert.match(popup(false,listed),/class="setup-reserve reserve-edit pinch-choice"[^>]*>[^]*ゆう/);
+    assert.equal(rules.selectBenchBatter(listed,listed[key][10].rowId,"33",{name:"",batterBox:"right"}),listed);
     const apply = (game, number="", field="", name="", history=[]) =>
       registerOpponentPlayer(game,game.state[key][0].rowId,number,field,history,team,name);
     const identity = p => [p.jerseyNumber,p.positionNumber,p.name];

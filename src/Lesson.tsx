@@ -76,8 +76,9 @@ const steps = {
   rightHit: [".pos-right", "相手の1番がライトへヒット", "ライトの手前でワンバウンド。ボールを拾ったライトの帽子「9」をタップしましょう。"],
   double: [".runner-button.runner-first", "一塁を回って二塁へ", "バッターはそのまま二塁を狙います。一塁のランナーを二塁まで動かしましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の1番は二塁でセーフ！「確定」をタップしましょう。"],
-  openSecond: [".batter-select", "相手の2番の背番号が分かりました", "「バッター」の横に、未登録の背番号・名前・守備のマークが出ます。「2番」をタップしましょう。"],
-  registerSecond: [".opponent-batter-form", "分かるところだけ登録できます", "背番号に「2」と入力して「登録」をタップしましょう。背番号のマークが消えます。"],
+  openSecond: [".batter-missing", "相手の2番の背番号が分かりました", "「守備交代」の下にある未登録のマークをタップしましょう。"],
+  registerSecond: ['.batter-popup .setup-bench [aria-label="2番の背番号"]', "2番が選ばれています", "出場中の2番の背番号に「2」を入力しましょう。名前と守備は空欄で構いません。"],
+  confirmSecond: [".batter-popup .defense-confirm", "背番号を反映します", "「確定」をタップしましょう。選手交代にはなりません。"],
   leftBox: [".batter-runner-button", "相手の2番は左打ち", "バッターを指で押さえて、ホームベースの右側にある左打席まで動かして離しましょう。", "left"],
   relayGap: [".hit-zone.gap-left", "三遊間を抜けた！", "相手の2番が打ったゴロが、サードとショートの間を抜けました。「5」と「6」の間の矢印をタップしましょう。"],
   relayPickup: [".pos-left", "誰が拾った？", "打球を拾ったレフトの帽子「7」をタップしましょう。"],
@@ -91,8 +92,7 @@ const steps = {
   pickRunner: ['.bench-player-button[data-unregistered]', "未登録の選手を代走に", "控えの名簿がなくても交代できます。「未登録」をタップしましょう。"],
   registerRunner: [".opponent-batter-form", "代走の背番号が分かりました", "背番号「12」を入力して「登録」をタップしましょう。実際の試合では、不明ならスキップもできます。"],
   pinch: [".batter-select", "相手の3番に代打です", "画面上の「3番」をタップしましょう。"],
-  choosePinch: [".select-pinch-hitter", "代打を選ぼう", "今のバッターは未登録のまま「代打を選ぶ」をタップしましょう。"],
-  pickPinch: [`.bench-player-button[data-player="${practicePinchHitter.rowId}"]`, "登録済みの選手を代打に", `控えの「#${practicePinchHitter.jerseyNumber} ${practicePinchHitter.name}」をタップしましょう。`],
+  pickPinch: [`.pinch-choice[data-player="${practicePinchHitter.rowId}"]`, "登録済みの選手を代打に", `控えの「#${practicePinchHitter.jerseyNumber} ${practicePinchHitter.name}」をタップしましょう。新しい選手は空欄の上矢印で選べます。`],
   leftCenter: [".hit-zone.left-center", "代打の選手が左中間にフライ", "フライを捕ったときは、打球が飛んだ場所を選んでから、誰が捕ったかを選びます。まずは「7」と「8」の間のサークルをタップしましょう。"],
   pickup: [".pos-left", "誰が捕った？", "レフトが追いついて、ノーバウンドで捕りました。レフトの帽子「7」をタップしましょう。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の「アウト」をタップしましょう。ライナーを捕ったときも同じです。"],
@@ -193,7 +193,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (!pending) return "rightHit";
       return runners.second ? "saveDouble" : "double";
     case 4:
-      if (!state.opponentOrder[1].jerseyNumber) return dialog === "register" ? "registerSecond" : "openSecond";
+      if (!state.opponentOrder[1].jerseyNumber) return dialog === "confirmSecond" ? "confirmSecond" : dialog === "register" ? "registerSecond" : "openSecond";
       if (state.opponentOrder[1].batterBox !== "left") return "leftBox";
       if (!pending) return "relayGap";
       if (baseOuts) return "saveRelay";
@@ -207,7 +207,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
         return dialog === "sub" ? "registerRunner" : dialog === "batter" ? "pickRunner" : "pinchRun";
       }
       if (state.opponentOrder[2].rowId !== practicePinchHitter.rowId)
-        return dialog === "batter" ? "pickPinch" : dialog === "register" ? "choosePinch" : "pinch";
+        return dialog === "batter" ? "pickPinch" : "pinch";
       if (!pending) return "leftCenter";
       if (out) return "saveFly";
       return selection === "position-7" ? "flyOut" : "pickup";
@@ -577,7 +577,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (e.key === "Tab") {
         e.preventDefault();
         if (editing && target && box.current) {
-          const controls = rosterEntry ? target.querySelectorAll<HTMLInputElement>("input:enabled") :
+          const controls = target instanceof HTMLInputElement ? [target] : rosterEntry ? target.querySelectorAll<HTMLInputElement>("input:enabled") :
             target.querySelectorAll<HTMLElement>("input:enabled, select:enabled, button[type=submit]:enabled");
           const fields = [...controls, ...box.current.querySelectorAll<HTMLElement>("button.lesson-next:enabled, header button")];
           const index = fields.indexOf(document.activeElement as HTMLElement);
