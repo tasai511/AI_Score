@@ -2226,7 +2226,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v234</small>
+      <small className="app-version">v235</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}

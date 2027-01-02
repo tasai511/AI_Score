@@ -259,7 +259,7 @@
   font:800 clamp(15px,6.8cqw,19px)/1 Arial,sans-serif;
 }
 .setup-field .defense-cap {width:86%; height:86%; padding-bottom:8%;}
-.setup-field .defense-fielder[data-vacant]:not([aria-pressed=true]) .defense-cap { opacity:.62; }
+.setup-field .defense-fielder[data-vacant]:not([aria-pressed=true],[data-cap-over]) .defense-cap { opacity:.62; }
 .setup-field .defense-fielder .defense-label {
   top:88%;bottom:auto;
   font:700 clamp(11px,4.9cqw,14px)/1.15 sans-serif;
@@ -271,7 +271,7 @@
   font-size:clamp(10px,4cqw,11px);
   font-weight:400;
 }
-.setup-field .defense-fielder[data-vacant]:not([aria-pressed=true]) .defense-label {
+.setup-field .defense-fielder[data-vacant]:not([aria-pressed=true],[data-cap-over]) .defense-label {
   background:transparent;
   text-shadow:0 0 4px #fffdf3;
 }
@@ -380,17 +380,44 @@
   left:0;top:0;
   width:48px;
   height:46px;
+  display:grid;
+  place-items:center;
+  padding-bottom:5px;
+  color:white;
+  font:800 21px/1 Arial,sans-serif;
   background:center / contain no-repeat;
   filter:drop-shadow(0 5px 3px rgb(10 33 51 / 35%));
   pointer-events:none;
   will-change:transform;
 }
+.lineup-setup [data-cap-origin] :is(.bench-cap,.defense-cap,.defense-in) {
+  visibility:hidden;
+}
+.setup-field .defense-fielder[data-cap-origin]::before {
+  content:"";
+  position:absolute;
+  inset:10%;
+  border:2px dashed #17345480;
+  border-radius:50%;
+  pointer-events:none;
+}
+.setup-field .defense-fielder[data-cap-origin] .defense-label {opacity:.55;}
+.setup-hint[data-destination] {
+  color:white;
+  background:#172e50;
+  box-shadow:inset 0 -3px #ffdb42;
+}
 .setup-field .defense-fielder[data-cap-over] {
-  background:#ffde62;
-  box-shadow:0 0 0 2px white,0 0 0 5px #edaf28;
+  background:#ffdb42;
+  box-shadow:0 0 0 4px #ffdb42,0 0 0 7px #172e50,0 0 0 9px white;
   z-index:2;
 }
-.setup-field .defense-fielder[data-cap-over] .defense-cap {opacity:1;}
+/* Scale just the artwork so hovering cannot change the drop bounds. */
+.setup-field .defense-fielder[data-cap-over] .defense-cap {transform:scale(1.2);}
+.setup-field .defense-fielder[data-cap-over] .defense-label {
+  color:white;
+  background:#172e50;
+}
 .lineup-setup .strip-row[data-cap-over],
 .setup-bench-head .roster-switch button[data-cap-over] {background:#ffde62;}
 .setup-bench[data-cap-over] {outline:3px solid #edaf28;outline-offset:-3px;}

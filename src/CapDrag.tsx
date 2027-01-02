@@ -55,10 +55,11 @@ export function useCapDrag(drop:(source:CapSource,target:string)=>void, options:
   const start=useRef<Drag|null>(null);
   const frame=useRef(0);
   const suppress=useRef(false);
-  const [view,setView]=useState<{x:number;y:number;image:string;over:string;handle:HTMLElement}>();
+  const [view,setView]=useState<{x:number;y:number;image:string;over:string;source:CapSource}>();
   function reset() {
     start.current=null;
     cancelAnimationFrame(frame.current);
+    frame.current=0;
     setView(undefined);
   }
   useEffect(()=>{
@@ -73,13 +74,14 @@ export function useCapDrag(drop:(source:CapSource,target:string)=>void, options:
     };
   },[]);
   function preview() {
+    frame.current=0;
     const d=start.current;
     if (!d || !d.moved) return;
     const {x,y,image,handle,root}=d;
     if (!handle.isConnected) return reset();
     const area=viewport(root);
     const over=destination(d,options,area);
-    setView({x,y,image,over,handle});
+    setView({x,y,image,over,source:d.source});
     // On a short phone the first outfielder and the last bench player can
     // be more than a screen apart. Scroll only while held against that edge.
     const {top,bottom,scroller}=area;
@@ -102,8 +104,13 @@ export function useCapDrag(drop:(source:CapSource,target:string)=>void, options:
     if (start.current?.id===e.pointerId) reset();
   }
   function bind(source:CapSource) {
+    const moving=view?.source;
+    const origin=moving && ("position" in source
+      ? "position" in moving && moving.position===source.position
+      : "rowId" in moving && moving.rowId===source.rowId);
     return {
       "data-cap-handle":true,
+      "data-cap-origin":origin || undefined,
       onPointerDown(e:PointerEvent<HTMLElement>) {
         if (!e.isPrimary || e.button!==0 || start.current) return;
         suppress.current=false;
@@ -115,8 +122,7 @@ export function useCapDrag(drop:(source:CapSource,target:string)=>void, options:
       },
       onPointerMove(e:PointerEvent) {
         if (!track(e)?.moved) return;
-        cancelAnimationFrame(frame.current);
-        frame.current=requestAnimationFrame(preview);
+        if (!frame.current) frame.current=requestAnimationFrame(preview);
       },
       onPointerUp(e:PointerEvent) {
         const d=track(e);
@@ -137,6 +143,11 @@ export function useCapDrag(drop:(source:CapSource,target:string)=>void, options:
       onContextMenu(e:MouseEvent) {e.preventDefault();}
     };
   }
+  // Keep the original control mounted for pointer capture. Only its artwork
+  // moves, so a cancelled gesture restores it without changing the lineup.
   return {bind,over:view?.over,ghost:view && <span aria-hidden="true" className="cap-ghost"
-    style={{backgroundImage:view.image,transform:"translate3d("+(view.x-24)+"px,"+(view.y-66)+"px,0)"}}/>};
+    style={{backgroundImage:view.image,
+      transform:`translate3d(${view.x-24}px, ${view.y<76 ? view.y+36 : view.y-74}px, 0)`}}>
+    {"position" in view.source ? view.source.position : ""}
+  </span>};
 }

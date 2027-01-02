@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { DefenseField, PositionActions } from "./DefenseEditor";
+import { capTargetName, DefenseField, PositionActions } from "./DefenseEditor";
 import { getDuplicateValues, assignPosition, exchangePlayers } from "./scoreRules";
 import {
   canLoadStartingOrder, enterStarterNumber, ensureVacantReserve, hasRosterSpace, hasUnsavedStarters,
@@ -378,7 +378,8 @@ function OrderBoard(props: ViewProps & {
   }
   const trouble = duplicate ? "重複した守備位置を直してください" :
     dup.size ? "背番号 " + [...dup].join("・") + " が重複しています" : error;
-  const hint = trouble || notice || (
+  const destination=capTargetName(drag.over,live?.fielders ?? fielders);
+  const hint = trouble || destination || notice || (
     locked ? (state.game.gameEnded ? "試合終了時のオーダー" : "試合中の選手交代は「スコア入力」から") :
     highlighted>=0 && highlightedPosition ? (highlighted+1)+"番　"+positionName(highlightedPosition)+"　帽子をドラッグで守備変更" :
     highlighted>=0 && (!bench.length || occupied(rows[highlighted])) ? "守備位置の帽子を左の"+(highlighted+1)+"番へドラッグ" :
@@ -484,7 +485,7 @@ function OrderBoard(props: ViewProps & {
         </div>
       </div>
     </div>
-    <div className="setup-hint" role={trouble ? "alert":"status"}>
+    <div className="setup-hint" role={trouble ? "alert":"status"} data-destination={!!destination && !trouble || undefined}>
       <span>{hint}</span>
     </div>
     <div className="setup-bench-head">

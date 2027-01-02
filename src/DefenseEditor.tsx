@@ -1,6 +1,6 @@
 import { BenchCap, useCapDrag } from "./CapDrag";
 import { practiceSubstitute } from "./sample";
-import { BattingStrip, compactPoints, nameOf } from "./LineupBoard";
+import { BattingStrip, compactPoints, nameOf, positionName as fieldName } from "./LineupBoard";
 import { BattingBadges } from "./BattingBadges";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DefenseDraft, DefenseMove } from "./defense";
@@ -37,6 +37,13 @@ function playerName(player?: Player) {
 }
 
 const positions = ["1","2","3","4","5","6","7","8","9"];
+
+// Keep the destination readable even when a finger covers the highlighted cap.
+export function capTargetName(position:string | undefined, fielders:DefenseEditorProps["fielders"]) {
+  if (!position || !positions.includes(position)) return "";
+  const player=fielders[position];
+  return [fieldName(position),player && (playerName(player) || "未登録")].filter(Boolean).join("　");
+}
 
 // The same modal and controls serve the starting order and an in-game change.
 // Only the caller decides how a draft is recorded when it is confirmed.
@@ -125,7 +132,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
             type={onChoose ? "button" : undefined} role={onChoose ? undefined : "img"}
             {...drag?.bind({position})} data-cap-over={drag?.over===position || undefined}
             data-defense-position={position} data-changed={changed || undefined} data-vacant={showVacant && !player || undefined}
-            aria-pressed={onChoose ? selected === position : undefined}
+            aria-pressed={onChoose ? !drag?.ghost && selected === position : undefined}
             aria-label={[position + " " + positionName(position), battingOrders?.[position] ? battingOrders[position] + "番" : "", name, showVacant && !player ? "未配置" : "", incoming ? "控えから出場" : ""].filter(Boolean).join("　")}
             style={{left: x / 1254 * 100 + "%", top: y / 1380 * 100 + "%"}}
             onClick={onChoose ? () => onChoose(position) : undefined}>
@@ -214,6 +221,7 @@ export function DefenseEditor({
     onChange({selected:"", changes:changes.slice(0, -1)});
   }
 
+  const destination=capTargetName(drag.over,fielders);
   const hint = "帽子をドラッグして守備交代、タップで選手を確認";
   const dirty = changes.length > 0;
   return <PositionDialog team={team} live title={(team === "own" ? "自チーム" : "相手チーム") + "の守備交代"}
@@ -246,7 +254,7 @@ export function DefenseEditor({
         </div>
       </div>
       {error ? <div role="alert" className="setup-hint defense-error">{error}</div>
-        : <div className="setup-hint" role="status"><span>{hint}</span></div>}
+        : <div className="setup-hint" role="status" data-destination={!!destination || undefined}><span>{destination || hint}</span></div>}
       <div className="setup-bench-head">
         <div className="roster-switch" role="group" aria-label="交代する選手">
           <button type="button" aria-pressed={!active} onClick={() => {setHighlight({}); setActive(false);}}>控え <small>{bench.length}</small></button>
