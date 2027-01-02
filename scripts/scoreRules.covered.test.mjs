@@ -2405,7 +2405,7 @@ for (const slot of [0, 2]) {
   assert.deepEqual([initial.game.currentBatterJerseyNumber, initial.game.currentPitcherJerseyNumber,
     initial.game.currentOpponentBatterJerseyNumber, initial.game.currentOpponentPitcherJerseyNumber], ["","","",""]);
 
-  // Try each two-part assignment and complete the same three players as the lesson.
+  // Follow the lesson: complete all three fields, then leave the second player open.
   const { tapBoard, tapReserve } = await importTypeScript("src/lineupTaps.ts");
   const rows = clone(initial.ownOrder);
   const newSlot = rows.findIndex((p,i) => i >= 9 && blank(p));
@@ -2423,25 +2423,25 @@ for (const slot of [0, 2]) {
       draft = result.rows ?? draft;
       pick = result.next;
     };
-    tap({slot:0}); tap({pos:"1"});
-    assert.ok(!draft[0].name && !draft[0].jerseyNumber && draft[0].positionNumber === "1");
-    tap({pos:"8"}); tap("practice-10");
-    assert.ok(draft.slice(9).some(p => p.positionNumber === "8" && p.name === "あおい"));
-    tap({slot:1}); tap({slot:0}); tap(practiceNewPlayerId);
-    assert.equal(draft[0].rowId,practiceNewPlayerId);
+    tap({slot:0}); tap({pos:"1"}); tap("practice-10");
+    assert.deepEqual([draft[0].name,draft[0].positionNumber],["あおい","1"]);
+    tap({slot:1}); tap({pos:"8"});
+    assert.ok(!draft[1].name && !draft[1].jerseyNumber && draft[1].positionNumber === "8");
+    tap(practiceNewPlayerId);
+    assert.equal(draft[1].rowId,practiceNewPlayerId);
     pick = {reserveId:"practice-11"}; tap({slot:2});
     assert.equal(draft[2].positionNumber,"");
     tap({pos:"3"});
     const ready = completePracticeLineup(draft);
     assert.deepEqual(ready.slice(0,3),draft.slice(0,3));
-    ready[0] = {...ready[0], jerseyNumber:"3", name:"そら"};
+    ready[1] = {...ready[1], jerseyNumber:"3", name:"そら"};
     return ready;
   }
   const filled = practiceOrder({jerseyNumber:"3"});
   assert.deepEqual(practiceOrder({jerseyNumber:"", name:"そら"}),filled);
   assert.deepEqual(practiceOrder({jerseyNumber:"3", name:"そら"}),filled);
   assert.deepEqual(filled.slice(0,3).map(p => [p.jerseyNumber, p.positionNumber]),
-    [["3","1"],["5","8"],["10","3"]]);
+    [["5","1"],["3","8"],["10","3"]]);
   assert.deepEqual(filled.slice(0,9).map(p => p.positionNumber).sort().join(""), "123456789");
   assert.deepEqual(filled.slice(0,9).map(p => p.rowId).sort(), rows.slice(9).filter(p => !blank(p) && p.rowId !== reserve.rowId).map(p => p.rowId).sort());
   assert.equal(new Set(filled.map(p => p.rowId)).size, 21);
@@ -2459,9 +2459,9 @@ for (const slot of [0, 2]) {
   assert.deepEqual([s.ownOrder[5],s.ownOrder[7]].map(p => [p.name,p.positionNumber]), [["りく","6"],["つばさ","4"]]);
   assert.deepEqual(s.ownOrder.slice(9), reordered.ownOrder.slice(9));
   assert.deepEqual(s.ownOrder.slice(0,4).map(p => [p.battingOrder,p.name,p.jerseyNumber,p.positionNumber]),
-    [["1","ゆう","2","2"],["2","そら","3","1"],["3","あおい","5","8"],["4","ひなた","10","3"]]);
+    [["1","ゆう","2","2"],["2","あおい","5","1"],["3","そら","3","8"],["4","ひなた","10","3"]]);
   assert.equal(s.game.currentBatterJerseyNumber, "2");
-  assert.equal(s.game.currentPitcherJerseyNumber, "3");
+  assert.equal(s.game.currentPitcherJerseyNumber, "5");
   assert.ok(s.opponentOrder.every(blank));
   assert.ok(!s.lineupChanges?.length);
   s.game.gameStarted = true;
@@ -2483,7 +2483,7 @@ for (const slot of [0, 2]) {
   assert.equal(rules.formatPlateMemo(runner), "");
   assert.equal(rules.formatPlateMemo(batter), "1回: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
   assert.equal(s.plate.memo, undefined);
-  assert.deepEqual([runner.jerseyNumber, batter.playerName], ["2","そら"]);
+  assert.deepEqual([runner.jerseyNumber, batter.playerName], ["2","あおい"]);
   firstInning.push(snapshotState(s));
   const ground = applyFieldOut(s, "batter", "3A", "first");
   s = confirmLoggedPlate(applyFieldOut(ground, "third", "3-2 T.O", "home"));
@@ -2500,14 +2500,14 @@ for (const slot of [0, 2]) {
   assert.equal(changes.fielders["9"].name, "なぎ");
   assert.equal(s.ownOrder[6].name, "ひかる");
   s = changes.next;
-  assert.equal(s.game.currentPitcherJerseyNumber, "5");
+  assert.equal(s.game.currentPitcherJerseyNumber, "3");
   assert.deepEqual(s.ownOrder.slice(0,4).map(p => [p.jerseyNumber, p.positionNumber]),
-    [["2","2"],["3","8"],["5","1"],["10","3"]]);
+    [["2","2"],["5","8"],["3","1"],["10","3"]]);
   assert.deepEqual(s.ownOrder.slice(6,9).map(p => [p.jerseyNumber,p.positionNumber]),
     [["15","7"],["4","4"],["14","9"]]);
   assert.deepEqual(fieldEditor.availableBench(s,"own").filter(p => !blank(p)).map(p => p.name), ["ひかる"]);
   assert.deepEqual(s.lineupChanges.map(c => [c.slot,c.before.jerseyNumber,c.after.jerseyNumber,c.defense.pitch]),
-    [[2,"3","3",0],[3,"5","5",0],[7,"9","15",0]]);
+    [[2,"5","5",0],[3,"3","3",0],[7,"9","15",0]]);
 
   // The unknown leadoff hitter doubles to right, then tries to score on a single.
   firstInning.push(snapshotState(s));

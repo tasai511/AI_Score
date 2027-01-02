@@ -285,10 +285,10 @@ function OrderBoard(props: ViewProps & {
     if (locked) return;
     // The lesson uses the same controls and validation as a regular game.
     const practice = {
-      chooseFirst: ["slot:0","firstPosition"], firstPosition: ["pos:1","chooseCenter"],
-      chooseCenter: ["pos:8","centerPlayer"], centerPlayer: ["reserve:practice-10","centerSlot"],
-      centerSlot: ["slot:1","resumeFirst"], resumeFirst: ["slot:0","firstPlayer"],
-      firstPlayer: ["reserve:"+practiceNewPlayerId,"thirdPlayer"],
+      chooseFirst: ["slot:0","firstPosition"], firstPosition: ["pos:1","firstPlayer"],
+      firstPlayer: ["reserve:practice-10","centerSlot"],
+      centerSlot: ["slot:1","chooseCenter"], chooseCenter: ["pos:8","centerPlaced"],
+      centerPlayer: ["reserve:"+practiceNewPlayerId,"thirdPlayer"],
       thirdSlot: ["slot:2","thirdPosition"],
       thirdPosition: ["pos:3","starterTab"], orderSecond: ["pos:4","orderShort"], orderShort: ["pos:6","confirmOrder"],
       lateSlot: ["slot:0","lateCenter"], lateCenter: ["pos:8","confirmLate"]
@@ -412,7 +412,7 @@ function OrderBoard(props: ViewProps & {
     return <>
       <label className="jersey-field"><span aria-hidden="true">#</span><input className={"order-jersey"+(dup.has(p.jerseyNumber)?" is-invalid":"")} inputMode="numeric" data-long={p.jerseyNumber.length>=3||undefined}
         autoComplete="off" enterKeyHint="done" aria-label={label+"の背番号"}
-        disabled={(directInfo || !starter) && !canAdd && !nameOf(p)}
+        disabled={practiceStep==="completePlayer" || ((directInfo || !starter) && !canAdd && !nameOf(p))}
         ref={!starter && i===spare ? benchEnd : undefined}
         value={pending ? typing.value : p.jerseyNumber}
         onFocus={()=>{if (props.focusSlot == null) clear();setTyping({index:i,value:p.jerseyNumber});}}
@@ -425,7 +425,7 @@ function OrderBoard(props: ViewProps & {
             props.practiceReady?.(value === props.practiceNumber);
           }
           if (practiceStep==="lateEntry") props.updateOrderValue(team,p.rowId,"jerseyNumber",value);
-          if (practiceStep==="roster" || practiceStep==="completePlayer") {
+          if (practiceStep==="roster") {
             // Validate the highlighted row immediately, including edits before blur.
             stage(rows.map((row,j)=>i===j ? {...row,jerseyNumber:value} : row),"number-"+i);
           }
@@ -433,7 +433,7 @@ function OrderBoard(props: ViewProps & {
         onKeyDown={e=>{if(e.key==="Enter" && !e.nativeEvent.isComposing)e.currentTarget.blur();}}
         onBlur={e=>{setTyping(undefined);editNumber(i,e.currentTarget.value);}}/></label>
       <input className="order-name" data-long={p.name.length>=4||undefined} autoComplete="off" aria-label={label+"の名前"} value={p.name}
-        disabled={!canAdd && !nameOf(p)} placeholder="名前"
+        disabled={practiceStep==="roster" || (!canAdd && !nameOf(p))} placeholder="名前"
         onFocus={()=>{setNotice("");if(props.focusSlot == null)setPick(undefined);if(!starter && !played && !pos)setEditingReserve(i);}}
         onChange={e=>editName(i,e.target.value)}
         onKeyDown={e=>{if(e.key==="Enter" && !e.nativeEvent.isComposing)e.currentTarget.blur();}}

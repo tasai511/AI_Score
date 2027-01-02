@@ -17,19 +17,19 @@ const intro = {
 
 const steps = {
   addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "まずは名簿に登録", `練習用の名簿には${practiceRosterSize}人います。「＋ 追加」をタップして、${practiceRosterSize + 1}人目を追加しましょう。`],
-  roster: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"]`, "背番号か名前だけでも登録できます", "背番号「3」か名前「そら」のどちらかを入力して、「次へ」をタップしましょう。"],
-  chooseFirst: ['.setup-starters [data-slot="1"]', "登録した選手は控えに入ります", "オーダーは打順・守備・選手の3点セットです。まず、左の打順表で「1番」をタップしましょう。"],
-  firstPosition: ['[data-defense-position="1"]', "1番打者はピッチャー", "3つのうち2つが分かれば配置できます。ピッチャーの帽子「1」をタップしましょう。"],
-  chooseCenter: ['[data-defense-position="8"]', "1番の選手は後で決めましょう", "灰色の帽子に打順が付きました。次は守備から。センターの帽子「8」をタップしましょう。"],
-  centerPlayer: ['[data-roster-id="practice-10"]', "センターはあおい", "打順が分からなくても、守備と選手で配置できます。控えの「あおい」をタップしましょう。"],
-  centerSlot: ['.setup-starters [data-slot="2"]', "あおいの打順が分かりました", "左の打順表で「2番」をタップしましょう。センターの帽子に打順が付きます。"],
-  resumeFirst: ['.setup-starters [data-slot="1"]', "1番の選手を決めましょう", "オレンジの枠は、まだ分からない情報です。先ほど選手を空けておいた「1番」をタップしましょう。"],
-  firstPlayer: [`[data-roster-id="${practiceNewPlayerId}"]`, "1番のピッチャーはそら", "控えから、最初に登録した選手（背番号「3」または「そら」）をタップしましょう。"],
+  roster: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"] .order-jersey`, "背番号だけ登録しましょう", "背番号に「3」を入力して、「次へ」をタップしましょう。名前はあとから入力します。"],
+  chooseFirst: ['.setup-starters [data-slot="1"]', "控えからオーダーに配置していきます", "オーダーは打順・守備・選手の3点セットですが、どの順番で指定しても配置できます。\nまずは打順から配置する方法をやってみます。\n左の打順表で「1番」をタップしましょう。"],
+  firstPosition: ['[data-defense-position="1"]', "1番打者はピッチャー", "今回は打順・守備・選手の3つをすべて指定します。次は守備です。ピッチャーの帽子「1」をタップしましょう。"],
+  firstPlayer: ['[data-roster-id="practice-10"]', "1番のピッチャーはあおい", "最後に、控えから「あおい」をタップしましょう。これで打順・守備・選手がそろいます。"],
+  centerSlot: ['.setup-starters [data-slot="2"]', "今度は打順と守備だけで配置します", "まだ選手が分からないときの練習です。左の打順表で「2番」をタップしましょう。"],
+  chooseCenter: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。選手はまだ選びません。"],
+  centerPlaced: ['.setup-starters [data-slot="2"]', "選手が未定でも配置できました", "2番の守備がセンターになりました。オレンジの枠は未入力の項目です。「次へ」をタップしましょう。"],
+  centerPlayer: [`[data-roster-id="${practiceNewPlayerId}"]`, "2番の背番号が分かりました", "控えから、最初に登録した背番号「3」の選手をタップしましょう。"],
   thirdPlayer: ['[data-order-row="practice-11"] .reserve-up', "今度は選手から", "控えの「ひなた」の左にある上矢印をタップしましょう。背番号や名前の欄は編集に使います。"],
   thirdSlot: ['.setup-starters [data-slot="3"]', "3番打者はひなた", "守備が分からなくても、選手と打順で配置できます。「3番」をタップしましょう。"],
   thirdPosition: ['[data-defense-position="3"]', "ひなたの守備はファースト", "ファーストの帽子「3」をタップしましょう。この練習では、残りの6人を自動で配置します。"],
   starterTab: ['.roster-switch button:nth-child(2)', "スタメンの情報を補いましょう", "配置した選手の名前や背番号は、後から入力できます。下の「スタメン」をタップしましょう。"],
-  completePlayer: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"]`, "1番の背番号と名前を確認", "背番号「3」と名前「そら」がそろうように空欄を埋めて、「次へ」をタップしましょう。"],
+  completePlayer: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"] .order-name`, "2番の選手の名前が分かりました", "背番号「3」の選手の名前に「そら」と入力して、「次へ」をタップしましょう。"],
   swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "4番を1番に繰り上げよう", "左端の「4」のつまみを1番までドラッグして、ゆうを差し込みましょう。"],
   orderSecond: ['[data-defense-position="4"]', "セカンドとショートを入れ替えよう", "セカンドの帽子「4」をタップしましょう。"],
   orderShort: ['[data-defense-position="6"]', "次はショート", "ショートの帽子「6」をタップすると、2人の守備が入れ替わります。打順も、左のリストで2人を順にタップすると入れ替えられます。"],
@@ -136,7 +136,7 @@ const steps = {
 } satisfies Record<string, Instruction>;
 
 export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "firstPosition" | "chooseCenter" | "centerPlayer" | "centerSlot" |
-  "resumeFirst" | "firstPlayer" | "thirdPlayer" | "thirdSlot" | "thirdPosition" | "starterTab" | "completePlayer" |
+  "centerPlaced" | "firstPlayer" | "thirdPlayer" | "thirdSlot" | "thirdPosition" | "starterTab" | "completePlayer" |
   "swap" | "orderSecond" | "orderShort" | "confirmOrder" | "opponent" | "order" |
   "lateOpponent" | "lateEntry" | "lateSlot" | "lateCenter" | "confirmLate" | "output";
 export type OutputLesson = "explain" | "note" | "editCell" | "reviewCorrection" | "pdf" | "finish";
@@ -189,7 +189,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
         if (defense.count === 1) return defense.selected ? "selectReserve" : "selectLeft";
         return "confirmDefense";
       }
-      if (state.game.currentPitcherJerseyNumber !== "5" || state.ownOrder[6].rowId !== practiceSubstitute.rowId) return "defense";
+      if (state.game.currentPitcherJerseyNumber !== "3" || state.ownOrder[6].rowId !== practiceSubstitute.rowId) return "defense";
       if (!pending) return "rightHit";
       return runners.second ? "saveDouble" : "double";
     case 4:
@@ -651,7 +651,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     <aside className="lesson-coach" hidden={waiting} ref={box} aria-label="チュートリアル">
       <header><span>{introTab ? `試合の流れ　${Object.keys(intro).indexOf(introTab)+1} / 3` : `練習　${order.indexOf(step)+1}`}</span>
         <button type="button" onClick={onExit}>練習をやめる</button></header>
-      <div aria-live="polite">{!waiting && <><strong>{title}</strong><p>{pdfError || message}</p></>}</div>
+      <div aria-live="polite">{!waiting && <><strong>{title}</strong><p style={step==="chooseFirst" ? {whiteSpace:"pre-line"} : undefined}>{pdfError || message}</p></>}</div>
       {onNext && <button className="lesson-next" type="button" disabled={!nextReady}
         onPointerDown={event => { if (editing) event.preventDefault(); }}
         onClick={() => { (document.activeElement as HTMLElement)?.blur(); onNext(); }}>{introTab === "output" ? "練習を始める" : "次へ"}</button>}

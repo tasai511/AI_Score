@@ -1236,11 +1236,11 @@ export function App() {
   // Native modal dialogs make siblings inert. Keep the practice coach in the active dialog.
   const lessonElement = lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryHit={retryHit} retryFoulCatch={retryFoulCatch} onExit={leaveGame}
         nextReady={lesson === "lateEntry" ? firstOpponent?.jerseyNumber === practiceLeadoffNumber && firstOpponent.name.trim() === "はる"
-          : lesson === "roster" ? !!(practiceNumber || practiceName) && (!practiceNumber || practiceNumber === "3") &&
-            (!practiceName || practiceName === "そら")
+          : lesson === "roster" ? practiceNumber === "3" && !practiceName
           : lesson !== "completePlayer" || (practiceNumber === "3" && practiceName === "そら")}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("chooseFirst")
+          : lesson === "centerPlaced" ? () => setOrderLesson("centerPlayer")
           : lesson === "completePlayer" ? () => setOrderLesson("swap")
           : lesson === "lateEntry" ? () => setOrderLesson("lateSlot")
           : lesson === "note" ? () => setOutputLesson("editCell") : undefined}
@@ -2196,7 +2196,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v250</small>
+      <small className="app-version">v251</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
