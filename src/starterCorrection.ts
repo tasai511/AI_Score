@@ -32,7 +32,8 @@ export function getStarters(record: GameRecord, team: TeamKey): Player[] {
   return [...order, ...live.filter(p => !order.some(old => old.rowId === p.rowId))].map((p, i) => ({
     ...(live.find(row => row.rowId === p.rowId) ?? p),
     battingOrder: i < 9 ? String(i + 1) : "",
-    positionNumber: i < 9 ? p.positionNumber : ""
+    // A player added only after first pitch did not start at their live position.
+    positionNumber: i < order.length ? p.positionNumber : ""
   }));
 }
 
@@ -129,7 +130,9 @@ export function opponentRegistration(state: AppState, player: Player, jersey: st
   const pitcher = rows.some(p => p.positionNumber === "1") ? "" :
     team === "own" ? state.game.currentPitcherJerseyNumber : state.game.currentOpponentPitcherJerseyNumber;
   const number = jersey || player.jerseyNumber;
-  const field = player.positionNumber || position || (pitcher && number === pitcher ? "1" : "");
+  const fieldOnly = rows.slice(9).find(p => p.positionNumber &&
+    (number && p.jerseyNumber ? p.jerseyNumber === number : p.positionNumber === position));
+  const field = player.positionNumber || position || fieldOnly?.positionNumber || (pitcher && number === pitcher ? "1" : "");
   const pendingPlayers = [...pendingFielders(state, team)];
   const byNumber = number ? pendingPlayers.find(([,p]) => number === p.jerseyNumber) : undefined;
   const pending = field ? pendingPlayers.find(([,p]) => field === p.positionNumber) : byNumber;
@@ -144,15 +147,17 @@ export function opponentRegistration(state: AppState, player: Player, jersey: st
   const unnumberedSub = !!active?.playerRowId && !active.jerseyNumber;
   const incomingNumber = unnumberedSub ? jersey || player.jerseyNumber : active?.jerseyNumber;
   const selectedNumber = (active?.playerRowId && player.jerseyNumber ? incomingNumber : number) ||
-    active?.jerseyNumber || (selectedPosition === "1" ? pitcher : "");
-  const benchId = selectedNumber && !active?.playerRowId && canRegisterStarter(state, team, player.rowId)
-    ? starterBench(state, team).find(p => p.jerseyNumber === selectedNumber)?.rowId : undefined;
+    active?.jerseyNumber || fieldOnly?.jerseyNumber || (selectedPosition === "1" ? pitcher : "");
+  const benchId = (selectedNumber || fieldOnly) && !active?.playerRowId && canRegisterStarter(state, team, player.rowId)
+    ? starterBench(state, team).find(p => fieldOnly ? p.rowId === fieldOnly.rowId : p.jerseyNumber === selectedNumber)?.rowId : undefined;
   const target = active?.playerRowId ? rows.find(p => p.rowId === active.playerRowId) : player;
   let warning = "";
   if (needsPosition) warning = "交代した選手の守備位置が分かってから登録してください。";
   else if (selectedNumber && others.some(p => p.rowId !== active?.playerRowId && p.rowId !== benchId && p.jerseyNumber === selectedNumber))
     warning = "この背番号はすでに登録されています。";
-  else if (selectedPosition && (!/^[1-9]$/.test(selectedPosition) || others.some(p => p.positionNumber === selectedPosition)))
+  else if (fieldOnly && selectedPosition !== fieldOnly.positionNumber)
+    warning = "この選手は守備位置" + fieldOnly.positionNumber + "です。";
+  else if (selectedPosition && (!/^[1-9]$/.test(selectedPosition) || others.some(p => p.rowId !== benchId && p.positionNumber === selectedPosition)))
     warning = "この守備位置はすでに登録されています。";
   else if (pitcher && selectedNumber && selectedPosition && (selectedPosition === "1") !== (selectedNumber === pitcher))
     warning = "現在のピッチャーは背番号" + pitcher + "です。";
@@ -188,7 +193,11 @@ function linkDefense(record: GameRecord, history: AppState[], team: TeamKey, cur
   const first = firstAssignment(record.state, team, pendingId);
   const initial = first.before.positionNumber;
   const original = getStarters(record, team);
-  const starters = original.map((p,i) => i === slot ? { ...p, positionNumber:initial } : p);
+  // A named starter may have been known only by position. Resolve that
+  // original identity before following the substitute(s) in this lineage.
+  const known = original.findIndex((p,i) => i >= 9 && p.rowId === first.before.playerRowId);
+  const opening = known >= 9 ? exchangePlayers(original, slot, known) : original;
+  const starters = opening.map((p,i) => i === slot ? { ...p, positionNumber:initial } : p);
   const people = new Map(starters.map(p => [p.rowId,p]));
   const pitcherKey = own ? "currentPitcherJerseyNumber" : "currentOpponentPitcherJerseyNumber";
   const batterKey = own ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber";
@@ -328,7 +337,7 @@ function refreshPitcherAttribution(result: RevisedGame, team: TeamKey,
     const laterSnapshot=(frame.lineupChanges??[]).some(c=>c.team===team && c.at===at && (c.defense?.pitch??0)>pitch);
     if(upcoming && laterSnapshot) return numberFor(upcoming.before, number);
     const pending=[...pendingFielders(frame,team).values()].find(p=>p.positionNumber==="1");
-    const arm=frame[key].slice(0,9).find(p=>p.positionNumber==="1");
+    const arm=frame[key].find(p=>p.positionNumber==="1");
     const fallback = arm?.jerseyNumber || frame.game[pitcherKey] || number;
     return pending ? numberFor(pending, fallback) : fallback;
   }
@@ -379,7 +388,10 @@ export function registerStarterFromBench(record: GameRecord, team: TeamKey, rowI
   const player = starterBench(state, team).find(p => p.rowId === benchId);
   if (!current || !player || !canRegisterStarter(state, team, rowId))
     return { record, history, conflict: "登録できる選手を選び直してください。" };
-  const reg = opponentRegistration(state, current, player.jerseyNumber, position, team);
+  if (player.positionNumber && (current.positionNumber || position) &&
+      (current.positionNumber || position) !== player.positionNumber)
+    return { record, history, conflict:"この選手は守備位置" + player.positionNumber + "です。" };
+  const reg = opponentRegistration(state, current, player.jerseyNumber, position || player.positionNumber, team);
   if (reg.warning) return { record, history, conflict: reg.warning };
   if (reg.benchId && reg.benchId !== benchId)
     return { record, history, conflict: "この守備位置の選手は背番号" + reg.selectedNumber + "です。" };
@@ -402,12 +414,18 @@ export function registerOpponentPlayer(record: GameRecord, rowId: string, jersey
   const { selectedNumber: number, selectedPosition: field, warning, pendingId, benchId } =
     opponentRegistration(record.state, current, jersey, position, team);
   if (warning) return unchanged;
-  if (benchId) return registerStarterFromBench(record, team, rowId, benchId, field, history);
+  if (benchId) {
+    // A position-only starter may have been entered by name. Preserve both
+    // their identity and the number just learned at the plate.
+    if (number && !record.state[key].find(p => p.rowId === benchId)?.jerseyNumber)
+      return fillOpeningSlot(record, team, rowId, benchId, field, number, history);
+    return registerStarterFromBench(record, team, rowId, benchId, field, history);
+  }
   if (pendingId && !current.positionNumber) {
     // If a rostered starting pitcher was replaced before the first trip to
     // the plate, the preceding number identifies the starter, not the relief.
     const first = firstAssignment(record.state, team, pendingId).before;
-    const arm = first.jerseyNumber && canRegisterStarter(record.state, team, rowId) &&
+    const arm = !first.playerRowId && first.jerseyNumber && canRegisterStarter(record.state, team, rowId) &&
       record.state[key].slice(9).find(p => p.jerseyNumber === first.jerseyNumber);
     const linked = arm
       ? fillOpeningSlot(record, team, rowId, arm.rowId, first.positionNumber, first.jerseyNumber, history)
@@ -438,11 +456,10 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
     return { conflict: "訂正前の選手が見つかりません。オーダーを開き直してください。" };
   }
   const unique = (values: string[]) => new Set(values.filter(Boolean)).size === values.filter(Boolean).length;
-  if (!unique(rows.map(p => p.jerseyNumber)) || !unique(rows.slice(0,9).map(p => p.positionNumber))) {
+  if (!unique(rows.map(p => p.jerseyNumber)) || !unique(rows.map(p => p.positionNumber))) {
     return { conflict: "背番号、守備位置の重複を確認してください。" };
   }
-  rows = rows.map((p,i) => ({ ...p, battingOrder: i < 9 ? String(i+1) : "",
-    positionNumber: i < 9 ? p.positionNumber : "" }));
+  rows = rows.map((p,i) => ({ ...p, battingOrder: i < 9 ? String(i+1) : "" }));
 
   // Assign the replacement by batting slot, never by the new batting order of
   // the old player. Bench players who actually came in keep their own identity.
@@ -470,7 +487,7 @@ export function correctStarters(record: GameRecord, team: TeamKey, rows: Player[
     const player = result.record.state[key][index];
     result = linkDefense(result.record, result.history, team, player, id, "");
   }
-  if (!unique(result.record.state[key].slice(0,9).map(p=>p.positionNumber))) {
+  if (!unique(result.record.state[key].map(p=>p.positionNumber))) {
     return { conflict:"交代後の守備位置が重複します。守備交代の記録を確認してください。" };
   }
   return refreshPitcherAttribution(result,team);
@@ -502,8 +519,11 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
     if (cached) return cached.order;
     let order = before.map((p, i) => {
       const next = replacements.get(p.rowId) ?? p;
+      const priorPosition = roster.original.find(r => r.rowId === p.rowId)?.positionNumber;
+      const fieldOnly = next.battingOrder ? "" : next.rowId === p.rowId && priorPosition !== p.positionNumber
+        ? p.positionNumber : next.positionNumber;
       return { ...next, battingOrder: i < 9 ? String(i+1) : "",
-        positionNumber: i < 9 ? rows[i].positionNumber : "" };
+        positionNumber: i < 9 ? rows[i].positionNumber : fieldOnly };
     });
     // Added reserves must also be available after a rewind.
     for (const p of rows) if (!order.some(row => row.rowId === p.rowId)) order.push({ ...p });
@@ -561,7 +581,7 @@ function rewriteRecord(record: GameRecord, team: TeamKey, history: AppState[], r
     return batterRecord({ ...next, positionNumber });
   }
 
-  const oldPitcher = starters.find(p => p.positionNumber === "1");
+  const oldPitcher = roster.original.find(p => p.positionNumber === "1");
   const newPitcher = rows.find(p => p.positionNumber === "1")?.jerseyNumber ?? "";
   const fillingPitcher = edit?.field === "positionNumber" && rows.some(p => p.rowId === edit.rowId && p.positionNumber === "1");
   const pitcherChanges = (record.state.lineupChanges ?? []).filter(c => c.team === team && c.after.positionNumber === "1");
@@ -695,7 +715,7 @@ export function correctCurrentOrder(record: GameRecord, team: TeamKey, rows: Pla
   const unique = (values: string[]) => new Set(values.filter(Boolean)).size === values.filter(Boolean).length;
   if (rows.length < 9 || ids.size !== rows.length || record.state[key].some(p => !ids.has(p.rowId)))
     return { conflict: "訂正前の選手が見つかりません。オーダーを開き直してください。" };
-  rows = rows.map((p, i) => ({ ...p, battingOrder: i < 9 ? String(i + 1) : "", positionNumber: i < 9 ? p.positionNumber : "" }));
+  rows = rows.map((p, i) => ({ ...p, battingOrder: i < 9 ? String(i + 1) : "" }));
   if (!unique(rows.map(p => p.jerseyNumber)) || !unique(rows.map(p => p.positionNumber)))
     return { conflict: "背番号、守備位置の重複を確認してください。" };
 
@@ -760,7 +780,10 @@ export function correctCurrentOrder(record: GameRecord, team: TeamKey, rows: Pla
     }
     groups.push([...slots]);
   }
-  if (!groups.length && rows.length === record.state[key].length) return { record, history };
+  const fieldOnly = new Map(rows.slice(9).map(p => [p.rowId, p.positionNumber]));
+  const priorFields = new Map(record.state[key].slice(9).map(p => [p.rowId, p.positionNumber]));
+  const changedField = [...fieldOnly].some(([id,pos]) => (priorFields.get(id) || "") !== pos);
+  if (!groups.length && !changedField && rows.length === record.state[key].length) return { record, history };
 
   const scopes = groups.map(slots => {
     // A person can leave and later return. Only the last stint is editable
@@ -801,8 +824,13 @@ export function correctCurrentOrder(record: GameRecord, team: TeamKey, rows: Pla
     for (const p of [...order.slice(9), ...order.slice(0,9), ...rows]) {
       if (onField.has(p.rowId)) continue;
       onField.add(p.rowId);
-      revised.push({ ...p, battingOrder: "", positionNumber: "" });
+      const oldPosition = p.battingOrder ? "" : p.positionNumber;
+      const positionNumber = priorFields.get(p.rowId) === oldPosition && fieldOnly.has(p.rowId)
+        ? fieldOnly.get(p.rowId)! : oldPosition;
+      revised.push({ ...p, battingOrder: "", positionNumber });
     }
+    if (!unique(revised.map(p => p.positionNumber)))
+      conflict = "以前の守備位置と重複します。該当する打席からオーダーを修正してください。";
     return revised;
   }
 
@@ -885,5 +913,5 @@ export function correctCurrentOrder(record: GameRecord, team: TeamKey, rows: Pla
       return arm?.jerseyNumber ?? "";
   }
   if (conflict) return { conflict };
-  return mound ? refreshPitcherAttribution(result,team,correctedPitcher) : result;
+  return mound || changedField ? refreshPitcherAttribution(result,team,correctedPitcher) : result;
 }

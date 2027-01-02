@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, type PointerEvent } from "react";
 import { formatJerseyNumber } from "./scoreRules";
 import { positionNames } from "./StarterPicker";
 import type { Player } from "./types";
@@ -8,7 +8,7 @@ export const nameOf = (p: Player) => [formatJerseyNumber(p.jerseyNumber),p.name.
 export const positionName = (pos: string) => positionNames[Number(pos)] || "";
 export const occupied = (p: Player) => !!(nameOf(p) || p.positionNumber);
 // More separation between the bases on the narrow half-width field.
-// The artwork and the drag targets use the same 1254 x 1380 coordinate space.
+// The artwork and the tap targets use the same 1254 x 1380 coordinate space.
 export const compactPoints: Points = {
   "position-8": {x:627,y:171}, "position-7": {x:227,y:286}, "position-9": {x:1027,y:286},
   "position-6": {x:388,y:565}, "position-4": {x:866,y:565},
@@ -25,13 +25,28 @@ export function battingIndexAt(y:number, top:number, rowHeight:number) {
   return index>=0 && index<9 ? index : -1;
 }
 
-// A blank slot can also be a placement target during a game. Only filled rows can start a drag.
-export function BattingStrip({rows,selected=-1,target=-1,allowEmpty=false,capTarget,onPick,onInsert,move,onPreview}: {
-  rows: Player[]; selected?: number; target?: number; allowEmpty?:boolean; capTarget?:string;
+// Incomplete players keep their known information. Highlight the missing cell
+// only, and leave a fully empty row undisturbed for the next assignment.
+function MissingCell({kind}: {kind:"position" | "name" | "player"}) {
+  const position=kind==="position";
+  return <span className={"strip-missing "+(position ? "missing-position" : "missing-name")} aria-hidden="true">
+    {kind!=="name" && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      {position
+        ? <path d="M4 15v-3.5a8 8 0 0 1 16 0V15M12 3V2m-3 12V10q0-5 3-6 3 1 3 6v4M4 15q8-2.5 16 0l2 4.5q0 1-1 1Q12 18 3 20.5q-1 0-1-1Z"/>
+        : <><circle cx="12" cy="8" r="4"/><path d="M4 20a8 7 0 0 1 16 0"/></>}
+    </svg>}
+    {kind==="name" ? "名前" : kind==="player" ? "未定" : null}
+  </span>;
+}
+
+// A tap selects a batting slot. Only a vertical drag inserts a player.
+export function BattingStrip({rows,selected=-1,allowEmpty=true,onPick,onInsert,move,onPreview}: {
+  rows: Player[]; selected?: number; allowEmpty?:boolean;
   move?: BattingMove; onPreview?: (move?:BattingMove)=>void;
   onPick?: (i:number)=>void; onInsert?: (from:number,to:number)=>void;
 }) {
-  const drag = useRef<{id:number; index:number; x:number; y:number; moved:boolean; last:number} | null>(null);
+  const drag = useRef<{id:number; index:number; y:number; moved:boolean; last:number} | null>(null);
   const ignoreClick = useRef(false);
   function cancel() {
     if (!drag.current) return;
@@ -53,7 +68,7 @@ export function BattingStrip({rows,selected=-1,target=-1,allowEmpty=false,capTar
   function track(e:PointerEvent<HTMLButtonElement>) {
     const start = drag.current;
     if (!start || start.id!==e.pointerId) return;
-    if (!start.moved && Math.hypot(e.clientX-start.x,e.clientY-start.y)<5) return;
+    if (!start.moved && Math.abs(e.clientY-start.y)<10) return;
     const r=e.currentTarget.getBoundingClientRect();
     const to=e.clientX<r.left || e.clientX>=r.right ? -1 :
       battingIndexAt(e.clientY,r.top-start.index*r.height,r.height);
@@ -65,40 +80,40 @@ export function BattingStrip({rows,selected=-1,target=-1,allowEmpty=false,capTar
     return to;
   }
   return <section className="setup-starters" aria-label={onInsert ? "打順表" : "打順表（固定）"} data-fixed={!onInsert || undefined}>
-    <div className="strip-heading" aria-hidden="true"><span>打</span><span>守</span><span>選手</span></div>
+    <div className="strip-heading" aria-hidden="true"><span>打</span><span>守</span><span>#</span><span>名前</span></div>
     {rows.slice(0,9).map((p,i)=>{
       const filled=occupied(p);
-      const number=formatJerseyNumber(p.jerseyNumber);
+      const number=p.jerseyNumber.trim();
       const name=p.name.trim();
       const pos=positionName(p.positionNumber);
       const content = (
         <span className="strip-content">
-          <b>{i+1}</b><span className="strip-position">{pos ? pos[0] : ""}</span>
-          <span className="strip-player">
-            <span className="strip-jersey">{number}</span>
-            <strong>{name}</strong>
-          </span>
+          <b>{i+1}</b>
+          <span className="strip-position">{pos ? pos[0] : filled && <MissingCell kind="position"/>}</span>
+          <span className="strip-jersey">{number}</span>
+          <strong className="strip-player">{name || (filled && <MissingCell kind={number ? "name" : "player"}/>)}</strong>
         </span>
       );
-      const description = [(i+1)+"番",pos || "守備未定",nameOf(p)||(filled ? "未登録":"空き")].filter(Boolean).join(" ");
+      const description = filled ? [(i+1)+"番",pos || "守備未定",formatJerseyNumber(number),
+        name || (number ? "名前未入力" : "選手未定")].filter(Boolean).join(" ") : (i+1)+"番 空き";
       if (!onPick) return <div key={i} className="strip-row" data-slot={i+1}
         data-filled={filled||undefined} data-selected={selected===i||undefined}
         role="group" aria-label={description}>{content}</div>;
       const moving=move?.to===i;
       const slide=move && (move.to<i && i<=move.previous ? "down" : move.previous<=i && i<move.to ? "up" : undefined);
       return <button type="button" key={i} className="strip-row" data-slot={i+1}
-        data-filled={filled||undefined} data-next={i===target && selected<0 || undefined}
+        data-filled={filled||undefined}
         data-selected={selected===i || undefined}
-        data-moving={moving||undefined} data-cap-over={capTarget==="slot-"+(i+1) || undefined}
+        data-moving={moving||undefined}
         data-slide={slide} data-capturing={move?.from===i || undefined}
-        aria-label={description+(filled ? " 守備位置と名簿を表示" : allowEmpty ? " この打順に登録" : "")}
+        aria-label={description+(!filled && allowEmpty ? " この打順に登録" : "")}
         aria-pressed={selected===i} disabled={!filled && !allowEmpty && move?.from!==i}
         onPointerDown={e=>{
           if (!e.isPrimary || e.button!==0 || drag.current) return;
           ignoreClick.current=false;
           if (!onInsert || !filled) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current={id:e.pointerId,index:i,x:e.clientX,y:e.clientY,moved:false,last:i};
+          drag.current={id:e.pointerId,index:i,y:e.clientY,moved:false,last:i};
         }}
         onPointerMove={track}
         onPointerUp={e=>{

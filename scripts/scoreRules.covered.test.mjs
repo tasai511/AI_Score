@@ -2382,15 +2382,41 @@ for (const slot of [0, 2]) {
   assert.deepEqual([initial.game.currentBatterJerseyNumber, initial.game.currentPitcherJerseyNumber,
     initial.game.currentOpponentBatterJerseyNumber, initial.game.currentOpponentPitcherJerseyNumber], ["","","",""]);
 
-  // Register the tenth player, place two fielders in order and fill the remaining seven.
+  // Try each two-part assignment and complete the same three players as the lesson.
+  const { tapBoard, tapReserve } = await importTypeScript("src/lineupTaps.ts");
   const rows = clone(initial.ownOrder);
   const newSlot = rows.findIndex((p,i) => i >= 9 && blank(p));
   assert.equal(rows[newSlot].rowId, practiceNewPlayerId);
-  Object.assign(rows[newSlot], { name:"そら", jerseyNumber:"3" });
-  const pitcher = rules.assignPosition(rules.exchangePlayers(rows, newSlot, 0), 0, "1");
-  const center = rules.assignPosition(rules.exchangePlayers(pitcher, 9, 1), 1, "8");
-  const filled = completePracticeLineup(center);
-  assert.deepEqual(filled.slice(0,2), center.slice(0,2));
+  rows[newSlot].jerseyNumber = "3";
+  function practiceOrder(info) {
+    let draft = clone(rows), pick;
+    Object.assign(draft[newSlot],info);
+    const tap = target => {
+      const field = Object.fromEntries(draft.filter(p => p.positionNumber).map(p => [p.positionNumber,p]));
+      const result = typeof target === "string"
+        ? tapReserve(draft,field,pick,draft.findIndex(p => p.rowId === target))
+        : tapBoard(draft,field,pick,target,true);
+      assert.ok(!result.error && !result.conflict);
+      draft = result.rows ?? draft;
+      pick = result.next;
+    };
+    tap({slot:0}); tap({pos:"1"});
+    assert.ok(!draft[0].name && !draft[0].jerseyNumber && draft[0].positionNumber === "1");
+    tap({pos:"8"}); tap("practice-10");
+    assert.ok(draft.slice(9).some(p => p.positionNumber === "8" && p.name === "あおい"));
+    tap({slot:1}); tap({slot:0}); tap(practiceNewPlayerId);
+    assert.equal(draft[0].rowId,practiceNewPlayerId);
+    tap({slot:2}); tap("practice-11");
+    assert.equal(draft[2].positionNumber,"");
+    tap({pos:"3"});
+    const ready = completePracticeLineup(draft);
+    assert.deepEqual(ready.slice(0,3),draft.slice(0,3));
+    ready[0] = {...ready[0], jerseyNumber:"3", name:"そら"};
+    return ready;
+  }
+  const filled = practiceOrder({jerseyNumber:"3"});
+  assert.deepEqual(practiceOrder({jerseyNumber:"", name:"そら"}),filled);
+  assert.deepEqual(practiceOrder({jerseyNumber:"3", name:"そら"}),filled);
   assert.deepEqual(filled.slice(0,3).map(p => [p.jerseyNumber, p.positionNumber]),
     [["3","1"],["5","8"],["10","3"]]);
   assert.deepEqual(filled.slice(0,9).map(p => p.positionNumber).sort().join(""), "123456789");
@@ -3111,17 +3137,15 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     files.set("aiscore.game.previous", archived);
     assert.equal(canLoadStartingOrder(edited), false);
     assert.equal(typeof loadStartingOrder(edited), "string");
-    // A pre-v228 order can still be opened and completed. Empty batting
-    // slots stay optional, but a rostered starter needs a fielding position.
-    assert.equal(saveStartingOrder(edited), false);
-    assert.equal(files.has(lineupKey), false);
+    // A batting-only order can be saved and completed later. Keep old arrays readable too.
+    assert.equal(saveStartingOrder(edited), true);
+    assert.equal(loadStartingOrder(edited).rows[0].positionNumber, "");
     files.set(lineupKey, JSON.stringify(edited.ownOrder.slice(0,9)));
     const legacyRows = loadStartingOrder(edited).rows;
     assert.equal(legacyRows[0].name, "山田");
     assert.equal(legacyRows[0].positionNumber, "");
     const paired = {...edited, ownOrder:rules.assignPosition(legacyRows, 0, "3")};
     assert.equal(saveStartingOrder(paired), true);
-    assert.equal(saveStartingOrder(edited), false);
     assert.equal(canLoadStartingOrder(edited), true);
     const saved = files.get(lineupKey);
     assert.deepEqual(JSON.parse(saved), paired.ownOrder.slice(0,9));

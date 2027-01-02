@@ -21,7 +21,7 @@ function withReserves<T extends StateSnapshot>(frame: T, saved: AppState, events
     const i = order.findIndex(p => p.rowId === player.rowId);
     const reserve = { ...player, positionNumber: "", battingOrder: "" };
     if (i < 0) order.push(reserve);
-    else if (i >= 9) order[i] = reserve;
+    else if (i >= 9) order[i] = { ...reserve, positionNumber: order[i].positionNumber };
   }
   return { ...frame, [key]: order };
 }
@@ -45,6 +45,13 @@ function assignFielders<T extends StateSnapshot>(frame: T, events: LineupChange[
       if (player >= 9) order = exchangePlayers(order, slot, player);
       // A starter correction may have reassigned this position to a third player.
       order = assignPosition(order, slot, target.positionNumber);
+    } else if (c.pendingId && c.before.playerRowId) {
+      // Rewinding a position-only starter's first true change restores the
+      // pre-existing assignment. Later moves are owned by the event chain.
+      const first = frame.lineupChanges?.find(e => e.pendingId === c.pendingId && e.team === c.team);
+      const prior = order.findIndex((p,i) => i >= 9 && p.rowId === c.before.playerRowId);
+      if (prior >= 9 && (!reverse || !first || first === c))
+        order[prior] = { ...order[prior], positionNumber: reverse ? c.before.positionNumber : "" };
     }
     if (target.positionNumber === "1") game[pitcherKey] = order[slot]?.jerseyNumber ?? target.jerseyNumber;
   }

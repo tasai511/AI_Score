@@ -854,7 +854,7 @@ export function updateLineup(state: AppState, team: TeamKey, rows: Player[], rec
   const before = own ? state.ownOrder : state.opponentOrder;
   if (before === rows) return state;
   const order = rows.map((p,i) => ({ ...p, battingOrder: i < 9 ? String(i+1) : "",
-    positionNumber: i < 9 ? p.positionNumber : "" }));
+    positionNumber: i < 9 || (!p.battingOrder && (p.name.trim() || p.jerseyNumber)) ? p.positionNumber : "" }));
   const next = { ...state, [own ? "ownOrder" : "opponentOrder"]: order, game: { ...state.game } };
   const batter = order[getCurrentBattingIndex(state)];
   next.game[own ? "currentBatterJerseyNumber" : "currentOpponentBatterJerseyNumber"] = batter?.jerseyNumber ?? "";
@@ -919,7 +919,7 @@ export function selectBenchRunner(state: AppState, base: BaseKey, incomingId: st
       getRunnerScoreLogIndex(state, runner) < 0) return state;
   const rows = team === "own" ? state.ownOrder : state.opponentOrder;
   const bench = rows.findIndex(p => p.rowId === incomingId);
-  if (bench < 9) return state;
+  if (bench < 9 || rows[bench].positionNumber) return state;
   const registered = registerBenchJersey(rows, bench, jerseyNumber);
   return updateLineup(state, team, exchangePlayers(registered, runner.battingOrder - 1, bench));
 }
@@ -931,7 +931,7 @@ export function selectBenchBatter(state: AppState, incomingId: string, jerseyNum
   const rows = team === "own" ? state.ownOrder : state.opponentOrder;
   const slot = getCurrentBattingIndex(state);
   const bench = rows.findIndex(player => player.rowId === incomingId);
-  if (bench < 9 || !rows[slot]) return state;
+  if (bench < 9 || rows[bench].positionNumber || !rows[slot]) return state;
   const original = state.plate.pinchHit?.original ?? rows[slot];
   // Register the chosen bench row and swap it into the lineup atomically.
   const registered = registerBenchJersey(rows, bench, jerseyNumber);

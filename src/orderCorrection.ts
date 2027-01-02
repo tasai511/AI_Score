@@ -5,12 +5,12 @@ import { assignPosition, batterRecord, getBattingTeamKey, getScoreLogKey } from 
 import type { AppState, OrderCorrection, Player, RunnerState, ScoreLogEntry, TeamKey } from "./types";
 
 const active = (rows: Player[]) => rows.slice(0, 9);
-const pitcher = (rows: Player[]) => active(rows).find(p => p.positionNumber === "1");
+const pitcher = (rows: Player[]) => rows.find(p => p.positionNumber === "1");
 const samePlayer = (a?: Player, b?: Player) => a === b || (a?.rowId === b?.rowId &&
   a?.jerseyNumber === b?.jerseyNumber && a?.name === b?.name &&
   a?.positionNumber === b?.positionNumber && a?.batterBox === b?.batterBox);
 const slotRow = (p: Player, i: number, positionNumber = p.positionNumber): Player =>
-  ({ ...p, battingOrder: i < 9 ? String(i + 1) : "", positionNumber: i < 9 ? positionNumber : "" });
+  ({ ...p, battingOrder: i < 9 ? String(i + 1) : "", positionNumber });
 
 type Result = { record: GameRecord } | { conflict: string };
 
@@ -41,7 +41,7 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
   const ids = new Set(rows.map(p => p.rowId));
   const unique = (values: string[]) => new Set(values.filter(Boolean)).size === values.filter(Boolean).length;
   if (rows.length < 9 || ids.size !== rows.length || base.some(p => !ids.has(p.rowId)) ||
-      !unique(rows.map(p => p.jerseyNumber)) || !unique(active(rows).map(p => p.positionNumber))) {
+      !unique(rows.map(p => p.jerseyNumber)) || !unique(rows.map(p => p.positionNumber))) {
     return { conflict: "選手、背番号、守備位置の重複を確認してください。" };
   }
   const draft = rows.map((p, i) => slotRow(p, i));
@@ -133,9 +133,17 @@ export function correctOrderAt(record: GameRecord, team: TeamKey, rows: Player[]
     for (const p of [...saved.slice(9), ...before]) {
       if (used.has(p.rowId)) continue;
       used.add(p.rowId);
-      order.push(slotRow(people.get(p.rowId)!, order.length));
+      const person = people.get(p.rowId)!;
+      // A later assignment (or first actual substitution) takes precedence
+      // over a field-only registration made while correcting this plate.
+      const previousPosition = byId.get(p.rowId)?.positionNumber;
+      const savedPosition = saved.find((q,i) => i >= 9 && q.rowId === p.rowId)?.positionNumber;
+      const position = savedPosition !== undefined && savedPosition !== previousPosition
+        ? savedPosition : person.battingOrder ? "" : person.positionNumber;
+      order.push(slotRow(person, order.length, position));
     }
     if (!unique(order.map(p => p.jerseyNumber))) conflict = "この後の交代で背番号が重複します。";
+    if (!unique(order.map(p => p.positionNumber))) conflict = "この後の交代で守備位置が重複します。";
     previous = frame;
   }
 

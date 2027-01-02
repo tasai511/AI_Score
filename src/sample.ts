@@ -100,9 +100,10 @@ export function preparePracticePinchHitter(state: AppState): AppState {
 }
 
 export function completePracticeLineup(rows: Player[]) {
-  return practiceStarters.slice(1).reduce((order, [number, , position], index) => {
+  // The first three batters were placed by the learner, each in a different order.
+  return practiceStarters.slice(2).reduce((order, [number, , position], index) => {
     const bench = order.findIndex(p => p.jerseyNumber === number);
-    const slot = index + 2;
+    const slot = index + 3;
     return assignPosition(exchangePlayers(order, bench, slot), slot, position);
   }, rows);
 }

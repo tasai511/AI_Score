@@ -3747,10 +3747,6 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
   border: 3px solid #ffcf4f; border-radius: 13px;
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 200vmax #062621a6;
 }
-/* The cap at the other end of the drag must remain legible under the arrow. */
-.lesson-ring[data-cap-drag] {
-  box-shadow: 0 0 0 2px #fff7d3, 0 0 0 200vmax #06262166;
-}
 /* Keep the source row bright until the live batting preview starts. */
 .lesson-ring[data-swap]::after {
   content: "";

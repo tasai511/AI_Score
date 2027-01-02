@@ -1211,6 +1211,9 @@ export function App() {
       closeDialog();
       return;
     }
+    if (pitcher && lineup.indexOf(pitcher)>=9) {
+      return finishPitcherSelection(observeUnlinkedPitcher(state, team, number));
+    }
     updateTeamOrder(team, rows => {
       const existing = rows.findIndex(p => normalizeNumber(p.jerseyNumber) === number);
       if (existing >= 0) return changePitcher(rows, existing);
@@ -1321,6 +1324,9 @@ export function App() {
     return reviewHit ? "hit" : "play";
   })();
   const firstOpponent = state.opponentOrder[0];
+  const practicePlayer = practicing ? state.ownOrder.find(p => p.rowId === practiceNewPlayerId) : undefined;
+  const practiceNumber = practicePlayer?.jerseyNumber;
+  const practiceName = practicePlayer?.name.trim();
   function fillPracticeOpponents() {
     const missing = practiceOpponentEdits(state.opponentOrder);
     applyRosterEdit(applyDefenseInfo(currentRecord(), "opponent", missing, historyStackRef.current));
@@ -1329,10 +1335,12 @@ export function App() {
   // Native modal dialogs make siblings inert. Keep the practice coach in the active dialog.
   const lessonElement = lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryHit={retryHit} retryFoulCatch={retryFoulCatch} onExit={leaveGame}
         nextReady={lesson === "lateEntry" ? firstOpponent?.jerseyNumber === practiceLeadoffNumber && !!firstOpponent.name.trim()
-          : lesson !== "roster" || state.ownOrder.some(p =>
-          p.rowId === practiceNewPlayerId && p.jerseyNumber === "3" && !!p.name.trim())}
+          : lesson === "roster" ? !!(practiceNumber || practiceName) && (!practiceNumber || practiceNumber === "3") &&
+            (!practiceName || practiceName === "そら")
+          : lesson !== "completePlayer" || (practiceNumber === "3" && practiceName === "そら")}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("chooseFirst")
+          : lesson === "completePlayer" ? () => setOrderLesson("swap")
           : lesson === "lateEntry" ? fillPracticeOpponents
           : lesson === "note" ? () => setOutputLesson("editCell") : undefined}
         waiting={practiceMoving} />;
@@ -2226,7 +2234,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v237</small>
+      <small className="app-version">v238</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -6759,7 +6767,7 @@ function PlayerDialog({
   const showBench = mode === "batter" && !showRegistration;
   const showOwnPitchers = mode === "pitcher" && !ownBatting;
   const showOpponentPitchers = mode === "pitcher" && ownBatting;
-  const pitcherNeedsNumber = (p:Player,index:number) => index>=9 && !p.jerseyNumber &&
+  const pitcherNeedsNumber = (p:Player,index:number) => index>=9 && !p.jerseyNumber && !p.positionNumber &&
     !state.ownOrder.slice(0,9).some(row => row.positionNumber==="1");
 
   return (
@@ -6844,7 +6852,7 @@ function PlayerDialog({
                 <strong>{player.name}</strong>
                 <small>{pitcherNeedsNumber(player,index) ? "背番号未登録" :
                   (player.jerseyNumber && player.jerseyNumber===state.game.currentPitcherJerseyNumber) || player.positionNumber==="1" ?
-                  "現在" : formerIds.has(player.rowId) ? "交代済み" : index>=9 ? "控え" : positionName(player.positionNumber) || "出場中"}</small>
+                  "現在" : formerIds.has(player.rowId) ? "交代済み" : positionName(player.positionNumber) || (index>=9 ? "控え" : "出場中")}</small>
               </button>
             ))}
           </div>

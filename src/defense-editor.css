@@ -275,22 +275,7 @@ html:has(.order-position-dialog[open]) { overflow:hidden; }
   .order-position-dialog .opening-note { padding-bottom:2px; }
   .order-position-dialog .strip-heading { height:22px; }
 }
-.defense-editor .setup-reserve {
-  grid-template-columns:clamp(28px,18.5%,40px) clamp(32px,21%,44px) minmax(0,1fr) 24px;
-}
-.defense-editor .setup-reserve > span {
-  align-self:center;
-  overflow:hidden;
-  white-space:nowrap;
-  text-overflow:ellipsis;
-  font-size:clamp(13px,3.7vw,15px);
-}
-.defense-editor .setup-reserve .defense-jersey { font-size:13px; font-variant-numeric:tabular-nums; }
-.defense-editor .defense-hand { color:#204962; }
-.defense-editor .defense-hand[data-box=left] { color:#912b47; }
-.defense-editor .setup-bench-head .defense-add[aria-pressed=true] { background:#ffdf78; color:var(--paper-ink); }
-.order-position-dialog .setup-slot:disabled {opacity:1; cursor:default;}
-.order-position-dialog .setup-slot:disabled b {background:#e2ece6; border-color:#b5cbbf;}
+.defense-editor .setup-bench-head .defense-add:disabled {opacity:.5;cursor:default;}
 .lineup-setup .entered-label {
   grid-column:1/-1;
   padding:5px 8px;

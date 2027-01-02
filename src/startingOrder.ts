@@ -19,7 +19,11 @@ export function enterStarterNumber(rows: Player[], slot: number, number: string)
       if (current.jerseyNumber || current.name.trim() && current.name.trim() !== rows[match].name.trim()) {
         return "背番号 " + value + " は控えにいます。守備位置と控えをタップしてください";
       }
+      const position = rows[match].positionNumber;
+      if (position && current.positionNumber && position !== current.positionNumber)
+        return "この選手は別の守備位置にいます。守備位置を確認してください";
       const next = exchangePlayers(rows, slot, match);
+      if (position) next[slot] = { ...next[slot], positionNumber: position };
       // A provisional name is the same player, not an extra reserve.
       next[match] = { ...next[match], name:"", batterBox:"right" };
       return next;
@@ -102,17 +106,24 @@ export function saveRoster(state: AppState): boolean {
 }
 
 function validStarters(rows: unknown): rows is Player[] {
-  return isLineup(rows) && rows.length === 9 &&
+  return isLineup(rows) && rows.length <= 18 &&
+    rows.slice(9).every(p => !p.battingOrder && !!p.positionNumber && hasPlayerInfo(p)) &&
     rows.every(p => /^[1-9]?$/.test(p.positionNumber) && /^\d*$/.test(p.jerseyNumber)) &&
+    rows.filter(p => hasPlayerInfo(p) || p.positionNumber).length <= 9 &&
     rows.some(p => hasPlayerInfo(p) || p.positionNumber) &&
     !getDuplicateValues(rows, "jerseyNumber").size && !getDuplicateValues(rows, "positionNumber").size;
 }
 
+// Keep the original nine slots, including unnamed or batting-only starters.
+// Only fielders without a known batting slot follow them, never true reserves.
+function savedParticipants(rows: Player[]) {
+  return rows.filter((p,i) => i < 9 || !!p.positionNumber);
+}
+
 export function saveStartingOrder(state: AppState): boolean {
   if (!canEditSetup(state)) return false;
-  const starters = state.ownOrder.slice(0, 9);
-  // Keep older batting-only orders readable so their positions can be filled in.
-  if (!validStarters(starters) || starters.some(p => hasPlayerInfo(p) && !p.positionNumber)) return false;
+  const starters = savedParticipants(state.ownOrder);
+  if (!validStarters(starters)) return false;
   try {
     window.localStorage.setItem(lineupKey, JSON.stringify(starters));
     return true;
@@ -132,7 +143,7 @@ function samePlayer(a: Player, b: Player) {
 
 export function hasUnsavedStarters(state: AppState) {
   const roster = newGameWithStarters().ownOrder;
-  return state.ownOrder.slice(0, 9).some(p => hasPlayerInfo(p) && !roster.some(q =>
+  return savedParticipants(state.ownOrder).some(p => hasPlayerInfo(p) && !roster.some(q =>
     p.rowId === q.rowId && p.jerseyNumber === q.jerseyNumber && p.name === q.name && p.batterBox === q.batterBox
   ));
 }
@@ -168,11 +179,15 @@ export function loadStartingOrder(state: AppState): { rows: Player[]; missing: n
         missing++;
         continue;
       }
+      if (i >= 9) {
+        rows[index] = { ...rows[index], positionNumber: starter.positionNumber };
+        continue;
+      }
       rows = exchangePlayers(rows, i, index);
     }
     rows[i] = { ...rows[i], battingOrder: String(i + 1), positionNumber: starter.positionNumber };
   }
-  if (!validStarters(rows.slice(0, 9))) return "保存したオーダーの選手が名簿にいません";
+  if (!validStarters(savedParticipants(rows))) return "保存したオーダーの選手が名簿にいません";
   return { rows, missing };
 }
 
@@ -202,7 +217,7 @@ export function ensureVacantReserve(rows: Player[], team: TeamKey, protectedIds?
 // rows for anonymous substitutes. A complete order still needs just 21 rows.
 export function prepareForPlay(rows: Player[], team: TeamKey = rows[0]?.rowId.startsWith("opponent-") ? "opponent" : "own"): Player[] {
   const starters = rows.slice(0, 9).map((p, i) => ({ ...p, battingOrder: String(i + 1) }));
-  const bench = rows.slice(9).filter(hasPlayerInfo).map(onBench);
+  const bench = rows.slice(9).filter(hasPlayerInfo).map(p => ({ ...p, battingOrder: "" }));
   const extra = Math.min(bench.length, starters.filter(p => !hasPlayerInfo(p)).length);
   const total = maxRosterPlayers + extra;
   const blanks = rows.slice(9).filter(p => !hasPlayerInfo(p)).slice(0, Math.max(0, total - 9 - bench.length)).map(onBench);

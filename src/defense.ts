@@ -45,24 +45,31 @@ export function availableBench(state: AppState, team: TeamKey) {
   const used=usedPlayerIds(state,team);
   const original=getBattingTeamKey(state)===team ? state.plate.pinchHit?.original.rowId : undefined;
   return order.slice(9).filter(p =>
-    !active.has(p.rowId) && (!p.jerseyNumber || !numbers.has(p.jerseyNumber)) &&
+    !p.positionNumber && !active.has(p.rowId) && (!p.jerseyNumber || !numbers.has(p.jerseyNumber)) &&
     (hasPlayerInfo(p) || (space && !used.has(p.rowId)) || p.rowId === original));
 }
 
 type Assignment = { slot: number; pendingId: string; before: BatterRecord; player?: Player };
 const positions = ["1","2","3","4","5","6","7","8","9"];
 
-function initialDefense(state: AppState, team: TeamKey) {
+function initialDefense(state: AppState, team: TeamKey, draft?: Player[]) {
   const own = team === "own";
-  const order = [...(own ? state.ownOrder : state.opponentOrder)];
-  const pitcher = own ? state.game.currentPitcherJerseyNumber : state.game.currentOpponentPitcherJerseyNumber;
+  const original = own ? state.ownOrder : state.opponentOrder;
+  const order = [...(draft ?? original)];
+  const observed = own ? state.game.currentPitcherJerseyNumber : state.game.currentOpponentPitcherJerseyNumber;
   const pending = [...pendingFielders(state, team)];
+  // A draft may have moved either a rostered pitcher or one previously
+  // known by number alone. Never recreate that player on the mound.
+  const pitcher = draft && (original.some(p => p.positionNumber === "1") ||
+    draft.some(p => p.positionNumber && p.jerseyNumber === observed)) ? "" : observed;
   const hats: Record<string, Assignment> = {};
   for (const position of positions) {
     const slot = order.findIndex((p,i) => i < 9 && p.positionNumber === position);
-    const prior = pending.find(([,p]) => p.positionNumber === position);
+    const prior = pending.find(([,p]) => p.positionNumber === position &&
+      (!draft || !draft.some(row => row.rowId === p.playerRowId && row.positionNumber)));
     const pendingId = prior?.[0] ?? team + "-" + (state.lineupChanges?.length ?? 0) + "-" + position;
-    const player = slot >= 0 ? order[slot] : order.find(p => p.rowId === prior?.[1].playerRowId);
+    const player = slot >= 0 ? order[slot] : order.find(p => p.positionNumber === position) ??
+      order.find(p => p.rowId === prior?.[1].playerRowId);
     const before = player ? { ...batterRecord(player), positionNumber:position } :
       { ...batterRecord(), positionNumber:position, jerseyNumber: prior?.[1].jerseyNumber || (position === "1" ? pitcher : "") };
     hats[position] = { slot, pendingId, before, player };
@@ -89,8 +96,8 @@ function defenseDisplay({ hats, order }: ReturnType<typeof initialDefense>) {
 }
 
 // The order tab can show either side, even while that team is batting.
-export function currentDefense(state: AppState, team: TeamKey) {
-  return defenseDisplay(initialDefense(state, team));
+export function currentDefense(state: AppState, team: TeamKey, draft?: Player[]) {
+  return defenseDisplay(initialDefense(state, team, draft));
 }
 
 export function previewDefense(state: AppState, moves: DefenseMove[]) {
@@ -155,6 +162,10 @@ export function previewDefense(state: AppState, moves: DefenseMove[]) {
     if (slot >= 0) {
       order[slot] = { ...order[slot], positionNumber };
     } else if (before.positionNumber !== positionNumber || player?.rowId !== before.playerRowId) {
+      // From the first actual change onward, the pending event chain owns
+      // this position. Retaining the original marker would put them in twice.
+      const from = order.findIndex((p,i) => i >= 9 && p.positionNumber && p.rowId === before.playerRowId);
+      if (from >= 9) order[from] = { ...order[from], positionNumber: "" };
       anonymous.push({ team, slot:0, pendingId, before, at:state.scoreLog.length,
         after: player ? batterRecord({ ...player, positionNumber }) : { ...before, positionNumber },
         defense: { inning:state.game.inning, outs:state.game.outs, pitch:state.plate.pitches.length } });
