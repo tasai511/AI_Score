@@ -53,6 +53,26 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     assert.ok(before.includes("ドラッグで打順変更"));
     assert.ok(!before.includes("スタメン訂正"));
 
+    // Both live substitutions and historical revisions use the same read-only list.
+    const { DefenseEditor } = await vite.ssrLoadModule("/src/DefenseEditor.tsx");
+    const state = structuredClone(initialState);
+    state.ownTeam.battingSide = "bottom";
+    state.game.gameStarted = true;
+    const defense = previewDefense(state, []);
+    for (const revision of [undefined, { times:[0,1], index:0, onSelect() {}, onRemove() {} }]) {
+      const dialog = renderToStaticMarkup(createElement(DefenseEditor, {
+        ...defense, team:"own", draft:{ selected:"", changes:[] }, rows:state.ownOrder.slice(0,9),
+        unlinked:[], cap:"", positionName:pos=>pos, revision, onChange() {}, onCancel() {}, onConfirm() {}
+      }));
+      assert.doesNotMatch(dialog, /<input|<textarea|contenteditable|class="setup-box"|class="defense-dialog"/i);
+      assert.match(dialog, /class="defense-jersey">#\d+/);
+      assert.match(dialog, /class="defense-name">[^<]+/);
+      assert.match(dialog, /class="defense-hand"[^>]*>[左右]/);
+      assert.match(dialog, /class="setup-assign defense-reserve"/);
+      assert.match(dialog, /class="defense-add"[^>]*>未登録/);
+      assert.match(dialog, /class="order-position-confirm defense-confirm" disabled/);
+    }
+
     // Prompt and highlight must both point to the player awaiting a position.
     const partial = blankOwnOrder();
     for (let i = 0; i < 3; i++) {
@@ -63,7 +83,14 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     assert.match(board(), /data-slot="1"[^>]*data-next="true"/);
     assert.doesNotMatch(board(), /data-slot="4"[^>]*data-next/);
     assert.ok(board().includes("1番の守備位置をタップ"));
-    assert.match(board(), /1番 守備未定[^>]*>.*?？/);
+    const strip = i => board().match(new RegExp('<button [^>]*data-slot="' + i + '"[^>]*>(.*?)</button>'))[1];
+    const stripText = i => strip(i).replace(/<[^>]*>/g, "");
+    assert.equal(stripText(1), "1#1");
+    assert.equal(stripText(4), "4");
+    partial[1].name = "あいうえ";
+    assert.equal(stripText(2), "2投#2あいうえ");
+    partial[1].jerseyNumber = "";
+    assert.equal(stripText(2), "2投あいうえ");
     partial[0].positionNumber="3";
     assert.match(board(), /data-slot="4"[^>]*data-next="true"/);
 

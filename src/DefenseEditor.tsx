@@ -18,11 +18,6 @@ interface DefenseEditorProps {
   reserves: Player[];
   former: Player[];
   cap: string;
-  onEdit?: (rowId: string, field: "name" | "jerseyNumber" | "batterBox", value: string) => void;
-  edited?: boolean;
-  editedIds?: string[];
-  canUndo?: boolean;
-  onUndo?: () => void;
   positionName: (number: string) => string;
   onChange: (draft: DefenseDraft) => void;
   onCancel: () => void;
@@ -62,7 +57,7 @@ export function PositionDialog({ team, title, live = false, onClose, children }:
   return <dialog ref={dialog} className={"order-position-dialog " + (live ? "defense-editor" : "starter-dialog")}
     data-team={team} aria-labelledby={heading}
     onCancel={event => {
-      // Escape in a nested reserve or removal dialog belongs to that dialog.
+      // Escape in the nested removal dialog belongs to that dialog.
       if (event.target !== event.currentTarget) return;
       event.preventDefault();
       event.stopPropagation();
@@ -148,40 +143,39 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
     </div>;
 }
 
-type Incoming = { rowId: string; jerseyNumber?: string; name?: string };
-type Typing = { rowId: string; field: "name" | "jerseyNumber"; value: string };
+function PlayerDetails({ player }: { player: Player }) {
+  const number = formatJerseyNumber(player.jerseyNumber);
+  return <>
+    <span className="defense-jersey">{number || "—"}</span>
+    <span className="defense-name">{player.name.trim() || (number ? "" : "未登録")}</span>
+    <span className="defense-hand" data-box={player.batterBox}>{player.batterBox === "left" ? "左" : "右"}</span>
+  </>;
+}
 
 export function DefenseEditor({
   team, lesson, draft, fielders, battingOrders, rows, unlinked, reserves, former, cap, positionName, onChange,
-  onEdit, edited, editedIds = [], canUndo, onUndo, onCancel, onConfirm, error, revision
+  onCancel, onConfirm, error, revision
 }: DefenseEditorProps) {
   const { selected, changes } = draft;
   const removeDialog = useRef<HTMLDialogElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const [active, setActive] = useState(false);
-  const [incoming, setIncoming] = useState<Incoming>();
-  const [typing, setTyping] = useState<Typing>();
-  const [name, setName] = useState("");
-  const [number, setNumber] = useState("");
+  const [incoming, setIncoming] = useState<string>();
   // Offer everyone in the usual picker, including former players who still have no number or name.
   const formerIds = new Set(former.map(p=>p.rowId));
-  const available = [...reserves.filter(p => !formerIds.has(p.rowId) && (playerName(p) || editedIds.includes(p.rowId))), ...former];
-  const blank = reserves.find(p => !playerName(p) && !editedIds.includes(p.rowId));
-  const match = number ? available.find(p => p.jerseyNumber.trim() === number) : undefined;
-  const onField = number && [...rows, ...Object.values(fielders)].some(p => p?.jerseyNumber.trim() === number);
+  const available = [...reserves.filter(p => !formerIds.has(p.rowId) && playerName(p)), ...former];
+  const blank = reserves.find(p => !formerIds.has(p.rowId) && !playerName(p));
   const origins = useMemo(() => defenseOrigins(changes), [changes]);
   const slot = battingOrders[selected] ? battingOrders[selected] - 1 : -1;
   const selectedPlayer = selected && playerName(fielders[selected]);
   const selectedLabel = selected && [positionName(selected), selectedPlayer].filter(Boolean).join(" ");
 
-  // A player entered before choosing a hat is only a selection, not a substitution.
-  // Keep the registration local until it has a destination, even when both fields were skipped.
-  const pending = blank && incoming?.rowId === blank.rowId ? { ...blank, ...incoming } : undefined;
-  const bench = pending ? [pending, ...available] : available;
-  const picked = incoming && bench.find(p => p.rowId === incoming.rowId);
+  // Selecting an unregistered player never creates a roster entry until a position is chosen.
+  const pending = blank && incoming === blank.rowId;
+  const bench = pending ? [blank, ...available] : available;
+  const picked = bench.find(p => p.rowId === incoming);
 
-  function replacement(position:string, player:Incoming): DefenseMove {
-    return formerIds.has(player.rowId) ? {position, ...player, reentry:true} : {position, ...player};
+  function replacement(position: string, rowId: string): DefenseMove {
+    return formerIds.has(rowId) ? {position, rowId, reentry:true} : {position, rowId};
   }
 
   function add(move: DefenseMove) {
@@ -190,68 +184,26 @@ export function DefenseEditor({
   }
 
   function choose(position: string) {
-    if (incoming && picked) add(replacement(position, incoming));
+    if (picked) add(replacement(position, picked.rowId));
     else if (selected && selected !== position) add({ position: selected, swap: position });
     else onChange({ ...draft, selected: selected ? "" : position });
   }
 
-  function chooseReserve(player: Incoming) {
-    if (selected) add(replacement(selected, player));
-    else setIncoming(incoming?.rowId === player.rowId ? undefined : player);
-  }
-
-  function register(player: Incoming) {
-    dialog.current?.close();
-    setActive(false);
-    if (selected) add(replacement(selected, player));
-    else setIncoming(player);
+  function chooseReserve(rowId: string) {
+    if (selected) add(replacement(selected, rowId));
+    else setIncoming(incoming === rowId ? undefined : rowId);
   }
 
   function undo() {
     setIncoming(undefined);
-    if (onUndo) onUndo();
-    else onChange({ ...draft, selected: "", changes: changes.slice(0, -1) });
+    onChange({ ...draft, selected: "", changes: changes.slice(0, -1) });
   }
 
-  function fields(p: Player, label: string) {
-    const editable = onEdit && p !== pending;
-    function fieldProps(field: Typing["field"]) {
-      const value = typing?.rowId === p.rowId && typing.field === field ? typing.value : p[field];
-      return {
-        value, readOnly: !editable, autoComplete: "off", enterKeyHint: "done" as const,
-        "aria-label": label + (field === "name" ? "の名前" : "の背番号"),
-        onChange(e: React.ChangeEvent<HTMLInputElement>) {
-          const text = e.currentTarget.value;
-          setTyping({ rowId:p.rowId, field, value:field === "name" ? text : text.normalize("NFKC").replace(/\D/g, "") });
-        },
-        onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
-        },
-        onBlur(e: React.FocusEvent<HTMLInputElement>) {
-          setTyping(undefined);
-          if (editable && p[field] !== e.currentTarget.value) onEdit(p.rowId, field, e.currentTarget.value);
-        }
-      };
-    }
-    const left = p.batterBox === "left";
-    return <>
-      <input className="order-jersey" inputMode="numeric" placeholder="#" data-long={p.jerseyNumber.length >= 3 || undefined}
-        {...fieldProps("jerseyNumber")}/>
-      <input className="order-name" placeholder={p === pending ? "未登録" : "名前"} data-long={p.name.length >= 4 || undefined}
-        {...fieldProps("name")}/>
-      <button type="button" className="setup-box" disabled={!editable} data-box={p.batterBox}
-        aria-label={label+"の打席　"+(left ? "左" : "右")}
-        onClick={() => onEdit?.(p.rowId, "batterBox", left ? "right" : "left")}>
-        <span>{left ? "左" : "右"}</span>
-      </button>
-    </>;
-  }
-
-  const hint = picked ? (playerName(picked) || "未登録の選手")+"　交代する帽子をタップ" :
+  const hint = picked ? (playerName(picked) || "未登録の選手")+"　交代する守備位置をタップ" :
     selected ? selectedLabel+"　交代相手を選択" :
-    !available.length ? (blank ? "帽子を2つ選ぶか、「＋ 追加」で控えと交代" : "入れ替える帽子を2つ選択") :
-    <>帽子を2つ、または帽子と控えの<BenchMark label="上向きマーク"/>をタップ</>;
-  const dirty = !!changes.length || !!edited;
+    !available.length ? (blank ? "守備位置を2つ選ぶか、守備位置と「未登録」をタップ" : "入れ替える守備位置を2つ選択") :
+    <>守備位置を2つ、または守備位置と控えの<BenchMark label="上向きマーク"/>をタップ</>;
+  const dirty = changes.length > 0;
   return <PositionDialog team={team} live title={(team === "own" ? "自チーム" : "相手チーム") + "の守備交代"}
     onClose={onCancel}>
     <section className={"lineup-setup lineup-modal "+team+"-order"}>
@@ -275,7 +227,7 @@ export function DefenseEditor({
           <DefenseField compact fielders={fielders} battingOrders={battingOrders} showOrders cap={cap}
             points={compactPoints} positionName={positionName} selected={selected} onChoose={choose} origins={origins}/>
           <div className="setup-controls defense-controls">
-            <PositionActions canUndo={canUndo ?? dirty} canConfirm={(dirty || !!typing) && !selected && !picked && !error}
+            <PositionActions canUndo={dirty} canConfirm={dirty && !selected && !picked && !error}
               onCancel={onCancel} onUndo={undo} onConfirm={onConfirm}/>
           </div>
         </div>
@@ -287,8 +239,8 @@ export function DefenseEditor({
           <button type="button" aria-pressed={!active} onClick={() => setActive(false)}>控え <small>{bench.length}</small></button>
           <button type="button" aria-pressed={active} onClick={() => setActive(true)}>出場中</button>
         </div>
-        {blank && <button type="button" className="defense-add" aria-haspopup="dialog" aria-label="控え選手を追加"
-          onClick={() => { setName(""); setNumber(""); dialog.current?.showModal(); }}>＋ 追加</button>}
+        {blank && <button type="button" className="defense-add" aria-label="未登録の選手と交代" aria-pressed={pending}
+          onClick={() => { setActive(false); chooseReserve(blank.rowId); }}>未登録</button>}
       </div>
       <section className="setup-bench" aria-label={active ? "出場中の選手" : "控え選手"}>
         {active && unlinked.length>0 && <>
@@ -300,7 +252,7 @@ export function DefenseEditor({
                 aria-pressed={selected===p.positionNumber} onClick={() => choose(p.positionNumber)}>
                 <b>{positionName(p.positionNumber)[0]}</b>
               </button>
-              {fields(p,positionName(p.positionNumber))}
+              <PlayerDetails player={p}/>
             </div>)}
           <div className="entered-label">打順別</div>
         </>}
@@ -311,19 +263,19 @@ export function DefenseEditor({
               disabled={!p.positionNumber} aria-pressed={slot===i} onClick={() => choose(p.positionNumber)}>
               <b>{i+1}</b>
             </button>
-            {fields(p,(i+1)+"番")}
+            <PlayerDetails player={p}/>
           </div>) : bench.map(p =>
           <div className="setup-reserve" key={p.rowId} data-order-row={p.rowId} data-order-team={team}
             data-selected={picked===p || undefined}>
             <button type="button" className="setup-assign defense-reserve" data-row-id={p.rowId} data-roster-id={p.rowId}
               aria-pressed={picked===p} aria-label={(formerIds.has(p.rowId) ? "交代済み " : "")+(playerName(p)||"未登録")+"を配置"}
-              onClick={() => chooseReserve({rowId:p.rowId})}>
+              onClick={() => chooseReserve(p.rowId)}>
               <BenchMark selected={picked===p}/>
             </button>
-            {fields(p,(formerIds.has(p.rowId) ? "交代済み " : "控え ")+(playerName(p)||"未登録"))}
+            <PlayerDetails player={p}/>
           </div>)}
         {!active && !bench.length && <span className="roster-empty">
-          {blank ? "名前も背番号も不明なら「＋ 追加」→「スキップ」" : "控え選手はいません"}
+          {blank ? "選手情報はオーダーで入力できます" : "控え選手はいません"}
         </span>}
       </section>
     </section>
@@ -340,35 +292,6 @@ export function DefenseEditor({
       </div>
     </dialog>}
 
-    <dialog ref={dialog} className="defense-dialog" aria-labelledby="defense-heading">
-      <header>
-        <strong id="defense-heading">{selected ? selectedLabel + " と交代" : "控え選手登録"}</strong>
-        <button type="button" onClick={() => dialog.current?.close()}>戻る</button>
-      </header>
-      {blank && <form onSubmit={e => {
-        e.preventDefault();
-        if (!onField && (number || name.trim())) {
-          register(match ? {rowId:match.rowId} : {rowId:blank.rowId, jerseyNumber:number, name:name.trim()});
-        }
-      }}>
-        <div className="defense-inputs">
-          <input className="defense-number" type="text" inputMode="numeric" aria-label="交代選手の背番号"
-            autoComplete="off" placeholder="背番号" value={number}
-            onChange={e => setNumber(e.target.value.normalize("NFKC").replace(/\D/g, ""))} />
-          <input type="text" autoComplete="off" placeholder="名前（任意）" aria-label="交代選手の名前"
-            disabled={!!match} value={match?.name ?? name} onChange={e => setName(e.target.value)} />
-        </div>
-        {onField ? <p role="alert">この背番号の選手は出場中です。</p>
-          : match ? <p>{playerName(match)} は登録済みです。</p>
-          : <p>名前も背番号もあとで入力できます。</p>}
-        <div className="defense-registration-actions">
-          <button type="button" className="defense-skip" onClick={() => register({rowId:blank.rowId})}>スキップ</button>
-          <button className="defense-register" type="submit" disabled={(!number && !name.trim()) || !!onField}>
-            {!selected ? "この選手を選択" : match ? "この選手と交代" : "登録して交代"}
-          </button>
-        </div>
-      </form>}
-    </dialog>
     {lesson && <div className="defense-lesson-layer">{lesson}</div>}
   </PositionDialog>;
 }

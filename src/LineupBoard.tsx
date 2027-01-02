@@ -68,12 +68,16 @@ export function BattingStrip({rows,selected=-1,target=-1,allowEmpty=false,onPick
     <div className="strip-heading" aria-hidden="true"><span>打</span><span>守</span><span>選手</span></div>
     {rows.slice(0,9).map((p,i)=>{
       const filled=occupied(p);
-      const label=p.name.trim() || formatJerseyNumber(p.jerseyNumber) || (filled ? "未登録" : "–");
+      const number=formatJerseyNumber(p.jerseyNumber);
+      const name=p.name.trim();
       const pos=positionName(p.positionNumber);
       const content = (
         <span className="strip-content">
-          <b>{i+1}</b><span>{pos ? pos[0] : "？"}</span>
-          <strong>{label}</strong>
+          <b>{i+1}</b><span className="strip-position">{pos ? pos[0] : ""}</span>
+          <span className="strip-player">
+            <span className="strip-jersey">{number}</span>
+            <strong>{name}</strong>
+          </span>
         </span>
       );
       const description = [(i+1)+"番",pos || "守備未定",nameOf(p)||(filled ? "未登録":"空き")].filter(Boolean).join(" ");
@@ -110,7 +114,7 @@ export function BattingStrip({rows,selected=-1,target=-1,allowEmpty=false,onPick
         }}>
         {content}
         {moving && <span aria-hidden="true" className="strip-ghost"
-          style={{transform:"translateY("+dragging.offset+"px)"}}>{i+1}　{label}</span>}
+          style={{transform:"translateY("+dragging.offset+"px)"}}>{i+1}　{name || number || pos}</span>}
       </button>;
     })}
   </section>;

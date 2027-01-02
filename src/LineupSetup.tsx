@@ -268,16 +268,15 @@ function OrderBoard(props: ViewProps & {
       setPreviewSlot(i);
     }
   }
-  function place(i:number,slot:number,pos:string) {
-    if (setup && !pos) {setError("守備位置を選んでください");return;}
+  function place(i:number,slot:number,pos:string): void {
     if (slot < 0) {setError("入れ替える選手の守備位置を選んでください");return;}
+    if (!pos) return selectVacancy(slot,"",i);
     const next = assignPosition(exchangePlayers(rows,i,slot),slot,pos);
     stage(practiceStep === "centerField" ? completePracticeLineup(next) : next);
     if (practiceStep === "assignPitcher") props.onStep("chooseCenter");
     if (practiceStep === "centerField") props.onStep("swap");
   }
-  // Collect the batting slot, position and reserve in any order. No changes
-  // are made until we know the intended slot, even if only one is empty.
+  // A selection stays provisional until the batting slot and position are paired.
   function selectVacancy(slot:number|null, pos:string, reserve:number|null) {
     clear();
     if (slot !== null && pos) {
@@ -292,24 +291,21 @@ function OrderBoard(props: ViewProps & {
   }
   function chooseHat(pos:string) {
     setNotice(""); setError("");
+    // Filling in a missing position must not leave another batter without one.
+    if (slots[pos] && (openSlot !== null ||
+        (previewSlot !== null && !rows[previewSlot].positionNumber) ||
+        (person !== null && person < 9 && !rows[person].positionNumber))) {
+      setError("空いている守備位置を選んでください");return;
+    }
     setPreviewSlot(null);
     if (previewSlot !== null && !rows[previewSlot].positionNumber) {
-      if (setup && slots[pos]) return setError("空いている守備位置を選んでください");
       return stage(assignPosition(rows,previewSlot,pos));
     }
     if (!setup && (person === null || person >= 9) && current < 0) {
-      if (openSlot !== null && slots[pos]) {
-        setError("空いている守備位置を選んでください");return;
-      }
-      if (!slots[pos] && (vacant >= 0 || incomplete >= 0 && person === null))
+      if (!slots[pos] && (openSlot !== null || vacant >= 0 || incomplete >= 0 && person === null))
         return selectVacancy(openSlot,position === pos ? "" : pos,person);
     }
     if (person !== null) {
-      // A batting-only entry from an older order cannot take another player's position.
-      if (setup && person < 9 && !rows[person].positionNumber && slots[pos]) {
-        setError("空いている守備位置を選んでください");
-        return;
-      }
       if (person < 9) return stage(assignPosition(rows,person,pos));
       return place(person,slots[pos] ? slots[pos]-1 : vacant,pos);
     }
@@ -340,6 +336,9 @@ function OrderBoard(props: ViewProps & {
         setError("選手が登録済みです。空いている打順を選んでください");return;
       }
       return place(person,i,rows[i].positionNumber);
+    }
+    if (position && current >= 0 && !rows[i].positionNumber) {
+      setError("空いている守備位置を選んでください");return;
     }
     if (position && current !== i) return stage(assignPosition(rows,i,position));
     clear();
@@ -519,10 +518,6 @@ function OrderBoard(props: ViewProps & {
           if (next === rows) {setError("控えの空き枠がありません"); return;}
           setList("bench");stage(next);
         }}>控えに戻す</button>}
-      {openSlot!==null && person!==null && person>=9 && <button type="button"
-        onClick={()=>place(person,openSlot,"")}>打順だけ登録</button>}
-      {openSlot!==null && position && person===null && <button type="button"
-        onClick={()=>{setList("starters");stage(assignPosition(rows,openSlot,position));}}>守備だけ登録</button>}
     </div>
     <div className="setup-bench-head">
       <div className="roster-switch" role="group" aria-label="選手情報の編集">

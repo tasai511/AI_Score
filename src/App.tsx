@@ -1,7 +1,7 @@
 import { LineupSetup, type OrderEdit } from "./LineupSetup";
 import { StarterPicker, positionNames } from "./StarterPicker";
 import { DefenseEditor } from "./DefenseEditor";
-import { buildDefensePreview, applyDefenseInfo, type DefenseInfoEdit } from "./defenseInfo";
+import { buildDefensePreview, applyDefenseInfo } from "./defenseInfo";
 import { availableBench, formerPlayers, pendingFielders, previewDefense, observeUnlinkedPitcher, swapPendingPitcher, type DefenseDraft } from "./defense";
 ﻿import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SettingsButton, TeamColorDialog } from "./Settings";
@@ -235,15 +235,8 @@ function ScoreMarkIcon({ type, className = "" }: { type: Exclude<PitchType, "str
   );
 }
 
-// Swaps and profile edits share one undo sequence. Selections are not changes.
-type DefenseStep = {changes:DefenseDraft["changes"]; edits:DefenseInfoEdit[]};
-type DefenseSession = DefenseDraft & DefenseStep & {undo:DefenseStep[]};
-function newDefenseSession(): DefenseSession {
-  return {selected:"",changes:[],edits:[],undo:[]};
-}
-
-function stageDefenseStep(current: DefenseSession, next: DefenseStep, selected = ""): DefenseSession {
-  return {...next,selected,undo:[...current.undo,{changes:current.changes,edits:current.edits}]};
+function newDefenseSession(): DefenseDraft {
+  return {selected:"", changes:[]};
 }
 
 function hexToRgbChannels(hex: string) {
@@ -319,7 +312,7 @@ export function App() {
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
   const [pendingBench, setPendingBench] = useState<Player | null>(null);
   const [pinchBase, setPinchBase] = useState<BaseKey | null>(null);
-  const [defense, setDefense] = useState<DefenseSession | null>(null);
+  const [defense, setDefense] = useState<DefenseDraft | null>(null);
   const [forceRegistration, setForceRegistration] = useState(false);
   const [fieldSelection, setFieldSelection] = useState<string | null>(null);
   const [needsPlateConfirm, setNeedsPlateConfirm] = useState(false);
@@ -1242,7 +1235,7 @@ export function App() {
     [state, finalPlate, battingTeamKey, activePitcher, correctionActive]);
   const defenseTeam = ownBatting ? "opponent" : "own";
   const defenseBase = revision?.before ?? state;
-  const preview = defense && buildDefensePreview(defenseBase, defenseTeam, defense.changes, defense.edits);
+  const preview = defense && buildDefensePreview(defenseBase, defenseTeam, defense.changes, []);
   const pitcherText = ownBatting
     ? formatPlayerLabel(opponentPitcher, state.game.currentOpponentPitcherJerseyNumber) || "?"
     : formatPlayerLabel(currentPitcher, state.game.currentPitcherJerseyNumber) || "?";
@@ -1295,16 +1288,12 @@ export function App() {
       if (defense.changes.length) stageDefense(preview.next);
       return;
     }
-    if (defense.changes.length && preview.next !== state) {
-      captureInputSnapshot(state);
-      playSnapshotTaken.current = false;
-      if (!state.plate.confirmedPlayCount && !state.plate.pitches.length)
-        preAtBatSnapshotRef.current = stripScoreLog(preview.next);
-    } else if (!defense.edits.length) return;
-    if (preview.effectiveEdits.length) {
-      applyRosterEdit(applyDefenseInfo({...currentRecord(),state:preview.next},
-        defenseTeam,preview.effectiveEdits,historyStackRef.current));
-    } else setState(preview.next);
+    if (!defense.changes.length || preview.next === state) return;
+    captureInputSnapshot(state);
+    playSnapshotTaken.current = false;
+    if (!state.plate.confirmedPlayCount && !state.plate.pitches.length)
+      preAtBatSnapshotRef.current = stripScoreLog(preview.next);
+    setState(preview.next);
     closeDefense();
   }
 
@@ -1505,19 +1494,7 @@ export function App() {
             {defense && preview && (
               <DefenseEditor battingOrders={preview.battingOrders} team={defenseTeam} lesson={lessonElement}
                 draft={defense} rows={preview.rows} unlinked={preview.unlinked} fielders={preview.fielders} reserves={preview.reserves} former={preview.former}
-                positionName={positionName} editedIds={preview.editedIds} edited={!!defense.edits.length}
-                onEdit={revision ? undefined : (rowId,field,value) => {
-                  setDefense(current=>current && stageDefenseStep(current,{
-                    changes:current.changes, edits:[...current.edits,{rowId,field,value}]
-                  },current.selected));
-                }}
-                canUndo={!!defense.undo.length} onUndo={()=>{
-                  if (defenseEdit?.error) setDefenseEdit({...defenseEdit,error:undefined});
-                  setDefense(current=>{
-                    if (!current?.undo.length) return current;
-                    return {...current.undo[current.undo.length-1],selected:"",undo:current.undo.slice(0,-1)};
-                  });
-                }}
+                positionName={positionName}
                 cap={ownBatting ? 'var(--opponent-cap, url("assets/cap-blue.svg"))' : 'var(--own-cap, url("assets/cap-red.svg"))'}
                 revision={defenseEdit && revision ? {
                   times: defenseEdit.options.map(o => o.pitch), index: defenseEdit.index,
@@ -1529,9 +1506,7 @@ export function App() {
                 } : undefined}
                 error={preview.error || defenseEdit?.error} onChange={draft => {
                   if (defenseEdit?.error) setDefenseEdit({ ...defenseEdit, error: undefined });
-                  setDefense(current=>current && (draft.changes === current.changes
-                    ? {...current,selected:draft.selected}
-                    : stageDefenseStep(current,{changes:draft.changes,edits:current.edits},draft.selected)));
+                  setDefense(draft);
                 }} onCancel={closeDefense} onConfirm={confirmDefense} />
             )}
             <FieldStage
@@ -2251,7 +2226,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v232</small>
+      <small className="app-version">v233</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}

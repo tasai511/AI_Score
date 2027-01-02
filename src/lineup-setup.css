@@ -98,8 +98,23 @@
 .setup-starters[data-fixed] .strip-row[data-filled] .strip-content b::before {content:none;}
 .strip-row:not(:last-child) {border-bottom:1px solid var(--rule);}
 .strip-content>* {pointer-events:none;}
-.strip-content>span {color:var(--club);font-weight:bold;}
-.strip-row:not([data-filled]) .strip-content>span {color:#8aa096;}
+.strip-position {color:var(--club);font-weight:bold;}
+.strip-player {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  min-width:0;
+  line-height:1.38;
+  gap:1px;
+}
+.strip-jersey {
+  color:var(--paper-green);
+  font:600 11px/1 Arial,sans-serif;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+.strip-player > :empty {display:none;}
+.strip-player .strip-jersey:has(+ strong:empty) {font-size:var(--name-size); color:inherit;}
 .strip-content strong {
   font-size:var(--name-size);
   overflow:hidden;
