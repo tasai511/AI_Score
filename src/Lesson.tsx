@@ -20,7 +20,7 @@ const steps = {
   roster: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"]`, `${practiceRosterSize + 1}人目を登録しよう`, "背番号「3」と名前「そら」を入力して「次へ」をタップ。"],
   chooseFirst: [`.setup-assign[data-roster-id="${practiceNewPlayerId}"]`, "1番打者はピッチャー", "そらの帽子を投手の「1」へドラッグ。守備につけた順に打順が決まります。"],
   chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "2番打者はセンター", "あおいの帽子をセンターの「8」へ。この練習では、残りの7人を自動で配置します。"],
-  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "4番を1番に繰り上げよう", "左の打順表で4番を1番の行の上半分までドラッグし、1番の上に線が出たら離しましょう。元の1〜3番は1つずつ下がります。"],
+  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "4番を1番に繰り上げよう", "左の打順表で4番の「ゆう」を上にドラッグ。ゆうが1番に入ったら指を離しましょう。"],
   orderSecond: ['[data-defense-position="4"]', "セカンドとショートを入れ替えよう", "帽子のタップは選手の確認に使います。守備を替えるには「4」の帽子を「6」までドラッグしましょう。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "打順はそのままです", "りくはショート、つばさはセカンドになりました。「確定」をタップしましょう。"],
   opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],

@@ -3751,14 +3751,12 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
 .lesson-ring[data-cap-drag] {
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 200vmax #06262166;
 }
-/* Mark the starting row and the insertion line above the first batter. */
+/* Keep the source row bright until the live batting preview starts. */
 .lesson-ring[data-swap]::after {
   content: "";
   position: absolute;
   inset: 0 0 var(--swap-row-height);
   background: #06262142;
-  border-top: 4px solid #ffcf4f;
-  border-bottom: 2px solid #ffcf4f;
 }
 main:has(.strip-row[data-moving]) ~ .lesson-ring[data-swap]::after { visibility: hidden; }
 .lesson-coach, .save-warning {

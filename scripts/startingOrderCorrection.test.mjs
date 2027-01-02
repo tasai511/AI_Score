@@ -45,19 +45,32 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     }));
     // Dragging inserts a player between rows and carries that same player's
     // defensive position with them. No other order or bench changes are allowed.
-    const { insertionIndex } = await vite.ssrLoadModule("/src/LineupBoard.tsx");
+    const { BattingStrip, battingIndexAt } = await vite.ssrLoadModule("/src/LineupBoard.tsx");
     const starters = initialState.ownOrder;
-    for (let from = 0; from < 9; from++) for (let gap = 0; gap <= 9; gap++) {
-      const to = insertionIndex(from, gap);
+    const original = structuredClone(starters);
+    const identitiesExcept = (rows, index) => rows.filter((_,i)=>i!==index).map(p=>[p.rowId,p.positionNumber]);
+    const top=182.25, height=35.4375;
+    assert.equal(battingIndexAt(top-1, top, height), -1);
+    assert.equal(battingIndexAt(top+9*height, top, height), -1);
+    for (let from = 0; from < 9; from++) for (let to = 0; to < 9; to++) {
+      for (const fraction of [0.01,0.5,0.99]) {
+        assert.equal(battingIndexAt(top+(to+fraction)*height,top,height),to);
+      }
       const moved = insertBattingSlot(starters, from, to);
-      const expected = starters.slice();
-      const player = expected[from];
-      expected.splice(gap, 0, player);
-      expected.splice(from + Number(gap <= from), 1);
-      assert.deepEqual(moved.map(p => [p.rowId, p.positionNumber]), expected.map(p => [p.rowId, p.positionNumber]));
+      assert.equal(moved[to].rowId,original[from].rowId);
+      assert.deepEqual(identitiesExcept(moved,to), identitiesExcept(original,from));
+      assert.equal(moved[to].positionNumber,original[from].positionNumber);
       assert.deepEqual(moved.slice(0,9).map(p=>p.battingOrder), ["1","2","3","4","5","6","7","8","9"]);
       assert.deepEqual(moved.slice(9), starters.slice(9));
     }
+    assert.deepEqual(starters, original);
+    const preview = renderToStaticMarkup(createElement(BattingStrip, {
+      rows:insertBattingSlot(starters,3,0), move:{from:3, to:0, previous:3},
+      onPick() {}, onInsert() {}
+    }));
+    assert.match(preview,/data-slot="1"[^>]*data-moving="true"/);
+    assert.equal(preview.match(/data-slide="down"/g)?.length,3);
+    assert.doesNotMatch(preview,/strip-ghost|data-insert/);
     const before = render(initialState);
     assert.equal(before.match(/<button [^>]*data-slot=/g)?.length, 9);
     assert.equal(before.match(/<button [^>]*data-defense-position=/g)?.length, 9);

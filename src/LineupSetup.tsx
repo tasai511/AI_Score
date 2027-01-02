@@ -6,7 +6,7 @@ import {
   canLoadStartingOrder, enterStarterNumber, ensureVacantReserve, hasRosterSpace, hasUnsavedStarters,
   loadStartingOrder, readSavedStarters, saveRoster, saveStartingOrder
 } from "./startingOrder";
-import { BattingStrip, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
+import { type BattingMove, BattingStrip, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
 import { BenchCap, useCapDrag } from "./CapDrag";
 import { completePracticeLineup, practiceNewPlayerId, practiceSwap } from "./sample";
 import type { OrderLesson } from "./Lesson";
@@ -140,6 +140,9 @@ function OrderBoard(props: ViewProps & {
     if (p && !live.battingOrders[pos]) unlinked.set(p.rowId,pos);
   }
   const [history,setHistory] = useState<Player[][]>([]);
+  // Build each preview from the unchanged order. Only the final drop is staged.
+  const [move,setMove] = useState<BattingMove>();
+  const displayRows = move ? insertBattingSlot(rows,move.from,move.to) : rows;
   // Tapping only changes what is highlighted. Only a completed drag can move a player.
   const [previewSlot,setPreviewSlot] = useState<number | null>(null);
   const [previewPosition,setPreviewPosition] = useState("");
@@ -185,8 +188,10 @@ function OrderBoard(props: ViewProps & {
   useLayoutEffect(() => {
     if (starters && !practiceStep) previewRow.current?.scrollIntoView({block:"nearest",inline:"nearest"});
   }, [previewSlot,previewPosition,starters,practiceStep]);
-  const highlighted = previewSlot ?? -1;
-  const highlightedPosition = previewSlot === null ? previewPosition : rows[previewSlot].positionNumber;
+  const displayOrders = move ? Object.fromEntries(displayRows.slice(0,9)
+    .filter(p=>p.positionNumber).map(p=>[p.positionNumber,Number(p.battingOrder)])) : live?.battingOrders ?? slots;
+  const highlighted = move?.to ?? previewSlot ?? -1;
+  const highlightedPosition = highlighted<0 ? previewPosition : displayRows[highlighted].positionNumber;
   const nextSlot = setup ? (incomplete >= 0 ? incomplete : vacant) : -1;
   const cap = own ? 'var(--own-cap, url("assets/cap-red.svg"))' : 'var(--opponent-cap, url("assets/cap-blue.svg"))';
   const dup = getDuplicateValues(rows,"jerseyNumber");
@@ -378,7 +383,9 @@ function OrderBoard(props: ViewProps & {
   }
   const trouble = duplicate ? "重複した守備位置を直してください" :
     dup.size ? "背番号 " + [...dup].join("・") + " が重複しています" : error;
-  const destination=capTargetName(drag.over,live?.fielders ?? fielders);
+  const destination=move
+    ? [nameOf(rows[move.from]),(move.from+1)+"番 → "+(move.to+1)+"番"].filter(Boolean).join("　")
+    : capTargetName(drag.over,live?.fielders ?? fielders);
   const hint = trouble || destination || notice || (
     locked ? (state.game.gameEnded ? "試合終了時のオーダー" : "試合中の選手交代は「スコア入力」から") :
     highlighted>=0 && highlightedPosition ? (highlighted+1)+"番　"+positionName(highlightedPosition)+"　帽子をドラッグで守備変更" :
@@ -471,12 +478,12 @@ function OrderBoard(props: ViewProps & {
         "オーダー画面での変更は、選手交代として記録されません。"}
     </div>}
     <div className="setup-board">
-      <BattingStrip rows={rows} selected={highlighted} target={nextSlot} allowEmpty={!setup}
+      <BattingStrip rows={displayRows} move={move} onPreview={setMove} selected={highlighted} target={nextSlot} allowEmpty={!setup}
         onPick={locked ? undefined : selectOrder} onInsert={locked ? undefined : insert} capTarget={drag.over}/>
       <div className="setup-field">
         <DefenseField compact fielders={live?.fielders ?? fielders} points={compactPoints} showVacant showOrders positionName={positionName}
           cap={cap} drag={locked ? undefined : drag}
-          battingOrders={live?.battingOrders ?? slots} selected={highlightedPosition} onChoose={locked ? undefined : inspectPosition}/>
+          battingOrders={displayOrders} selected={highlightedPosition} onChoose={locked ? undefined : inspectPosition}/>
         <div className="setup-controls">
           {!locked && <PositionActions confirmLabel={past ? "反映" : "確定"}
             canCancel={!!history.length || !!previewPosition || !!previewReserve || previewSlot!==null} canUndo={history.length>0}
@@ -511,7 +518,7 @@ function OrderBoard(props: ViewProps & {
         </div>)}
         <div className="entered-label">打順別</div>
       </>}
-      {starters ? rows.slice(0,9).map((p,i)=>
+      {starters ? displayRows.slice(0,9).map((p,i)=>
         <div key={"starter-"+i} className="setup-reserve" data-order-row={p.rowId} data-order-team={team}
           ref={previewSlot===i ? previewRow : undefined} data-selected={highlighted===i || undefined}>
           {locked || (setup && !p.positionNumber) ? <span className="setup-slot"><b>{i+1}</b></span> :
