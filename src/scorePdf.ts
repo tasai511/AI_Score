@@ -256,14 +256,6 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   paintRow(grid.tHead!.rows[0], 28);
   rows.forEach((row, index) => {
     paintRow(row, slotHeight / 3, index % 3 !== 0);
-    if (index % 3 === 2) {
-      ctx.strokeStyle = green;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(margin, y);
-      ctx.lineTo(margin + sizes[0] + sizes[1], y);
-      ctx.stroke();
-    }
   });
   paintRow(grid.tFoot!.rows[0],26);
   for (const row of extra) paintRow(row, 20);

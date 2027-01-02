@@ -4580,10 +4580,6 @@ html:has(.game-file-dialog[open]) { overflow:hidden; }
   background: #e6f4eb;
   color: #105d36;
 }
-.output-grid tbody tr:not(:nth-child(3n)) td.output-col-order { border-bottom-color: #b6d9c6; }
-.output-grid tbody tr:nth-child(3n) td:is(.output-col-order,.output-col-name) {
-  box-shadow: inset 0 -1px var(--scorebook-green);
-}
 .output-grid .extra-player td.output-col-order {
   background: #e6f4eb;
   color: #114e31;
