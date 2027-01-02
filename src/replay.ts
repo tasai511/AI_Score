@@ -1,15 +1,17 @@
+import { changeNotices, playerLabel } from "./changeNotices";
 import type { AppState, BaseKey, PlateStep, RunnerDestination, RunnerState, ScoreCellMark, ScoreLogEntry } from "./types";
 import type { GameRecord, StateSnapshot } from "./persistence";
 import { restoreCorrectionPinchHitter } from "./correction";
 import { afterDefense } from "./defenseRevision";
 import { explainAtBat, getCurrentBatterRunner, getLatestScoreLogEntries, getRunnerScoreLogIndex,
-  getScoreLogKey, isErrorResult, multipleOutLabel, outSymbols } from "./scoreRules";
+  getPitcherChanges, getScoreLogKey, isErrorResult, multipleOutLabel, outSymbols } from "./scoreRules";
 
 export type ReplayCell = { entry: ScoreLogEntry; marks: ScoreCellMark[] };
 export type ReplayStep = {
   pitch: number;
   label: string;
   description?: string;
+  announcements?: string[];
   state: AppState;
   marks: ScoreCellMark[];
   runners: Partial<Record<BaseKey, ReplayCell>>;
@@ -240,5 +242,12 @@ export function replayPlate(record: GameRecord, index: number): ReplayPlate | un
     steps.push({pitch, label:label || actions[0]?.label || (symbol && symbolNames[symbol.text]) ||
       (event ? "プレー" : "打席開始"), description:details.join("") || undefined, state, marks, runners});
   }
+  const pitchers = getPitcherChanges(record.state,entry.teamKey).get(current);
+  for (const {afterPitch,text} of changeNotices(record.state,index,pitchers)) {
+    const step = afterPitch ? steps.find(s=>s.pitch>afterPitch) ?? steps[steps.length-1] : steps[0];
+    (step.announcements ??= []).push(text);
+  }
+  if (!steps[0].announcements?.some(t=>t.startsWith("代打") || t.startsWith("打者変更")))
+    (steps[0].announcements ??= []).push("バッター　"+entry.battingOrder+"番 "+playerLabel(entry.pinchHitFor ?? entry));
   return { index,entry,steps };
 }

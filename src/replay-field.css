@@ -54,7 +54,7 @@
   color: #fffdf3;
   font: 700 max(10px, 3.42 * var(--unit))/1 Arial, sans-serif;
 }
-.replay-cap b, .replay-runs, .replay-player strong {
+.replay-cap b, .replay-out, .replay-home-lane strong {
   position: absolute;
   padding: 2px 4px;
   border: 1px solid #fffdf3;
@@ -70,10 +70,33 @@
 .replay-player[data-box] { width: calc(8.6 * var(--unit)); height: calc(13 * var(--unit)); }
 .replay-player img { width: 100%; height: 100%; object-fit: contain; }
 .replay-player[data-box="left"] img { transform: scaleX(-1); }
-.replay-player[data-out] img { opacity: .55; filter: grayscale(.9); }
-.replay-player strong { top: 92%; }
-.replay-player[data-box] strong { top: 35%; }
-.replay-runs { left: 63%; top: 82%; background: #1858a4; }
+.replay-out {
+  z-index: 2;
+  transform: translate(-50%, -50%);
+}
+.replay-home-lane {
+  position:absolute;
+  display:flex;
+  left:57%;
+  top:87.5%;
+  width:32%;
+  height:11%;
+  z-index:2;
+}
+.replay-home-lane span {
+  position:relative;
+  display:grid;
+  place-items:center;
+  width:25%;
+  height:100%;
+}
+.replay-home-lane img {position:absolute;width:100%;height:100%;object-fit:contain;}
+.replay-home-lane strong {
+  bottom:3%;
+  background:#1858a4;
+  padding:1px;
+  font-size:clamp(8px,min(2.55cqw,2.5cqh),12px);
+}
 .replay-ball {
   position: absolute;
   margin: calc(2.3 * var(--unit)) 0 0 calc(3 * var(--unit));

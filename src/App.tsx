@@ -1,3 +1,4 @@
+import { explainChanges } from "./changeNotices";
 import { arrangeScoreRows } from "./scoreRows";
 import { ReplayScreen } from "./ReplayScreen";
 import type { ReplayCell, ReplayStep } from "./replay";
@@ -55,7 +56,7 @@ import type { ScoreMarkArea, ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameRecord, GameSummary, StateSnapshot } from "./persistence";
 import { dismissFirstHint, showFirstHint, createNewGameId, deleteGame, loadGame, loadGameIndex, saveGame, stripScoreLog } from "./persistence";
 import {
-  addDelivery, explainAtBat, battingTotals, chargeStrikeoutToPreviousBatter, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
+  addDelivery, explainAtBat, battingTotals, runsBattedIn, formatInnings, pitcherNumber, pitchingTotals, sameBatter,
   advanceReasonLabels,
   isBattingInterference,
   runnerAdvanceReasons,
@@ -2195,7 +2196,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v249</small>
+      <small className="app-version">v250</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2464,32 +2465,16 @@ function ScoreOutputView(props: SheetProps & { onPdfError?: (error: string) => v
   </section>;
 }
 
-function pinchHitText(entry: ScoreLogEntry) {
-  if (!entry.pinchHitFor || !entry.pinchHitAfterPitch) return "";
-  const name = (p: BatterRecord) => p.playerName || formatJerseyNumber(p.jerseyNumber);
-  const before = name(entry.pinchHitFor);
-  const after = name(entry);
-  return `${entry.pinchHitAfterPitch}球目のあと、${before ? before + "に代わって" : ""}代打${after ? "の" + after : ""}が出ました。` +
-    (chargeStrikeoutToPreviousBatter(entry) ? "2ストライクからの交代なので、打数と三振は交代前のバッターに付きます。" : "");
-}
-
-function pitcherChangeText(changes?: PitcherChange[]) {
-  return changes?.map(({ afterPitch, label }) =>
-    `${afterPitch ? afterPitch + "球目の後" : "この打席の前"}に、投手が${label}に交代しました。`
-  ).join("");
-}
-
-function PlayPopup({ anchor, entry, records, half, rbi, onClose, onReplay, onEdit, lesson, pitching, pinchRuns }: {
+function PlayPopup({ anchor, entry, records, half, rbi, onClose, onReplay, onEdit, lesson, notices, pinchRuns }: {
   onReplay?: () => void;
   pinchRuns: ReturnType<typeof getPinchRuns>;
-  pitching?: PitcherChange[];
+  notices: string[];
   lesson?: boolean;
   anchor: HTMLElement; entry: ScoreLogEntry; records: ScoreLogEntry[]; half: string; rbi: number;
   onClose: () => void; onEdit?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const { play, moves, finish } = explainAtBat(entry, rbi, records);
-  const pinch = pinchHitText(entry);
   const editOnly = !!lesson && !!onEdit;
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -2524,8 +2509,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onReplay, onEdi
         {entry.pitchOwners && (entry.pitchOwners.length > 0 || entry.intentionalWalkPitcher !== undefined) &&
           <span>　{entry.pitchOwners.length}球</span>}</header>
       <div className="play-body">
-        {pinch && <p>{pinch}</p>}
-        {pitching && <p>{pitcherChangeText(pitching)}</p>}
+        {notices.map((text,i)=><p key={i} className="play-change">{text}</p>)}
         {play && <strong>{play}</strong>}
         {pinchRuns.map(({ base, label }, i) => <p key={i}>{baseNames[base]}で代走の{label}に交代しました。</p>)}
         {moves.length > 0 && <p>{moves.join("")}</p>}
@@ -2647,7 +2631,7 @@ export function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, no
       {selected && current && !replay && <PlayPopup anchor={selected.anchor} entry={current} records={records}
         onReplay={!current.tieBreakBase && replayRecord?.preAtBatSnapshots[selected.index] ? () => setReplay(replayRecord) : undefined}
         pinchRuns={getPinchRuns(state, getScoreLogKey(current))}
-        pitching={pitcherChanges.get(getScoreLogKey(current))}
+        notices={explainChanges(state,selected.index,pitcherChanges.get(getScoreLogKey(current)))}
         half={half}
         rbi={credits.get(getScoreLogKey(current)) ?? 0}
         lesson={Boolean(onExplanationClose)} onClose={() => { setSelected(null); onExplanationClose?.(); }}
@@ -2697,8 +2681,7 @@ export function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, no
                               className={found.entry.showInningEndSlash ? "output-cell-button inning-end" : "output-cell-button"}
                               aria-label={`${battingOrder}番 ${inning}回 ${found.entry.tieBreakBase ? "タイブレーク走者" : battingTrip(found.entry, state.game.tieBreakInning) + "巡目の打席"}の解説`}
                               aria-description={[
-                                pinchHitText(found.entry),
-                                pitcherChangeText(pitching),
+                                ...explainChanges(state,found.index,pitching),
                                 linkedOuts === "TP" ? "三重殺 " + prefs.tp : linkedOuts === "DP" ? "併殺 " + prefs.dp : "",
                                 found.entry.hitType === "two-base" ? "二塁打" : found.entry.hitType === "three-base" ? "三塁打" : ""
                               ].filter(Boolean).join(" ") || undefined}

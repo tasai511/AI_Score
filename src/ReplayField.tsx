@@ -68,6 +68,8 @@ function scene(entry:ScoreLogEntry, step:ReplayStep, previous?:ReplayStep) {
     ? entry.pinchHitFor.batterBox : entry.batterBox;
   const box = point(boxSide === "left" ? 683 : 571,1063);
   const delivered = previous && step.pitch > previous.pitch;
+  // Ordinary fouls have no recorded direction. Alternate sides reproducibly.
+  const foul = delivered && !contact && step.state.plate.pitches[step.pitch-1] === "△";
   const flights:Flight[] = [];
   const covers:(Motion & { fielder:number })[] = [];
   const errors = new Map<number, number>();
@@ -78,8 +80,12 @@ function scene(entry:ScoreLogEntry, step:ReplayStep, previous?:ReplayStep) {
     flights.push({kind,from,to,start:clock,end:clock+duration});
     clock += duration;
   }
-  if (delivered) add("pitch",caps[1],contact ? home : lead?.text === "HP" ? box : caps[2],contact ? 210 : 330);
+  if (delivered) add("pitch",caps[1],contact || foul ? home : lead?.text === "HP" ? box : caps[2],contact || foul ? 210 : 330);
   const release = clock;
+  if (foul) {
+    const side = (step.pitch + entry.battingOrder) % 2 ? 1 : -1;
+    add("hit",home,point(home.x + side*425,920),340);
+  }
   if (contact) {
     const key = location && location.text + (location.over ? "+" : "");
     const first = location?.text ?? fielding[0]?.code.match(/[1-9]/)?.[0];
@@ -134,11 +140,10 @@ function scene(entry:ScoreLogEntry, step:ReplayStep, previous?:ReplayStep) {
     const start = !c.batter && !contact ? 0 : batter.fly ? catchTime : release;
     const call = c.retired ? retiredAt.get(c.retired) ?? clock : clock;
     const end = Math.max(start + 405*(path.length-1), c.out ? call : 0);
-    // A runner may still be shown stranded when the batter makes the third
-    // out at first. Keep the out marker on the bag, away from that runner.
-    const shared = outBase>0 && outBase<4 && !!step.state.game.runners[bases[outBase-1]];
-    if (shared) path[path.length-1] = bags[outBase];
-    return [{batter:c.batter,path,out:c.out,scored,shared,start,end,slot:c.entry.battingOrder}];
+    const catcher = c.fly && c.retired?.text.match(/[1-9]/)?.[0];
+    const callPoint = catcher ? positions[Number(catcher)] : outBase > 0 ? bags[outBase] : box;
+    if (outBase) path[path.length-1] = callPoint;
+    return [{batter:c.batter,path,out:c.out,callPoint,scored,start,end,slot:c.entry.battingOrder}];
   });
   const duration = Math.max(clock,...people.map(p => p.end));
   return {flights,covers,people,errors,duration,boxSide};
@@ -170,7 +175,12 @@ export function ReplayField({entry,step,previous,animate,children}:Props) {
   const color = own ? "red" : "blue";
   const flight = play.flights.find(f => time < f.end);
   const ball = flight ? positionAt(flight,time) : play.flights[play.flights.length-1]?.to ?? positions[1];
-  const runs = play.people.filter(p => p.scored && time>=p.end).length;
+  // A runner who scored between pitches remains in the lane until this at-bat ends.
+  const alreadyHome = [...bases].reverse().flatMap(base=>{
+    const cell = previous?.runners[base];
+    return cell?.marks.some(m=>m.kind==="score") ? [{slot:cell.entry.battingOrder}] : [];
+  });
+  const runs = [...alreadyHome,...play.people.filter(p=>p.scored && time>=p.end).sort((a,b)=>a.end-b.end)];
   return <div className="replay-field" data-batting={entry.teamKey}>
     <div className="replay-art" aria-hidden="true">
       <img className="replay-turf" src="assets/school-field.svg" alt=""/>
@@ -203,17 +213,22 @@ export function ReplayField({entry,step,previous,animate,children}:Props) {
         const index = fraction*(p.path.length-1);
         const point = interpolate(p.path[Math.floor(index)],p.path[Math.ceil(index)],index%1);
         const atBat = p.batter && (!index || p.path.length===1);
-        const out = p.out && time>=p.end;
+        if (p.out && time>=p.end) return <span key={p.slot} className="replay-out"
+          data-order={p.slot} data-out="true" style={styleAt(p.callPoint)}>アウト</span>;
         return <span className="replay-player" key={p.slot} style={styleAt(point)}
-          data-order={p.slot} data-box={atBat ? play.boxSide : undefined} data-out={out || undefined}>
-          {!(p.shared && out) && <img src={"assets/"+(atBat ? "batter-" : "runner-")+color+".svg"} alt=""/>}
-          {out && <strong>アウト</strong>}
+          data-order={p.slot} data-box={atBat ? play.boxSide : undefined}>
+          <img src={"assets/"+(atBat ? "batter-" : "runner-")+color+".svg"} alt=""/>
         </span>;
       })}
       <span className="replay-ball" data-moving={!!flight || undefined} style={styleAt(ball)}>
         <BallAtPoint point={{x:0,y:0}} picked left={ball.x>630}/>
       </span>
-      {runs>0 && <strong className="replay-runs">＋{runs}点</strong>}
+      {runs.length>0 && <div className="replay-home-lane">
+        {runs.map(r=><span key={r.slot} data-order={r.slot}>
+          <img src={"assets/runner-"+color+".svg"} alt=""/>
+          <strong>＋1点</strong>
+        </span>)}
+      </div>}
     </div>
     {children}
   </div>;

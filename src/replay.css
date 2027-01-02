@@ -187,3 +187,19 @@ html:has(.replay-screen[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .replay-screen [data-playing] .matrix-overlay .replay-written { transition: none; }
 }
+.replay-status .replay-change {
+  margin: 1px 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--paper-ink);
+  overflow-wrap: anywhere;
+}
+.replay-status:has(.replay-change + .replay-change) { height:auto; max-height: min(126px,22dvh); padding-block:4px; }
+.play-body .play-change {
+  border-left: 3px solid var(--paper-green);
+  padding-left: 7px;
+  font-size: 13px;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}

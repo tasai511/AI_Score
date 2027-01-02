@@ -113,6 +113,18 @@ try {
   assert.doesNotMatch(field(18,1), /data-flight="throw"/);
   assert.equal(field(18,2).match(/data-flight="throw"/g)?.length,1);
   assert.match(field(3), /＋1点/);
+  assert.equal(field(25).match(/＋1点/g)?.length,2);
+  assert.match(field(3), /class="replay-out"[^>]*left:20\.73.*?top:22\.02/);
+  assert.match(field(8), /class="replay-out"[^>]*left:72\.80.*?top:60\.36/);
+  const foulIndex = steps(17).findIndex(step=>step.label==="ファウル");
+  assert.ok(foulIndex>0);
+  assert.match(field(17,foulIndex),/data-flight="hit"/);
+  assert.doesNotMatch(field(17,foulIndex),/data-flight="throw"/);
+  assert.match(steps(32)[0].announcements.join(" "),/ピッチャー交代.*西 勇輝 → 木下 里都/);
+  assert.match(steps(38)[0].announcements.join(" "),/代打.*木下 里都 → 嶋村 麟士朗/);
+  assert.match(steps(57)[0].announcements.join(" "),/ピッチャー交代.*平良 海馬 → 篠原 響.*守備交代.*小島 大河 → 古賀 悠斗/);
+  assert.match(steps(67)[0].announcements.join(" "),/代走.*植田 海/);
+  assert.match(steps(0)[0].announcements[0],/バッター.*1番 カナリオ/);
   assert.deepEqual(sample,raw);
   const legacy = structuredClone(sample);
   for (const e of legacy.state.scoreLog) {
@@ -177,6 +189,9 @@ try {
   assert.deepEqual(replayOrder(tr),[2]);
   assert.equal(replayPlate(tr,0),undefined);
   const runners = replayPlate(tr,2).steps;
+  const homeRun = renderToStaticMarkup(createElement(ReplayField, {entry:tr.state.scoreLog[2],
+    step:runners.at(-1),previous:runners.at(-2),animate:false}));
+  assert.equal(homeRun.match(/＋1点/g)?.length,3);
   assert.ok(has(runners[0].runners.first,"note","TR"));
   assert.ok(!has(runners[0].runners.first,"score"));
   assert.equal(runners.at(-1).state.game.ownScore,3);
@@ -188,9 +203,16 @@ try {
   start.game.currentOpponentPitcherJerseyNumber = "50";
   const pinch = r.selectBenchBatter(ball(start),start.ownOrder[9].rowId);
   const relief = r.updateLineup(pinch,"opponent",r.changePitcher(pinch.opponentOrder,1));
-  const sub = replayPlate(record(logged(r.applyPitch(relief,"dead")),[snap(start)]),0).steps;
+  const mid = record(logged(r.applyPitch(relief,"dead")),[snap(start)]);
+  const sub = replayPlate(mid,0).steps;
+  const { explainChanges } = await load("changeNotices");
+  const lines = explainChanges(mid.state,0,r.getPitcherChanges(mid.state,"own").get(r.getScoreLogKey(mid.state.scoreLog[0])));
+  assert.ok(lines.some(text=>text.startsWith("1球目の後　ピッチャー交代")));
+  assert.ok(lines.some(text=>text.startsWith("1球目の後　代打")));
   assert.equal(r.getCurrentBatter(sub[1].state).rowId,start.ownOrder[0].rowId);
   assert.equal(r.getCurrentBatter(sub[2].state).rowId,start.ownOrder[9].rowId);
+  assert.ok(!sub[1].announcements);
+  assert.match(sub[2].announcements.join(" "),/ピッチャー交代.*代打/);
   assert.equal(sub[1].state.game.currentOpponentPitcherJerseyNumber,"50");
   assert.equal(sub[2].state.game.currentOpponentPitcherJerseyNumber,"51");
   assert.deepEqual(sub[2].state.plate.pitchOwners,["50","51"]);

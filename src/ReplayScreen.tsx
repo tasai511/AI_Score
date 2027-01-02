@@ -155,7 +155,7 @@ export function ReplayScreen({ record, start, onClose, Matrix, Board }: Props) {
         <div className="replay-progress" aria-hidden="true"><i style={{ width: (100 * frame / Math.max(1, steps.length - 1)) + "%" }} /></div>
         <div className="replay-status" ref={status} role="status" aria-atomic="true">
           <div><span>{caption}</span><strong>{label}</strong></div>
-          {!frame && <p>「次へ」で1球ずつ、マスに記号が入ります。</p>}
+          {step.announcements?.map((message,i)=><p key={i} className="replay-change">{message}</p>)}
           {!!frame && description && description !== label && <p>{description}</p>}
         </div>
         <div className="replay-controls">

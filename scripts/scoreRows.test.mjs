@@ -35,6 +35,9 @@ try {
     assert.equal(body.match(/rowSpan="3"/gi).length,90);
     if (teamKey === "own") assert.ok(body.includes('aria-label="ST 2-6 T.O."'));
     if (teamKey === "opponent") {
+      assert.match(body,/打席前　ピッチャー交代　平良 海馬 → 篠原 響 打席前　守備交代　キャッチャー　小島 大河 → 古賀 悠斗/);
+      assert.match(body,/打席前　代打　9番 木下 里都 → 嶋村 麟士朗/);
+      assert.match(body,/打席前　代走　大山 悠輔 → 植田 海/);
       const footer = html.split("<tfoot>")[1];
       assert.ok(!footer.includes("extra-player"));
       for (const [old,code,name] of [[26,37,"工藤"],[18,47,"及川"],[28,57,"坂本"]]) {
