@@ -4166,6 +4166,7 @@ function FieldStage({
     const height = (small ? 32 : 36) + 21; // title and borders
     if (isHomeRunDecisionNode(node)) return { width: 88, height };
     if (isFoulCatchNode(node)) return { width: 60, height };
+    if (isInitialHitDecisionNode(node)) return { width: 86, height: 42 };
     // Fit two three-way decisions side by side on narrow landscape fields.
     const buttonWidth = Math.min(small ? 44 : 48, Math.max(40, Math.floor((stageWidth - 24) / 6)));
     return { width: (node.kind === "base" ? 3 : 2) * buttonWidth + 2, height };

@@ -1556,14 +1556,14 @@ i.red {
 
 /* getDecisionBubbleSize reserves the full card, including the title and
    borders. Fill the remaining height with the actual button hit areas. */
-.play-decision-bubble[data-play-key] {
+.play-decision-bubble[data-play-key]:where(:not([data-call="hit"])) {
   grid-template: 18px minmax(0, 1fr) / minmax(0, 1fr);
 }
-.play-decision-bubble[data-play-key] > .play-decision-subject {
+.play-decision-bubble[data-play-key]:where(:not([data-call="hit"])) > .play-decision-subject {
   font-size: 11px;
   line-height: 16px;
 }
-.play-decision-bubble[data-play-key] > .play-decision-actions button {
+.play-decision-bubble[data-play-key]:where(:not([data-call="hit"])) > .play-decision-actions button {
   font-size: 12px;
   line-height: 1.1;
 }
