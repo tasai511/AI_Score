@@ -1,7 +1,7 @@
 import { useMarks } from "./preferences";
 import { useLayoutEffect, useRef } from "react";
 import { bindSingleTap } from "./singleTap";
-import { practiceSubstitute } from "./sample";
+import { practiceNewPlayerId, practiceSubstitute } from "./sample";
 import type { AppState, BatterBox, RunnerDestination, TabKey } from "./types";
 
 const confirm = ".plate-confirm-button";
@@ -16,14 +16,16 @@ const intro = {
 } satisfies Record<TabKey, Instruction>;
 
 const steps = {
-  addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", "練習用に架空の選手を8人用意しました。9人目を追加しましょう。「＋ 追加」をタップしてください。"],
-  roster: ['.setup-reserve[data-order-row="practice-18"]', "9人目を登録しよう", "背番号「3」と名前「そら」を入力して「次へ」をタップ。"],
-  chooseFirst: ['.setup-assign[data-roster-id="practice-18"]', "控えから選手を選ぼう", "登録した選手はまず控えに入ります。背番号「3」の左にある上向きマークをタップしましょう。"],
+  addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", "練習用に架空の選手を9人用意しました。10人目を追加しましょう。「＋ 追加」をタップしてください。"],
+  roster: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"]`, "10人目を登録しよう", "背番号「3」と名前「そら」を入力して「次へ」をタップ。"],
+  chooseFirst: [`.setup-assign[data-roster-id="${practiceNewPlayerId}"]`, "控えから選手を選ぼう", "登録した選手はまず控えに入ります。背番号「3」の左にある上向きマークをタップしましょう。"],
   assignPitcher: ['[data-defense-position="1"]', "1番打者はピッチャー", "ピッチャーの帽子「1」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
   chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "次は2番打者を選ぼう", "「あおい」の背番号「5」の左にある上向きマークをタップしましょう。"],
-  centerField: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。残りの7人は自動で配置し、控えを1人追加します。"],
+  centerField: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。残りの7人は自動で配置します。"],
   swap: [".setup-starters [data-slot='2']", "打順だけを入れ替えよう", "左の打順表で2番の行を1番の行までドラッグしましょう。2人を順にタップしても入れ替えられます。"],
-  confirmOrder: ['.setup-controls .order-position-confirm', "守備はそのままです", "1番打者はセンター、2番打者はピッチャーになりました。「確定」をタップしましょう。"],
+  orderSecond: ['[data-defense-position="4"]', "セカンドとショートを入れ替えよう", "今度は守備だけを変えます。セカンドの帽子「4」をタップしましょう。"],
+  orderShort: ['[data-defense-position="6"]', "次はショート", "ショートの帽子「6」をタップしましょう。"],
+  confirmOrder: ['.setup-controls .order-position-confirm', "打順はそのままです", "りくはショート、つばさはセカンドになりました。「確定」をタップしましょう。"],
   opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],
   order: ['[data-tab="score"]', "相手は未登録のまま始めよう", "チーム名も選手も空欄で大丈夫です。背番号や守備位置は打席ごとに分かった分だけ入力できます。何も入力せず「スコア入力」をタップしましょう。"],
   playBall: [".play-ball-button", "試合を始めよう", "自チームが先攻です。「プレイボール」をタップしましょう。後でオーダー表が届いたら「スタメン訂正」で試合開始時の打順と守備位置を補えます。"],
@@ -117,7 +119,7 @@ const steps = {
 } satisfies Record<string, Instruction>;
 
 export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "assignPitcher" | "chooseCenter" | "centerField" |
-  "swap" | "confirmOrder" | "opponent" | "order";
+  "swap" | "orderSecond" | "orderShort" | "confirmOrder" | "opponent" | "order";
 export type OutputLesson = "explain" | "note" | "editCell" | "reviewCorrection" | "pdf" | "finish";
 
 // Advance only after the real play state changes, not on an attempted tap.

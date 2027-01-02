@@ -37,7 +37,7 @@ import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./Gam
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OrderLesson, type OutputLesson } from "./Lesson";
-import { finishPracticeSecondInning, practiceId, practiceMemo, practiceState, sampleId } from "./sample";
+import { finishPracticeSecondInning, practiceId, practiceMemo, practiceNewPlayerId, practiceState, sampleId } from "./sample";
 import { hasPlayerInfo, initialState } from "./data";
 import {
   addReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder, prepareForPlay
@@ -1317,7 +1317,7 @@ export function App() {
   // Native modal dialogs make siblings inert. Keep the practice coach in the active dialog.
   const lessonElement = lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryHit={retryHit} retryFoulCatch={retryFoulCatch} onExit={leaveGame}
         nextReady={lesson !== "roster" || state.ownOrder.some(p =>
-          p.rowId === "practice-18" && p.jerseyNumber === "3" && !!p.name.trim())}
+          p.rowId === practiceNewPlayerId && p.jerseyNumber === "3" && !!p.name.trim())}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("chooseFirst")
           : lesson === "note" ? () => setOutputLesson("editCell") : undefined}

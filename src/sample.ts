@@ -64,20 +64,22 @@ export const practiceMemo = "2球目はミットに当たって後ろへ。暴�
 
 // The learner adds #3, then places #3 and #5. Keep these fixtures independent
 // of the default club, the saved roster and the finished sample game.
-const practiceReserves = [
+const practiceStarters = [
   ["5", "あおい", "8"], ["10", "ひなた", "3"], ["2", "ゆう", "2"],
   ["6", "かえで", "5"], ["1", "りく", "4"], ["9", "ひかる", "7"],
   ["4", "つばさ", "6"], ["14", "なぎ", "9"]
 ] as const;
 
-// Add this player only after the learner has registered the ninth starter.
-export const practiceSubstitute = { rowId: "practice-19", jerseyNumber: "15", name: "れん" } as const;
+// Reserve the first nine rows for batting slots. The last player stays on the bench.
+export const practiceSubstitute = { rowId: `practice-${10 + practiceStarters.length}`, jerseyNumber: "15", name: "れん" } as const;
+const practiceRoster = [...practiceStarters, [practiceSubstitute.jerseyNumber, practiceSubstitute.name]] as const;
+export const practiceNewPlayerId = `practice-${10 + practiceRoster.length}`;
 
 export function practiceState() {
   const s = structuredClone(initialState);
   s.ownTeam = { name: "自チーム", color: "red", colorHex: "#ff4048", battingSide: "top" };
   s.ownOrder = s.opponentOrder.map((empty, i) => {
-    const reserve = practiceReserves[i - 9];
+    const reserve = practiceRoster[i - 9];
     return { ...empty, rowId: `practice-${i+1}`, battingOrder: i < 9 ? String(i+1) : "",
       jerseyNumber: reserve?.[0] ?? "", name: reserve?.[1] ?? "" };
   });
@@ -87,12 +89,11 @@ export function practiceState() {
 }
 
 export function completePracticeLineup(rows: Player[]) {
-  const filled = practiceReserves.slice(1).reduce((order, [number, , position], index) => {
+  return practiceStarters.slice(1).reduce((order, [number, , position], index) => {
     const bench = order.findIndex(p => p.jerseyNumber === number);
     const slot = index + 2;
     return assignPosition(exchangePlayers(order, bench, slot), slot, position);
   }, rows);
-  return filled.map(p => p.rowId === practiceSubstitute.rowId ? { ...p, ...practiceSubstitute } : p);
 }
 
 // After the guided bunt, play out the tie before showing the end-of-inning controls.

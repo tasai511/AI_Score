@@ -2363,7 +2363,7 @@ for (const slot of [0, 2]) {
 }
 // Follow the lesson from a dummy bench through the second-inning sacrifice bunt.
 {
-  const { practiceState, completePracticeLineup, finishPracticeSecondInning, practiceMemo } = await importTypeScript("src/sample.ts");
+  const { practiceState, practiceNewPlayerId, practiceSubstitute, completePracticeLineup, finishPracticeSecondInning, practiceMemo } = await importTypeScript("src/sample.ts");
   const {advanceRunner, applyPitch, applyFieldOut, confirmPlateAppearance} = rules;
   const initial = practiceState();
   const blank = p => !p.name && !p.jerseyNumber && !p.positionNumber;
@@ -2372,29 +2372,39 @@ for (const slot of [0, 2]) {
     assert.ok(rows.every((p,i) => p.rowId === prefix + "-" + (i+1)));
   }
   assert.ok(initial.ownOrder.slice(0,9).every(blank));
-  assert.ok(initial.ownOrder.slice(9,17).every(p => p.name && p.jerseyNumber && !p.positionNumber));
+  assert.ok(initial.ownOrder.slice(9,18).every(p => p.name && p.jerseyNumber && !p.positionNumber));
   assert.equal(initial.ownOrder[9].jerseyNumber, "5");
-  assert.ok(initial.ownOrder.slice(17).every(blank));
+  const reserve = initial.ownOrder[17];
+  assert.deepEqual([reserve.rowId, reserve.jerseyNumber, reserve.name], [practiceSubstitute.rowId, "15", "れん"]);
+  assert.ok(initial.ownOrder.slice(18).every(blank));
   assert.ok(initial.opponentOrder.every(blank));
   assert.deepEqual([initial.game.currentBatterJerseyNumber, initial.game.currentPitcherJerseyNumber,
     initial.game.currentOpponentBatterJerseyNumber, initial.game.currentOpponentPitcherJerseyNumber], ["","","",""]);
 
-  // Register the ninth player, place two fielders in order and fill the remaining seven.
+  // Register the tenth player, place two fielders in order and fill the remaining seven.
   const rows = clone(initial.ownOrder);
-  Object.assign(rows[17], { name:"そら", jerseyNumber:"3" });
-  const pitcher = rules.assignPosition(rules.exchangePlayers(rows, 17, 0), 0, "1");
+  const newSlot = rows.findIndex((p,i) => i >= 9 && blank(p));
+  assert.equal(rows[newSlot].rowId, practiceNewPlayerId);
+  Object.assign(rows[newSlot], { name:"そら", jerseyNumber:"3" });
+  const pitcher = rules.assignPosition(rules.exchangePlayers(rows, newSlot, 0), 0, "1");
   const center = rules.assignPosition(rules.exchangePlayers(pitcher, 9, 1), 1, "8");
   const filled = completePracticeLineup(center);
   assert.deepEqual(filled.slice(0,2), center.slice(0,2));
   assert.deepEqual(filled.slice(0,3).map(p => [p.jerseyNumber, p.positionNumber]),
     [["3","1"],["5","8"],["10","3"]]);
   assert.deepEqual(filled.slice(0,9).map(p => p.positionNumber).sort().join(""), "123456789");
-  assert.deepEqual(filled.slice(0,9).map(p => p.rowId).sort(), rows.slice(9,18).map(p => p.rowId).sort());
+  assert.deepEqual(filled.slice(0,9).map(p => p.rowId).sort(), rows.slice(9).filter(p => !blank(p) && p.rowId !== reserve.rowId).map(p => p.rowId).sort());
   assert.equal(new Set(filled.map(p => p.rowId)).size, 21);
   const bench = filled.slice(9).filter(p => !blank(p));
-  assert.deepEqual(bench.map(p => [p.name,p.jerseyNumber,p.battingOrder,p.positionNumber]), [["れん","15","",""]]);
+  assert.deepEqual(bench, [reserve]);
   // Swapping batting slots carries the fielding position with the player.
-  let s = rules.updateLineup(initial, "own", [filled[1],filled[0],...filled.slice(2)]);
+  const reordered = rules.updateLineup(initial, "own", [filled[1],filled[0],...filled.slice(2)]);
+  // Swapping second base and shortstop leaves the batting order and bench intact.
+  const switched = rules.assignPosition(reordered.ownOrder, 5, "6");
+  let s = rules.updateLineup(reordered, "own", switched);
+  assert.deepEqual(s.ownOrder.map(p => [p.rowId,p.battingOrder]), reordered.ownOrder.map(p => [p.rowId,p.battingOrder]));
+  assert.deepEqual([s.ownOrder[5],s.ownOrder[7]].map(p => [p.name,p.positionNumber]), [["りく","6"],["つばさ","4"]]);
+  assert.deepEqual(s.ownOrder.slice(9), reordered.ownOrder.slice(9));
   assert.deepEqual(s.ownOrder.slice(0,2).map(p => [p.battingOrder,p.jerseyNumber,p.positionNumber]),
     [["1","5","8"],["2","3","1"]]);
   assert.equal(s.ownOrder[1].name, "そら");
@@ -2441,7 +2451,7 @@ for (const slot of [0, 2]) {
   assert.deepEqual(s.ownOrder.slice(0,3).map(p => [p.jerseyNumber, p.positionNumber]),
     [["5","1"],["3","8"],["10","3"]]);
   assert.deepEqual(s.ownOrder.slice(6,9).map(p => [p.jerseyNumber,p.positionNumber]),
-    [["15","7"],["4","6"],["14","9"]]);
+    [["15","7"],["4","4"],["14","9"]]);
   assert.deepEqual(fieldEditor.availableBench(s,"own").filter(p => !blank(p)).map(p => p.name), ["ひかる"]);
   assert.deepEqual(s.lineupChanges.map(c => [c.slot,c.before.jerseyNumber,c.after.jerseyNumber,c.defense.pitch]),
     [[1,"5","5",0],[2,"3","3",0],[7,"9","15",0]]);
@@ -2676,8 +2686,8 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.deepEqual(game.openingOrders.ownOrder, preAtBatSnapshots[0].ownOrder);
     assert.deepEqual(game.openingOrders.opponentOrder, preAtBatSnapshots[0].opponentOrder);
     const reserves = practice.ownOrder.filter(data.hasPlayerInfo);
-    assert.equal(new Set(reserves.map(p=>p.name)).size, 8);
-    assert.equal(new Set(reserves.map(p=>p.jerseyNumber)).size, 8);
+    assert.equal(new Set(reserves.map(p=>p.name)).size, 9);
+    assert.equal(new Set(reserves.map(p=>p.jerseyNumber)).size, 9);
     const examples = JSON.stringify([practice, game]) + await readFile("src/ScoreLegend.tsx", "utf8") +
       await readFile("src/scoreLegendData.ts", "utf8") + await readFile("src/Lesson.tsx", "utf8");
     for (const player of roster) assert.ok(!examples.includes(player.name), "real name in example: " + player.name);

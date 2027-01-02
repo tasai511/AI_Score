@@ -209,7 +209,7 @@ function OrderBoard(props: ViewProps & {
     if (a === b) return clear();
     if (practiceStep && !(a===1 && b===0 || a===0 && b===1)) return;
     stage(swapBattingSlots(rows,a,b));
-    if (practiceStep === "swap") props.onStep("confirmOrder");
+    if (practiceStep === "swap") props.onStep("orderSecond");
   }
   function selectOrder(i:number) {
     if (order !== null) return swap(order,i);
@@ -231,7 +231,11 @@ function OrderBoard(props: ViewProps & {
       return place(person,slots[pos] ? slots[pos]-1 : vacant,pos);
     }
     if (position === pos) return clear();
-    if (current >= 0) return stage(assignPosition(rows,current,pos));
+    if (current >= 0) {
+      stage(assignPosition(rows,current,pos));
+      if (practiceStep === "orderShort" && position === "4" && pos === "6") props.onStep("confirmOrder");
+      return;
+    }
     if (position && slots[pos]) return stage(assignPosition(rows,slots[pos]-1,position));
     if (!slots[pos] && incomplete >= 0) return stage(assignPosition(rows,incomplete,pos));
     if (!slots[pos] && !bench.length && vacant >= 0) {
@@ -240,6 +244,7 @@ function OrderBoard(props: ViewProps & {
     }
     if (!slots[pos] && bench.length) setList("bench");
     setPosition(pos);
+    if (practiceStep === "orderSecond" && pos === "4") props.onStep("orderShort");
   }
   function chooseSlot(i:number) {
     if (person !== null && person >= 9) return place(person,i,rows[i].positionNumber);
