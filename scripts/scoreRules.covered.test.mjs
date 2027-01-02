@@ -2839,7 +2839,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.deepEqual(rules.recountScoresFromLog(log), {own:4,opponent:2});
     assert.equal(rules.getDoublePlayParts(log).size,4);
     assert.ok(log[3].marks.some(m=>m.sacrificeFly));
-    assert.ok(log[17].marks.some(m=>m.text==="CS" && m.timing===1));
+    assert.ok(log[17].marks.some(m=>m.text==="CS 2-6" && m.timing===1));
     assert.equal(log[18].steps[1].timing,1);
     assert.deepEqual(log.filter(e=>e.pinchHitFor).map(e=>e.jerseyNumber),["85","00","12"]);
     assert.ok(state.lineupChanges.some(c => c.pinchRun?.base==="first" && c.after.jerseyNumber==="62"));
