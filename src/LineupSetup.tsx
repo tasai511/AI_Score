@@ -6,8 +6,9 @@ import {
   canLoadStartingOrder, enterStarterNumber, ensureVacantReserve, hasRosterSpace, hasUnsavedStarters,
   loadStartingOrder, readSavedStarters, saveRoster, saveStartingOrder
 } from "./startingOrder";
-import { BattingStrip, BenchMark, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
-import { completePracticeLineup, practiceSwap } from "./sample";
+import { BattingStrip, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
+import { BenchCap, useCapDrag } from "./CapDrag";
+import { completePracticeLineup, practiceNewPlayerId, practiceSwap } from "./sample";
 import type { OrderLesson } from "./Lesson";
 import { currentDefense } from "./defense";
 import { maxLineupRows } from "./data";
@@ -21,10 +22,11 @@ const normalize = (rows: Player[]) => rows.map((p,i) => ({...p, battingOrder: i 
   positionNumber: i < 9 ? p.positionNumber : ""}));
 
 // Move the player, including their position, to another batting slot.
-export function swapBattingSlots(rows: Player[], a: number, b: number) {
+export function insertBattingSlot(rows: Player[], a: number, b: number) {
   if (a < 0 || b < 0 || a >= 9 || b >= 9 || a === b) return rows;
   const next = [...rows];
-  [next[a],next[b]] = [next[b],next[a]];
+  const [player] = next.splice(a,1);
+  next.splice(b,0,player);
   return normalize(next);
 }
 
@@ -137,12 +139,11 @@ function OrderBoard(props: ViewProps & {
   if (live) for (const [pos,p] of Object.entries(live.fielders)) {
     if (p && !live.battingOrders[pos]) unlinked.set(p.rowId,pos);
   }
-  const [openSlot,setOpenSlot] = useState<number | null>(null);
   const [history,setHistory] = useState<Player[][]>([]);
-  const [position,setPosition] = useState("");
-  const [person,setPerson] = useState<number | null>(null);
-  // Inspecting a batter is independent of a pending defensive move.
+  // Tapping only changes what is highlighted. Only a completed drag can move a player.
   const [previewSlot,setPreviewSlot] = useState<number | null>(null);
+  const [previewPosition,setPreviewPosition] = useState("");
+  const [previewReserve,setPreviewReserve] = useState("");
   const previewRow = useRef<HTMLDivElement>(null);
   const [notice,setNotice] = useState("");
   const [error,setError] = useState("");
@@ -177,26 +178,21 @@ function OrderBoard(props: ViewProps & {
   const activeCount = starterCount(rows) + waiting.length;
   const vacant = rows.slice(0,9).findIndex(p => !occupied(p));
   const incomplete = rows.slice(0,9).findIndex(p => nameOf(p) && !p.positionNumber);
-  const current = position && slots[position] ? slots[position]-1 : -1;
   const [list,setList] = useState<"bench"|"starters"|"former">(()=>
     bench.length && (setup || (orderEdit && vacant >= 0 && !waiting.length)) ? "bench" : "starters");
   const starters = list==="starters";
   const former = list==="former" && entered.length>0;
   useLayoutEffect(() => {
-    if (previewSlot !== null && starters && !practiceStep)
-      previewRow.current?.scrollIntoView({block:"nearest",inline:"nearest"});
-  }, [previewSlot,starters,practiceStep]);
-  const selected = openSlot ?? (person !== null && person < 9 ? person : current);
-  const highlighted = previewSlot ?? selected;
-  const highlightedPosition = previewSlot === null ? position : rows[previewSlot].positionNumber;
-  // Before play, the announcement determines the order. During a game
-  // even the first empty row might belong to a player we haven't seen.
-  const target = selected >= 0 ? selected : setup ? vacant : -1;
-  const nextSlot = !setup ? -1 : person === null && !position && incomplete >= 0 ? incomplete : vacant;
+    if (starters && !practiceStep) previewRow.current?.scrollIntoView({block:"nearest",inline:"nearest"});
+  }, [previewSlot,previewPosition,starters,practiceStep]);
+  const highlighted = previewSlot ?? -1;
+  const highlightedPosition = previewSlot === null ? previewPosition : rows[previewSlot].positionNumber;
+  const nextSlot = setup ? (incomplete >= 0 ? incomplete : vacant) : -1;
+  const cap = own ? 'var(--own-cap, url("assets/cap-red.svg"))' : 'var(--opponent-cap, url("assets/cap-blue.svg"))';
   const dup = getDuplicateValues(rows,"jerseyNumber");
   const invalid = duplicate || dup.size > 0;
   function clear() {
-    setPosition(""); setPerson(null); setPreviewSlot(null); setOpenSlot(null);
+    setPreviewSlot(null); setPreviewPosition(""); setPreviewReserve("");
     setError(""); setNotice(""); editing.current = "";
   }
   function stage(next: Player[], field = "") {
@@ -252,111 +248,96 @@ function OrderBoard(props: ViewProps & {
     setNotice("オーダーを確定しました");
     if (practiceStep === "confirmOrder") props.onStep("opponent");
   }
-  function swap(a:number,b:number) {
-    if (a === b) return clear();
-    if (practiceStep && (practiceStep !== "swap" ||
-        Math.min(a,b) + 1 !== practiceSwap.to || Math.max(a,b) + 1 !== practiceSwap.from)) return;
-    stage(swapBattingSlots(rows,a,b));
-    if (practiceStep === "swap") props.onStep("orderSecond");
+  function insert(from:number,to:number) {
+    if (practiceStep && (practiceStep!=="swap" || from+1!==practiceSwap.from || to+1!==practiceSwap.to)) return;
+    stage(insertBattingSlot(rows,from,to));
+    if (practiceStep==="swap") props.onStep("orderSecond");
   }
+
   function selectOrder(i:number) {
-    if (!setup && (!occupied(rows[i]) || (position && current < 0 && !rows[i].positionNumber)))
-      return chooseSlot(i);
+    if (practiceStep) return;
     clear();
-    if (occupied(rows[i]) && previewSlot !== i) {
-      setList("starters");
-      setPreviewSlot(i);
+    if (previewSlot===i) return;
+    setPreviewSlot(i);
+    setList(occupied(rows[i]) || !bench.length ? "starters" : "bench");
+  }
+  function inspectPosition(pos:string) {
+    if (practiceStep) return;
+    if (slots[pos]) return selectOrder(slots[pos]-1);
+    clear();
+    if (previewPosition===pos) return;
+    setPreviewPosition(pos);
+    if (live?.fielders[pos]) setList("starters");
+    else if (bench.length) setList("bench");
+  }
+
+  // If the scorekeeper has already seen a fielder, drag that cap onto
+  // the corresponding batter. Keep the prior substitutions linked by ID.
+  function linkPosition(pos:string, i:number) {
+    if (!rows[i] || i<0 || i>=9 || rows[i].positionNumber || slots[pos]) return;
+    const player = live?.fielders[pos];
+    let next = rows;
+    if (player) {
+      const index=rows.findIndex(p=>p.rowId===player.rowId);
+      if (index>=9) next=exchangePlayers(rows,i,index);
+      else if (player.jerseyNumber && !rows[i].jerseyNumber)
+        next=rows.map((p,j)=>i===j ? {...p,jerseyNumber:player.jerseyNumber} : p);
+      else if (player.jerseyNumber && player.jerseyNumber!==rows[i].jerseyNumber)
+        return setError("背番号が一致しません。オーダーを確認してください");
     }
+    stage(assignPosition(next,i,pos));
   }
-  function place(i:number,slot:number,pos:string): void {
-    if (slot < 0) {setError("入れ替える選手の守備位置を選んでください");return;}
-    if (!pos) return selectVacancy(slot,"",i);
-    const next = assignPosition(exchangePlayers(rows,i,slot),slot,pos);
-    stage(practiceStep === "centerField" ? completePracticeLineup(next) : next);
-    if (practiceStep === "assignPitcher") props.onStep("chooseCenter");
-    if (practiceStep === "centerField") props.onStep("swap");
-  }
-  // A selection stays provisional until the batting slot and position are paired.
-  function selectVacancy(slot:number|null, pos:string, reserve:number|null) {
-    clear();
-    if (slot !== null && pos) {
-      if (reserve !== null) return place(reserve,slot,pos);
-      if (!bench.length || live?.fielders[pos]) {
-        setList("starters");
-        return stage(assignPosition(rows,slot,pos));
+
+  const drag=useCapDrag((source,target)=>{
+    if (locked) return;
+    if ("position" in source) {
+      const pos=source.position;
+      if (practiceStep && (practiceStep!=="orderSecond" || pos!=="4" || target!=="6")) return;
+      const slot=(slots[pos] ?? 0)-1;
+      if (target==="bench") {
+        if (slot<0) return;
+        const next=returnToBench(rows,slot,team,protectedIds);
+        if (next===rows) return setError("控えの空き枠がありません");
+        setList("bench");
+        return stage(next);
       }
-      setList("bench");
-    }
-    setOpenSlot(slot); setPosition(pos); setPerson(reserve);
-  }
-  function chooseHat(pos:string) {
-    setNotice(""); setError("");
-    // Filling in a missing position must not leave another batter without one.
-    if (slots[pos] && (openSlot !== null ||
-        (previewSlot !== null && !rows[previewSlot].positionNumber) ||
-        (person !== null && person < 9 && !rows[person].positionNumber))) {
-      setError("空いている守備位置を選んでください");return;
-    }
-    setPreviewSlot(null);
-    if (previewSlot !== null && !rows[previewSlot].positionNumber) {
-      return stage(assignPosition(rows,previewSlot,pos));
-    }
-    if (!setup && (person === null || person >= 9) && current < 0) {
-      if (!slots[pos] && (openSlot !== null || vacant >= 0 || incomplete >= 0 && person === null))
-        return selectVacancy(openSlot,position === pos ? "" : pos,person);
-    }
-    if (person !== null) {
-      if (person < 9) return stage(assignPosition(rows,person,pos));
-      return place(person,slots[pos] ? slots[pos]-1 : vacant,pos);
-    }
-    if (position === pos) return clear();
-    if (current >= 0) {
-      stage(assignPosition(rows,current,pos));
-      if (practiceStep === "orderShort" && position === "4" && pos === "6") props.onStep("confirmOrder");
+      if (target.startsWith("slot-")) {
+        if (slot<0) linkPosition(pos,Number(target.slice(5))-1);
+        return;
+      }
+      if (slot<0 || pos===target) return;
+      if (!slots[target] && live?.fielders[target])
+        return setNotice("先に打順未登録の選手を打順表にドラッグしてください");
+      stage(assignPosition(rows,slot,target));
+      if (practiceStep==="orderSecond") props.onStep("confirmOrder");
       return;
     }
-    if (position && slots[pos]) return stage(assignPosition(rows,slots[pos]-1,position));
-    if (setup && !slots[pos] && incomplete >= 0) return stage(assignPosition(rows,incomplete,pos));
-    if (setup && !slots[pos] && !bench.length && vacant >= 0) {
-      setList("starters");
-      return stage(assignPosition(rows,vacant,pos));
-    }
-    if (!slots[pos] && bench.length) setList("bench");
-    setPosition(pos);
-    if (practiceStep === "orderSecond" && pos === "4") props.onStep("orderShort");
-  }
-  function chooseSlot(i:number) {
-    if (setup && !rows[i].positionNumber) return;
-    if (!setup && !occupied(rows[i])) {
-      if (openSlot === i) return clear();
-      return selectVacancy(i,current < 0 ? position : "",person !== null && person >= 9 ? person : null);
-    }
-    if (person !== null && person >= 9) {
-      if (position && !rows[i].positionNumber) {
-        setError("選手が登録済みです。空いている打順を選んでください");return;
-      }
-      return place(person,i,rows[i].positionNumber);
-    }
-    if (position && current >= 0 && !rows[i].positionNumber) {
-      setError("空いている守備位置を選んでください");return;
-    }
-    if (position && current !== i) return stage(assignPosition(rows,i,position));
-    clear();
-    if (selected !== i) {
-      if (rows[i].positionNumber) setPosition(rows[i].positionNumber);
-      else setPerson(i);
-    }
-  }
-  function chooseBench(i:number) {
-    if (position && target >= 0) return place(i,target,position);
-    if (person !== null && person < 9) return place(i,person,rows[person].positionNumber);
-    if (!setup && (openSlot !== null || position))
-      return selectVacancy(openSlot,position,person === i ? null : i);
-    clear();
-    if (person !== i) setPerson(i);
-    if (practiceStep === "chooseFirst") props.onStep("assignPitcher");
-    if (practiceStep === "chooseCenter") props.onStep("centerField");
-  }
+
+    const {rowId}=source;
+    if (practiceStep && !(practiceStep==="chooseFirst" && rowId===practiceNewPlayerId && target==="1") &&
+        !(practiceStep==="chooseCenter" && rowId==="practice-10" && target==="8")) return;
+    const entry=bench.find(p=>p.player.rowId===rowId);
+    if (!entry) return;
+    const assigned=slots[target];
+    if (!assigned && live?.fielders[target])
+      return setNotice("先に打順未登録の選手を打順表にドラッグしてください");
+    // A reserve dropped on a fielder takes that slot. For a vacant position
+    // use the announced order before play, and an explicit empty slot during play.
+    const slot=assigned ? assigned-1 : setup ? vacant :
+      highlighted>=0 && !occupied(rows[highlighted]) ? highlighted : -1;
+    if (slot<0) return setNotice(vacant<0 ? "打順表の選手に守備位置の帽子をドラッグ" : "先に左の打順表で空いている打順をタップ");
+    const next=assignPosition(exchangePlayers(rows,entry.index,slot),slot,target);
+    stage(practiceStep==="chooseCenter" ? completePracticeLineup(next) : next);
+    if (practiceStep==="chooseFirst") props.onStep("chooseCenter");
+    if (practiceStep==="chooseCenter") props.onStep("swap");
+  },{bench:true,canDrop(source,target) {
+    if (!("position" in source)) return true;
+    if (!target.startsWith("slot-")) return !!slots[source.position];
+    const row=rows[Number(target.slice(5))-1];
+    return !slots[source.position] && !row.positionNumber &&
+      (!!live?.fielders[source.position] || occupied(row) || !bench.length);
+  }});
+
   function editNumber(i:number, value:string) {
     const p = rows[i];
     if (value === p.jerseyNumber) return;
@@ -382,13 +363,13 @@ function OrderBoard(props: ViewProps & {
         : rows.map((row,j) => i===j ? {...row,jerseyNumber:value} : row);
     if (typeof next === "string") {setError(next);return;}
     stage(next);
-    if (i<9 && !next[i].positionNumber && nameOf(next[i])) setPerson(i);
+    if (i<9 && !next[i].positionNumber && nameOf(next[i])) setPreviewSlot(i);
   }
   function editName(i:number,name:string) {
     if (directInfo) return props.updateOrderValue(team,rows[i].rowId,"name",name);
     const next = rows.map((p,j)=>j===i ? {...p,name} : p);
     stage(next,"name-"+i);
-    if (i < 9 && !rows[i].positionNumber) setPerson(name.trim() || rows[i].jerseyNumber ? i : null);
+    if (i < 9 && !rows[i].positionNumber) setPreviewSlot(name.trim() || rows[i].jerseyNumber ? i : null);
   }
   function toggleSide(i:number) {
     const batterBox = rows[i].batterBox==="left" ? "right" : "left";
@@ -397,25 +378,17 @@ function OrderBoard(props: ViewProps & {
   }
   const trouble = duplicate ? "重複した守備位置を直してください" :
     dup.size ? "背番号 " + [...dup].join("・") + " が重複しています" : error;
-  const pickBench = <>控えの<BenchMark label="上向きマーク"/>をタップ</>;
   const hint = trouble || notice || (
     locked ? (state.game.gameEnded ? "試合終了時のオーダー" : "試合中の選手交代は「スコア入力」から") :
-    previewSlot !== null ? highlightedPosition
-      ? (previewSlot+1)+"番　"+positionName(highlightedPosition)+"　打順変更はドラッグで"
-      : (previewSlot+1)+"番の守備位置をタップ" :
-    openSlot !== null && !position ? (openSlot+1)+"番の守備位置をタップ" :
-    !setup && position && current < 0 && openSlot === null ?
-      "左の打順表で"+positionName(position)+"の打順をタップ" :
-    person !== null ? person < 9 ? (person+1)+"番の守備位置をタップ" :
-      !setup && vacant >= 0 ? "左の打順表で登録する打順をタップ" :
-      (nameOf(rows[person])||"控え選手")+"の守備位置をタップ" :
-    current >= 0 ? (current+1)+"番 "+positionName(position)+"　守備位置か控えを選択" :
-    position && target >= 0 ? <>{target+1}番 {positionName(position)}　{starters || former ? "「控え」から選手を選択" : pickBench}</> :
-    !setup && (vacant >= 0 || incomplete >= 0) ? "左の打順表で入力したい打順をタップ" :
-    incomplete >= 0 ? (incomplete+1)+"番の守備位置をタップ" :
-    vacant < 0 ? "打順表でタップして選手を確認、ドラッグで打順変更" :
-    !bench.length ? (vacant+1)+"番の守備位置をタップ　選手情報は後からでもOK" :
-    <>{vacant+1}番の守備位置を選んで、{pickBench}</>);
+    highlighted>=0 && highlightedPosition ? (highlighted+1)+"番　"+positionName(highlightedPosition)+"　帽子をドラッグで守備変更" :
+    highlighted>=0 && (!bench.length || occupied(rows[highlighted])) ? "守備位置の帽子を左の"+(highlighted+1)+"番へドラッグ" :
+    highlighted>=0 ? (highlighted+1)+"番　控えの帽子を守備位置へドラッグ" :
+    previewPosition && live?.fielders[previewPosition] ? positionName(previewPosition)+"の帽子を左の打順表へドラッグ" :
+    !setup && (vacant>=0 || incomplete>=0) ? "左の打順表で入力したい打順をタップ" :
+    incomplete>=0 ? "守備位置の帽子を左の"+(incomplete+1)+"番へドラッグ" :
+    vacant<0 ? "打順は行を、守備は帽子をドラッグ" :
+    !bench.length ? "選手を追加するか、守備の帽子を左の打順表へ" :
+    (vacant+1)+"番　控えの帽子を守備位置へドラッグ");
   const visibleBench = [...bench];
   const blank = editingReserve!==undefined && !nameOf(rows[editingReserve]) ? editingReserve : spare;
   if (canRegister && blank >= 0) {
@@ -472,6 +445,7 @@ function OrderBoard(props: ViewProps & {
     </>;
   }
   return <section className={"order-team "+team+"-order"} role="tabpanel" aria-label={club+"オーダー"}>
+    {drag.ghost}
     <header>
       {props.onColor ? <button type="button" className="team-color-button" aria-label={club+"の帽子の色を変更"}
         aria-haspopup="dialog" disabled={!!draft || past} onClick={()=>props.onColor?.(team)}/> :
@@ -497,14 +471,14 @@ function OrderBoard(props: ViewProps & {
     </div>}
     <div className="setup-board">
       <BattingStrip rows={rows} selected={highlighted} target={nextSlot} allowEmpty={!setup}
-        onPick={locked ? undefined : selectOrder} onSwap={locked ? undefined : swap}/>
+        onPick={locked ? undefined : selectOrder} onInsert={locked ? undefined : insert} capTarget={drag.over}/>
       <div className="setup-field">
         <DefenseField compact fielders={live?.fielders ?? fielders} points={compactPoints} showVacant showOrders positionName={positionName}
-          cap={own ? 'var(--own-cap, url("assets/cap-red.svg"))' : 'var(--opponent-cap, url("assets/cap-blue.svg"))'}
-          battingOrders={live?.battingOrders ?? slots} selected={highlightedPosition} onChoose={locked ? undefined : chooseHat}/>
+          cap={cap} drag={locked ? undefined : drag}
+          battingOrders={live?.battingOrders ?? slots} selected={highlightedPosition} onChoose={locked ? undefined : inspectPosition}/>
         <div className="setup-controls">
           {!locked && <PositionActions confirmLabel={past ? "反映" : "確定"}
-            canCancel={!!history.length || openSlot!==null || !!position || person!==null || previewSlot!==null} canUndo={history.length>0}
+            canCancel={!!history.length || !!previewPosition || !!previewReserve || previewSlot!==null} canUndo={history.length>0}
             canConfirm={(!!history.length || !!typing && typing.value !== rows[typing.index]?.jerseyNumber) && (!setup || incomplete<0) && !invalid && !error}
             onCancel={()=>history.length ? restore(true) : clear()} onUndo={()=>restore(false)} onConfirm={confirm}/>}
         </div>
@@ -512,29 +486,26 @@ function OrderBoard(props: ViewProps & {
     </div>
     <div className="setup-hint" role={trouble ? "alert":"status"}>
       <span>{hint}</span>
-      {selected >= 0 && occupied(rows[selected]) && <button type="button"
-        onClick={()=>{
-          const next = returnToBench(rows,selected,team,protectedIds);
-          if (next === rows) {setError("控えの空き枠がありません"); return;}
-          setList("bench");stage(next);
-        }}>控えに戻す</button>}
     </div>
     <div className="setup-bench-head">
       <div className="roster-switch" role="group" aria-label="選手情報の編集">
-        <button type="button" aria-pressed={!starters && !former} onClick={()=>{setPreviewSlot(null); setList("bench");}}>控え <small>{bench.length}</small></button>
-        <button type="button" aria-pressed={starters} onClick={()=>setList("starters")}>{activeTitle} <small>{activeCount}</small></button>
+        <button type="button" aria-pressed={!starters && !former} data-cap-over={drag.over==="bench" || undefined} onClick={()=>{if(previewSlot===null || occupied(rows[previewSlot]))clear();setList("bench");}}>控え <small>{bench.length}</small></button>
+        <button type="button" aria-pressed={starters} onClick={()=>{setPreviewReserve(""); setList("starters");}}>{activeTitle} <small>{activeCount}</small></button>
         {entered.length>0 && <button type="button" aria-pressed={former} onClick={()=>{clear();setList("former");}}>
           交代済み <small>{entered.length}</small></button>}
       </div>
       {showSaves && <button type="button" className="save-roster" disabled={invalid} onClick={()=>save("roster")}>名簿を保存</button>}
       {canRegister && (spare>=0 || canExpand) && <button type="button" aria-label="控え選手を追加" onClick={addPlayer}>＋ 追加</button>}
     </div>
-    <section className="setup-bench" aria-label={former ? "交代済みの選手" : starters ? (!setup ? activeTitle+"の選手" : "スタメンの編集") : "控え選手"}>
+    <section className="setup-bench" data-cap-over={drag.over==="bench" && !starters && !former || undefined} aria-label={former ? "交代済みの選手" : starters ? (!setup ? activeTitle+"の選手" : "スタメンの編集") : "控え選手"}>
       {starters && waiting.length>0 && <>
         <div className="entered-label">出場中（打順未登録）</div>
         {waiting.map(({player:p,index:i})=><div key={p.rowId} className="setup-reserve"
-          data-order-row={p.rowId} data-order-team={team}>
-          <span className="setup-slot"><b>{positionName(unlinked.get(p.rowId)!)[0]}</b></span>
+          data-order-row={p.rowId} data-order-team={team}
+          ref={previewPosition===unlinked.get(p.rowId) ? previewRow : undefined}
+          data-selected={previewPosition===unlinked.get(p.rowId) || undefined}>
+          <button type="button" className="setup-slot" disabled={locked}
+            onClick={()=>inspectPosition(unlinked.get(p.rowId)!)}><b>{positionName(unlinked.get(p.rowId)!)[0]}</b></button>
           {fields(p,i)}
         </div>)}
         <div className="entered-label">打順別</div>
@@ -544,7 +515,7 @@ function OrderBoard(props: ViewProps & {
           ref={previewSlot===i ? previewRow : undefined} data-selected={highlighted===i || undefined}>
           {locked || (setup && !p.positionNumber) ? <span className="setup-slot"><b>{i+1}</b></span> :
           <button type="button" className="setup-slot" aria-pressed={highlighted===i}
-            aria-label={(i+1)+"番の守備を選択"} onClick={()=>chooseSlot(i)}><b>{i+1}</b></button>}
+            aria-label={(i+1)+"番の守備を選択"} onClick={()=>selectOrder(i)}><b>{i+1}</b></button>}
           {setup && !occupied(p) ? <span className="setup-unassigned">未配置</span> : fields(p,i)}
         </div>) : former ? entered.map(({player:p,index:i})=>
         <div key={p.rowId} className="setup-reserve" data-order-row={p.rowId} data-order-team={team}>
@@ -552,11 +523,12 @@ function OrderBoard(props: ViewProps & {
           {fields(p,i)}
         </div>) : visibleBench.map(({player:p,index:i})=>
         <div key={p.rowId} className="setup-reserve" data-order-row={p.rowId} data-order-team={team}
-          data-selected={person===i||undefined} data-empty={!nameOf(p)||undefined}>
-          {locked ? <span/> : <button type="button" className="setup-assign" data-roster-id={p.rowId} aria-pressed={i===person}
+          data-selected={previewReserve===p.rowId||undefined} data-empty={!nameOf(p)||undefined}>
+          {locked ? <span/> : <button type="button" className="setup-assign" data-roster-id={p.rowId} aria-pressed={previewReserve===p.rowId}
             aria-label={(nameOf(p)||"未登録")+"を配置"} disabled={!nameOf(p)}
-            onClick={()=>chooseBench(i)}>
-            {nameOf(p) && <BenchMark selected={person===i}/>}
+            {...(nameOf(p) ? drag.bind({rowId:p.rowId}) : {})}
+            onClick={()=>{clear(); if(previewReserve!==p.rowId)setPreviewReserve(p.rowId);}}>
+            {nameOf(p) && <BenchCap cap={cap}/>}
           </button>}
           {fields(p,i)}
         </div>)}

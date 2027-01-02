@@ -1,4 +1,6 @@
-import { BattingStrip, BenchMark, compactPoints, nameOf } from "./LineupBoard";
+import { BenchCap, useCapDrag } from "./CapDrag";
+import { practiceSubstitute } from "./sample";
+import { BattingStrip, compactPoints, nameOf } from "./LineupBoard";
 import { BattingBadges } from "./BattingBadges";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DefenseDraft, DefenseMove } from "./defense";
@@ -14,7 +16,6 @@ interface DefenseEditorProps {
   draft: DefenseDraft;
   fielders: Record<string, Player | undefined>;
   rows: Player[];
-  unlinked: Player[];
   reserves: Player[];
   former: Player[];
   cap: string;
@@ -95,7 +96,7 @@ export function PositionActions({ confirmLabel = "確定", canCancel = true, can
 }
 
 // Shared field, caps and coordinate system for position selection and substitutions.
-export function DefenseField({ fielders, cap, compact, points, positionName, selected, onChoose, origins, battingOrders, showVacant, showOrders }: {
+export function DefenseField({ fielders, cap, compact, points, positionName, selected, onChoose, drag, origins, battingOrders, showVacant, showOrders }: {
   compact?: boolean;
   showOrders?: boolean;
   fielders: Record<string, Player | undefined>;
@@ -103,6 +104,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
   points: Record<string, { x: number; y: number }>;
   positionName: (number: string) => string;
   selected?: string;
+  drag?: ReturnType<typeof useCapDrag>;
   onChoose?: (position: string) => void;
   origins?: ReturnType<typeof defenseOrigins>;
   battingOrders?: Record<string, number>;
@@ -121,6 +123,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
           const changed = (origins?.[position] ?? position) !== position;
           return <Fielder key={position} className="defense-fielder"
             type={onChoose ? "button" : undefined} role={onChoose ? undefined : "img"}
+            {...drag?.bind({position})} data-cap-over={drag?.over===position || undefined}
             data-defense-position={position} data-changed={changed || undefined} data-vacant={showVacant && !player || undefined}
             aria-pressed={onChoose ? selected === position : undefined}
             aria-label={[position + " " + positionName(position), battingOrders?.[position] ? battingOrders[position] + "番" : "", name, showVacant && !player ? "未配置" : "", incoming ? "控えから出場" : ""].filter(Boolean).join("　")}
@@ -153,64 +156,74 @@ function PlayerDetails({ player }: { player: Player }) {
 }
 
 export function DefenseEditor({
-  team, lesson, draft, fielders, battingOrders, rows, unlinked, reserves, former, cap, positionName, onChange,
+  team, lesson, draft, fielders, battingOrders, rows, reserves, former, cap, positionName, onChange,
   onCancel, onConfirm, error, revision
 }: DefenseEditorProps) {
-  const { selected, changes } = draft;
+  const { changes } = draft;
   const removeDialog = useRef<HTMLDialogElement>(null);
   const [active, setActive] = useState(false);
-  const [incoming, setIncoming] = useState<string>();
+  // Inspection is independent of the substitution draft. It never arms a second tap.
+  const [highlight, setHighlight] = useState<{position?: string; slot?: number; rowId?: string}>({});
+  const {position:selected = "", slot = -1} = highlight;
+  const highlightedRow = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!lesson) highlightedRow.current?.scrollIntoView({block:"nearest",inline:"nearest"});
+  }, [highlight, lesson]);
+
+  // Include a pitcher known only by number even before a substitution has been recorded.
+  const unlinked = positions.flatMap(pos => {
+    const player = fielders[pos];
+    return player && !battingOrders[pos] ? [player] : [];
+  });
   // Offer everyone in the usual picker, including former players who still have no number or name.
   const formerIds = new Set(former.map(p=>p.rowId));
-  const available = [...reserves.filter(p => !formerIds.has(p.rowId) && playerName(p)), ...former];
+  const bench = [...reserves.filter(p => !formerIds.has(p.rowId) && playerName(p)), ...former];
   const blank = reserves.find(p => !formerIds.has(p.rowId) && !playerName(p));
   const origins = useMemo(() => defenseOrigins(changes), [changes]);
-  const slot = battingOrders[selected] ? battingOrders[selected] - 1 : -1;
-  const selectedPlayer = selected && playerName(fielders[selected]);
-  const selectedLabel = selected && [positionName(selected), selectedPlayer].filter(Boolean).join(" ");
 
-  // Selecting an unregistered player never creates a roster entry until a position is chosen.
-  const pending = blank && incoming === blank.rowId;
-  const bench = pending ? [blank, ...available] : available;
-  const picked = bench.find(p => p.rowId === incoming);
-
-  function replacement(position: string, rowId: string): DefenseMove {
-    return formerIds.has(rowId) ? {position, rowId, reentry:true} : {position, rowId};
+  function inspect(position: string, index = (battingOrders[position] ?? 0) - 1) {
+    if (lesson) return;
+    setActive(true);
+    setHighlight(selected === position && slot === index ? {} : {position, slot:index});
   }
 
-  function add(move: DefenseMove) {
-    setIncoming(undefined);
-    onChange({ ...draft, selected: "", changes: [...changes, move] });
+  function inspectReserve(rowId: string) {
+    if (lesson) return;
+    setHighlight(highlight.rowId === rowId ? {} : {rowId});
   }
 
-  function choose(position: string) {
-    if (picked) add(replacement(position, picked.rowId));
-    else if (selected && selected !== position) add({ position: selected, swap: position });
-    else onChange({ ...draft, selected: selected ? "" : position });
-  }
-
-  function chooseReserve(rowId: string) {
-    if (selected) add(replacement(selected, rowId));
-    else setIncoming(incoming === rowId ? undefined : rowId);
-  }
+  const drag = useCapDrag((source, target) => {
+    if (!positions.includes(target)) return;
+    let move: DefenseMove;
+    if ("position" in source) {
+      if (source.position === target) return;
+      if (lesson && (changes.length !== 0 || source.position !== "1" || target !== "8")) return;
+      move = {position:source.position, swap:target};
+    } else {
+      const {rowId} = source;
+      if (lesson && (changes.length !== 1 || rowId !== practiceSubstitute.rowId || target !== "7")) return;
+      if (rowId !== blank?.rowId && !bench.some(p => p.rowId === rowId)) return;
+      move = formerIds.has(rowId) ? {position:target, rowId, reentry:true} : {position:target, rowId};
+    }
+    setHighlight({});
+    onChange({selected:"", changes:[...changes, move]});
+  }, {bench:false});
 
   function undo() {
-    setIncoming(undefined);
-    onChange({ ...draft, selected: "", changes: changes.slice(0, -1) });
+    setHighlight({});
+    onChange({selected:"", changes:changes.slice(0, -1)});
   }
 
-  const hint = picked ? (playerName(picked) || "未登録の選手")+"　交代する守備位置をタップ" :
-    selected ? selectedLabel+"　交代相手を選択" :
-    !available.length ? (blank ? "守備位置を2つ選ぶか、守備位置と「未登録」をタップ" : "入れ替える守備位置を2つ選択") :
-    <>守備位置を2つ、または守備位置と控えの<BenchMark label="上向きマーク"/>をタップ</>;
+  const hint = "帽子をドラッグして守備交代、タップで選手を確認";
   const dirty = changes.length > 0;
   return <PositionDialog team={team} live title={(team === "own" ? "自チーム" : "相手チーム") + "の守備交代"}
     onClose={onCancel}>
     <section className={"lineup-setup lineup-modal "+team+"-order"}>
+      {drag.ghost}
       {revision && <div className="defense-revision">
         {revision.times.length > 1 ? <select aria-label="交代のタイミング" value={revision.index}
           onChange={e => {
-            setIncoming(undefined);
+            setHighlight({});
             revision.onSelect(Number(e.target.value));
           }}>
           {revision.times.map((pitch, i) =>
@@ -222,12 +235,12 @@ export function DefenseEditor({
         </> : <span>守備交代を追加</span>}
       </div>}
       <div className="setup-board">
-        <BattingStrip rows={rows} selected={slot}/>
+        <BattingStrip rows={rows} selected={slot} onPick={i => inspect(rows[i].positionNumber, i)}/>
         <div className="setup-field">
           <DefenseField compact fielders={fielders} battingOrders={battingOrders} showOrders cap={cap}
-            points={compactPoints} positionName={positionName} selected={selected} onChoose={choose} origins={origins}/>
+            points={compactPoints} positionName={positionName} selected={selected} onChoose={inspect} drag={drag} origins={origins}/>
           <div className="setup-controls defense-controls">
-            <PositionActions canUndo={dirty} canConfirm={dirty && !selected && !picked && !error}
+            <PositionActions canUndo={dirty} canConfirm={dirty && !error}
               onCancel={onCancel} onUndo={undo} onConfirm={onConfirm}/>
           </div>
         </div>
@@ -236,20 +249,21 @@ export function DefenseEditor({
         : <div className="setup-hint" role="status"><span>{hint}</span></div>}
       <div className="setup-bench-head">
         <div className="roster-switch" role="group" aria-label="交代する選手">
-          <button type="button" aria-pressed={!active} onClick={() => setActive(false)}>控え <small>{bench.length}</small></button>
-          <button type="button" aria-pressed={active} onClick={() => setActive(true)}>出場中</button>
+          <button type="button" aria-pressed={!active} onClick={() => {setHighlight({}); setActive(false);}}>控え <small>{bench.length}</small></button>
+          <button type="button" aria-pressed={active} onClick={() => {setHighlight({}); setActive(true);}}>出場中</button>
         </div>
-        {blank && <button type="button" className="defense-add" aria-label="未登録の選手と交代" aria-pressed={pending}
-          onClick={() => { setActive(false); chooseReserve(blank.rowId); }}>未登録</button>}
+        {blank && <button type="button" className="defense-add" aria-label="未登録の選手の帽子を守備位置へドラッグ"
+          {...drag.bind({rowId:blank.rowId})}><BenchCap cap={cap}/>未登録</button>}
       </div>
       <section className="setup-bench" aria-label={active ? "出場中の選手" : "控え選手"}>
         {active && unlinked.length>0 && <>
           <div className="entered-label">打順が未確認の選手</div>
           {unlinked.map(p =>
             <div className="setup-reserve" key={p.rowId} data-order-row={p.rowId} data-order-team={team}
-              data-selected={selected===p.positionNumber || undefined}>
-              <button type="button" className="setup-slot" aria-label={positionName(p.positionNumber)+"を選択"}
-                aria-pressed={selected===p.positionNumber} onClick={() => choose(p.positionNumber)}>
+              ref={selected===p.positionNumber ? highlightedRow : undefined}
+              data-selected={selected===p.positionNumber || undefined} onClick={() => inspect(p.positionNumber)}>
+              <button type="button" className="setup-slot" aria-label={positionName(p.positionNumber)+"を確認"}
+                aria-pressed={selected===p.positionNumber}>
                 <b>{positionName(p.positionNumber)[0]}</b>
               </button>
               <PlayerDetails player={p}/>
@@ -258,19 +272,20 @@ export function DefenseEditor({
         </>}
         {active ? rows.map((p,i) =>
           <div className="setup-reserve" key={p.rowId} data-order-row={p.rowId} data-order-team={team}
-            data-selected={slot===i || undefined}>
-            <button type="button" className="setup-slot" aria-label={(i+1)+"番の守備を選択"}
-              disabled={!p.positionNumber} aria-pressed={slot===i} onClick={() => choose(p.positionNumber)}>
+            ref={slot===i ? highlightedRow : undefined}
+            data-selected={slot===i || undefined} onClick={() => inspect(p.positionNumber,i)}>
+            <button type="button" className="setup-slot" aria-label={(i+1)+"番の選手を確認"}
+              aria-pressed={slot===i}>
               <b>{i+1}</b>
             </button>
             <PlayerDetails player={p}/>
           </div>) : bench.map(p =>
           <div className="setup-reserve" key={p.rowId} data-order-row={p.rowId} data-order-team={team}
-            data-selected={picked===p || undefined}>
+            data-selected={highlight.rowId===p.rowId || undefined} onClick={() => inspectReserve(p.rowId)}>
             <button type="button" className="setup-assign defense-reserve" data-row-id={p.rowId} data-roster-id={p.rowId}
-              aria-pressed={picked===p} aria-label={(formerIds.has(p.rowId) ? "交代済み " : "")+(playerName(p)||"未登録")+"を配置"}
-              onClick={() => chooseReserve(p.rowId)}>
-              <BenchMark selected={picked===p}/>
+              aria-pressed={highlight.rowId===p.rowId} aria-label={(formerIds.has(p.rowId) ? "交代済み " : "")+(playerName(p)||"未登録")+"の帽子を守備位置へドラッグ"}
+              {...drag.bind({rowId:p.rowId})}>
+              <BenchCap cap={cap}/>
             </button>
             <PlayerDetails player={p}/>
           </div>)}

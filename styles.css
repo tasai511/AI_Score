@@ -3747,13 +3747,18 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
   border: 3px solid #ffcf4f; border-radius: 13px;
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 200vmax #062621a6;
 }
-/* Keep only the two swappable rows bright until the drag begins. */
+/* The cap at the other end of the drag must remain legible under the arrow. */
+.lesson-ring[data-cap-drag] {
+  box-shadow: 0 0 0 2px #fff7d3, 0 0 0 200vmax #06262166;
+}
+/* Mark the starting row and the insertion line above the first batter. */
 .lesson-ring[data-swap]::after {
   content: "";
   position: absolute;
-  inset: var(--swap-row-height) 0;
-  background: #062621a6;
-  border-block: 2px solid #ffcf4f;
+  inset: 0 0 var(--swap-row-height);
+  background: #06262142;
+  border-top: 4px solid #ffcf4f;
+  border-bottom: 2px solid #ffcf4f;
 }
 main:has(.strip-row[data-moving]) ~ .lesson-ring[data-swap]::after { visibility: hidden; }
 .lesson-coach, .save-warning {

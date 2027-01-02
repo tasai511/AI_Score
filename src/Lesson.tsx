@@ -18,13 +18,10 @@ const intro = {
 const steps = {
   addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", `練習用の名簿には架空の選手が${practiceRosterSize}人登録されています。「＋ 追加」をタップして、${practiceRosterSize + 1}人目を登録しましょう。`],
   roster: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"]`, `${practiceRosterSize + 1}人目を登録しよう`, "背番号「3」と名前「そら」を入力して「次へ」をタップ。"],
-  chooseFirst: [`.setup-assign[data-roster-id="${practiceNewPlayerId}"]`, "控えから選手を選ぼう", "登録した選手はまず控えに入ります。背番号「3」の左にある上向きマークをタップしましょう。"],
-  assignPitcher: ['[data-defense-position="1"]', "1番打者はピッチャー", "ピッチャーの帽子「1」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
-  chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "次は2番打者を選ぼう", "「あおい」の背番号「5」の左にある上向きマークをタップしましょう。"],
-  centerField: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。この練習では、残りの7人を自動で配置します。"],
-  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "打順だけを入れ替えよう", `左の打順表で${practiceSwap.from}番の行を${practiceSwap.to}番までドラッグしましょう。タップすると守備位置と名簿を確認できます。`],
-  orderSecond: ['[data-defense-position="4"]', "セカンドとショートを入れ替えよう", "今度は守備だけを変えます。セカンドの帽子「4」をタップしましょう。"],
-  orderShort: ['[data-defense-position="6"]', "次はショート", "ショートの帽子「6」をタップしましょう。"],
+  chooseFirst: [`.setup-assign[data-roster-id="${practiceNewPlayerId}"]`, "1番打者はピッチャー", "そらの帽子を投手の「1」へドラッグ。守備につけた順に打順が決まります。"],
+  chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "2番打者はセンター", "あおいの帽子をセンターの「8」へ。この練習では、残りの7人を自動で配置します。"],
+  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "4番を1番に繰り上げよう", "左の打順表で4番を1番の行の上半分までドラッグし、1番の上に線が出たら離しましょう。元の1〜3番は1つずつ下がります。"],
+  orderSecond: ['[data-defense-position="4"]', "セカンドとショートを入れ替えよう", "帽子のタップは選手の確認に使います。守備を替えるには「4」の帽子を「6」までドラッグしましょう。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "打順はそのままです", "りくはショート、つばさはセカンドになりました。「確定」をタップしましょう。"],
   opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],
   order: ['[data-tab="score"]', "相手は未登録でも始められます", "チーム名も選手も空欄で大丈夫です。背番号や守備位置は、打席に立った時に分かった分だけ入力できます。何も入力せず「スコア入力」をタップしましょう。"],
@@ -61,10 +58,8 @@ const steps = {
   saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
   skipFirst: [".opponent-batter-form .jersey-skip", "相手の1番はまだ不明", "背番号も守備位置も分からないときは「スキップ」をタップします。後からオーダー画面で入力できます。"],
   defense: [".defense-toggle", "1回裏、守備交代", "守備位置の入れ替えと選手交代をまとめて記録します。「守備交代」をタップしましょう。"],
-  selectPitcher: ['[data-defense-position="1"]', "ピッチャーとセンターを入れ替えよう", "まず「1」の帽子をタップしましょう。"],
-  selectCenter: ['[data-defense-position="8"]', "次はセンター", "センターの帽子「8」をタップしましょう。打順はそのままで、2人の守備位置が入れ替わります。"],
-  selectLeft: ['[data-defense-position="7"]', "レフトを控え選手と交代しよう", "レフトの帽子「7」をタップしましょう。"],
-  selectReserve: [`.defense-reserve[data-roster-id="${practiceSubstitute.rowId}"]`, `控えの「${practiceSubstitute.name}」を選ぼう`, `背番号「${practiceSubstitute.jerseyNumber}」の左にある上向きマークをタップしましょう。`],
+  selectPitcher: ['[data-defense-position="1"]', "ピッチャーとセンターを入れ替えよう", "ピッチャーの帽子「1」をセンターの「8」までドラッグしましょう。打順はそのままです。"],
+  selectReserve: [`.defense-reserve[data-roster-id="${practiceSubstitute.rowId}"]`, "レフトを控え選手と交代しよう", `控えの「${practiceSubstitute.name}」の帽子をレフトの「7」までドラッグしましょう。`],
   confirmDefense: [".defense-confirm", "守備交代をまとめて記録", "矢印とレフトの「IN」を確認し、「確定」をタップしましょう。"],
   rightHit: [".pos-right", "相手の1番がライトへヒット", "ライトの手前でワンバウンド。ボールを拾ったライトの帽子「9」をタップしましょう。"],
   double: [".runner-button.runner-first", "一塁を回って二塁へ", "バッターはそのまま二塁を狙います。一塁のランナーを二塁まで動かしましょう。", "second"],
@@ -123,8 +118,8 @@ const steps = {
   finish: ["", "練習完了！", "ボールの動き、選手の動きを見たまま直感でタップしてみましょう。"]
 } satisfies Record<string, Instruction>;
 
-export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "assignPitcher" | "chooseCenter" | "centerField" |
-  "swap" | "orderSecond" | "orderShort" | "confirmOrder" | "opponent" | "order" |
+export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "chooseCenter" |
+  "swap" | "orderSecond" | "confirmOrder" | "opponent" | "order" |
   "lateOpponent" | "lateEntry" | "output";
 export type OutputLesson = "explain" | "note" | "editCell" | "reviewCorrection" | "pdf" | "finish";
 
@@ -173,8 +168,8 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
     case 3:
       if (dialog === "register" || !state.promptedBatterKeys.length) return "skipFirst";
       if (defense) {
-        if (defense.count === 0) return defense.selected === "1" ? "selectCenter" : "selectPitcher";
-        if (defense.count === 1) return defense.selected === "7" ? "selectReserve" : "selectLeft";
+        if (defense.count === 0) return "selectPitcher";
+        if (defense.count === 1) return "selectReserve";
         return "confirmDefense";
       }
       if (state.game.currentPitcherJerseyNumber !== "5" || state.ownOrder[6].rowId !== practiceSubstitute.rowId) return "defense";
@@ -228,6 +223,10 @@ export function lessonDestination(step: keyof typeof steps) {
   return steps[step][3];
 }
 
+const capDestinations: Partial<Record<keyof typeof steps, string>> = {
+  chooseFirst: "1", chooseCenter: "8", orderSecond: "6", selectPitcher: "8", selectReserve: "7"
+};
+
 export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoulCatch, waiting, onExit, nextReady, onNext}: {
   pdfError: string; introTab?: TabKey; reviewHit: boolean; retryHit: boolean; retryFoulCatch: boolean; nextReady: boolean; onNext?: () => void;
   step: keyof typeof steps; waiting: boolean; onExit: () => void;
@@ -241,6 +240,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     .replace("四角で囲んだ「5-3」", marks.sacBunt === "四角で囲む" ? "四角で囲んだ「5-3」" : "「5-3」の上の「"+marks.sacBunt+"」");
   const order = Object.keys(steps);
   const sheetTarget = selector.startsWith(sheet);
+  const dropPosition = !introTab && capDestinations[step];
+  const dragging = !!dropPosition || step === "swap";
   const registration = step === "registerSecond" || step === "registerRunner";
   const rosterEntry = step === "roster" || step === "lateEntry";
   const editing = !introTab && (rosterEntry || registration);
@@ -269,6 +270,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     // Field animations can replace controls and unlock 確定 after a delay.
     function place() {
       const el = waiting ? null : document.querySelector<HTMLElement>(selector);
+      const drop = dropPosition ? el?.closest(".lineup-setup")?.querySelector<HTMLElement>(`[data-defense-position="${dropPosition}"]`) : null;
       const jersey = registration ? el?.closest<HTMLElement>(".batter-dialog-panel[data-practice-jersey]") : null;
       if (el !== target || centerTarget) {
         target?.removeAttribute("data-lesson-target");
@@ -282,6 +284,11 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           if (step === "confirmDefense") defense.scrollTop = 0;
           const offset = el.getBoundingClientRect().bottom - defense.getBoundingClientRect().bottom;
           if (offset > -10) defense.scrollTop += offset + 10;
+        }
+        else if (el && drop) {
+          // Centering the bench alone can put the destination behind the tab bar.
+          const bottom = Math.max(el.getBoundingClientRect().bottom, drop.getBoundingClientRect().bottom);
+          window.scrollBy({ top:bottom - (viewport?.offsetTop ?? 0) - (viewport?.height ?? innerHeight) + 12, behavior:"instant" });
         }
         else if (el && !jersey && (centerTarget || !el.contains(document.activeElement)) && !el.closest(".main-tabs, .is-dragging, .score-view")) {
           el.scrollIntoView({block:"center", inline:sheetTarget ? "end" : "nearest", behavior:"instant"});
@@ -344,7 +351,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           Math.max(rect.width, badge.width), Math.max(rect.bottom, badge.bottom) - rect.top)
         : rect;
       const boxTarget = destination === "left" || destination === "right";
-      const base = destination ? document.querySelector((boxTarget ? ".batter-box-" : ".base-") + destination)?.getBoundingClientRect() : null;
+      const base = drop ? drop.getBoundingClientRect() : destination ? document.querySelector((boxTarget ? ".batter-box-" : ".base-") + destination)?.getBoundingClientRect() : null;
       // Measure the target and overlay origin in the same coordinate space.
       // iOS standalone can offset fixed layers by the status bar after rotation.
       const anchor = origin.current?.getBoundingClientRect();
@@ -383,11 +390,12 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           const jerseyTop = jersey && !splitEntry ? jersey.getBoundingClientRect().top : undefined;
           const availableHeight = jersey && splitEntry ? height - 16 : height - 24;
           coach.style.maxHeight = Math.max(80, jerseyTop === undefined ? availableHeight : jerseyTop - visibleTop - 22) + "px";
-          box.current.toggleAttribute("data-compact", aboveRow || (editing && height < 560));
+          box.current.toggleAttribute("data-compact", aboveRow || (editing && height < 560) || (!!drop && height < 650));
           let h = box.current.offsetHeight;
           if (path.current && base) {
             const x = base.left+base.width/2, y = base.top+base.height/2;
-            const vx = x-r.left-r.width/2, vy = y-r.top-r.height/2;
+            const from = drop && rect ? rect : r;
+            const vx = x-from.left-from.width/2, vy = y-from.top-from.height/2;
             const angle = Math.atan2(vy,vx)*180/Math.PI;
             const distance = Math.hypot(vx,vy);
             // The two batter's boxes are closer together than a full-sized arrow.
@@ -442,10 +450,10 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
             h = coach.offsetHeight;
           }
           // Keep the full instruction scrollable without covering the control.
-          if (editing || landscape.matches) {
+          if (editing || landscape.matches || drop) {
             const room = (above ? top - visibleTop : visibleBottom - bottom) - 32;
             if (room < h) {
-              coach.style.maxHeight = Math.max(90, room) + "px";
+              coach.style.maxHeight = Math.max(drop ? 60 : 90, room) + "px";
               h = coach.offsetHeight;
             }
           }
@@ -529,7 +537,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
         if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) return button;
       }
       if (introTab || retryHit || waiting || destination ||
-          step === "swap" || !ring.current || ring.current.hidden) return;
+          dragging || !ring.current || ring.current.hidden) return;
       if (target instanceof HTMLButtonElement && target.isConnected && !target.disabled &&
           inside(ring.current)) return target;
     };
@@ -544,7 +552,14 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (call?.contains(node) && node.closest(".play-decision-actions button") &&
           (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
-      if (!introTab && swapPartner?.contains(node)) return;
+      // Only the drag source starts a placement. A tap must not switch the
+      // visible roster and hide the next practice control.
+      if (dragging && !node.closest(".lesson-coach")) {
+        if (target?.contains(node) && (e.type === "pointerdown" || e.type === "focusin")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (!rosterEntry || node.matches("input")) && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
@@ -554,8 +569,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (e.key === "Escape") onExit();
       if (e.key === "Tab") {
         e.preventDefault();
-        if ((editing || swapPartner) && target && box.current) {
-          const controls = swapPartner ? [target, swapPartner] : rosterEntry ? target.querySelectorAll<HTMLInputElement>("input:enabled") :
+        if (editing && target && box.current) {
+          const controls = rosterEntry ? target.querySelectorAll<HTMLInputElement>("input:enabled") :
             target.querySelectorAll<HTMLElement>("input:enabled, select:enabled, button[type=submit]:enabled");
           const fields = [...controls, ...box.current.querySelectorAll<HTMLElement>("button.lesson-next:enabled, header button")];
           const index = fields.indexOf(document.activeElement as HTMLElement);
@@ -614,11 +629,11 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
     };
-  },[step,introTab,reviewHit,retryHit,selector,destination,waiting,onExit,editing,rosterEntry]);
+  },[step,introTab,reviewHit,retryHit,selector,destination,dropPosition,dragging,waiting,onExit,editing,rosterEntry]);
   return <>
     <div className="lesson-origin" ref={origin} aria-hidden="true" />
-    <div className="lesson-ring" data-swap={step === "swap" || undefined} ref={ring} aria-hidden="true" hidden />
-    {destination && !waiting && <svg className="lesson-path" ref={path} aria-hidden="true">
+    <div className="lesson-ring" data-swap={step === "swap" || undefined} data-cap-drag={!!dropPosition || undefined} ref={ring} aria-hidden="true" hidden />
+    {(destination || dropPosition) && !waiting && <svg className="lesson-path" ref={path} aria-hidden="true">
       <g stroke="#ffdb5f" strokeWidth="3" fill="none">
         <circle r="20" />
         <line x2="-30" strokeDasharray="5 5" />

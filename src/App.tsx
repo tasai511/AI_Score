@@ -1493,7 +1493,7 @@ export function App() {
 
             {defense && preview && (
               <DefenseEditor battingOrders={preview.battingOrders} team={defenseTeam} lesson={lessonElement}
-                draft={defense} rows={preview.rows} unlinked={preview.unlinked} fielders={preview.fielders} reserves={preview.reserves} former={preview.former}
+                draft={defense} rows={preview.rows} fielders={preview.fielders} reserves={preview.reserves} former={preview.former}
                 positionName={positionName}
                 cap={ownBatting ? 'var(--opponent-cap, url("assets/cap-blue.svg"))' : 'var(--own-cap, url("assets/cap-red.svg"))'}
                 revision={defenseEdit && revision ? {
@@ -2226,7 +2226,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v233</small>
+      <small className="app-version">v234</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}

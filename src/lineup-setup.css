@@ -94,6 +94,7 @@
 .lineup-setup .strip-row:enabled:not([data-filled]) {cursor:pointer;touch-action:pan-y;}
 .lineup-setup .strip-row:disabled {cursor:default;opacity:1;touch-action:pan-y;color:#658177;}
 .setup-starters[data-fixed] .strip-row {cursor:default;touch-action:pan-y;}
+.setup-starters[data-fixed] button.strip-row:enabled {cursor:pointer;}
 .setup-starters[data-fixed] .strip-row[data-filled] .strip-content b {padding-left:0;}
 .setup-starters[data-fixed] .strip-row[data-filled] .strip-content b::before {content:none;}
 .strip-row:not(:last-child) {border-bottom:1px solid var(--rule);}
@@ -138,7 +139,7 @@
   border:1.5px solid #193e37;
 }
 .lineup-setup .strip-row[data-next] {background:#fff3cb;}
-.lineup-setup .strip-row[data-selected],.lineup-setup .strip-row[data-drop] {background:#ffe293;}
+.lineup-setup .strip-row[data-selected] {background:#ffe293;}
 .setup-slot[aria-pressed=true] b {color:white;background:var(--paper-green);}
 .strip-row[data-filled] .strip-content b {
   justify-self:start;
@@ -161,12 +162,26 @@
   border-radius:1px;
   background:#ffdf78;
 }
-.strip-row[data-filled]:is([aria-pressed=true],[data-drop]) .strip-content b {
+.strip-row[data-filled][aria-pressed=true] .strip-content b {
   background:var(--paper-ink);
   color:#ffdf78;
 }
 .strip-row[data-moving] .strip-content {opacity:.35;}
+.strip-row[data-insert]::after {
+  content:"";
+  position:absolute;
+  inset:0 3px auto;
+  height:4px;
+  z-index:5;
+  border-radius:4px;
+  background:#ffce35;
+  box-shadow:0 0 0 1px #795500;
+  pointer-events:none;
+}
+.strip-row[data-insert=after]::after {top:auto;bottom:0;}
+.strip-row:not([data-slot="1"])[data-insert=before]::after {top:-2px;}
 .strip-ghost {
+  z-index:3;
   pointer-events:none;
   position:absolute;
   z-index:3;
@@ -193,7 +208,7 @@
   border-bottom:1px solid var(--rule);
 }
 .setup-reserve[data-selected] {background:#ffe293;}
-.setup-reserve:focus-within {background:#fff2c5;}
+.setup-reserve:has(input:focus) {background:#fff2c5;}
 .setup-reserve :is(button,input) {
   padding:0;
   border-radius:0;
@@ -336,19 +351,50 @@
 .roster-empty {grid-column:1/-1;padding:10px;text-align:center;color:var(--paper-green);font-size:13px;}
 .setup-bench { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .setup-reserve:nth-child(odd) { border-right:1px solid #91b6a5; }
-.bench-mark {
+.lineup-setup button[data-cap-handle] {
+  touch-action:none;
+  cursor:grab;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
+}
+.lineup-setup button[data-cap-handle]:active {cursor:grabbing;}
+.bench-cap {
   display:block;
-  width:24px;
-  height:24px;
-  color:var(--paper-green);
-  stroke-linejoin:round;
-  stroke-linecap:round;
+  width:min(88%,31px);
+  aspect-ratio:1;
+  background:center / contain no-repeat;
   pointer-events:none;
 }
-.setup-hint .bench-mark {display:inline-block;width:1.4em;height:1.4em;vertical-align:middle;}
-.setup-assign:active .bench-mark {transform:scale(.9);}
+.defense-editor .setup-bench-head .defense-add {
+  display:flex;
+  align-items:center;
+  gap:4px;
+  padding:2px 8px 2px 4px;
+}
+.defense-add .bench-cap {width:24px;}
 .setup-assign:focus-visible {outline:2px solid var(--paper-green);outline-offset:-3px;}
-.setup-assign[aria-pressed=true] .bench-mark {color:var(--paper-ink);}
+.cap-ghost {
+  position:fixed;
+  z-index:10000;
+  left:0;top:0;
+  width:48px;
+  height:46px;
+  background:center / contain no-repeat;
+  filter:drop-shadow(0 5px 3px rgb(10 33 51 / 35%));
+  pointer-events:none;
+  will-change:transform;
+}
+.setup-field .defense-fielder[data-cap-over] {
+  background:#ffde62;
+  box-shadow:0 0 0 2px white,0 0 0 5px #edaf28;
+  z-index:2;
+}
+.setup-field .defense-fielder[data-cap-over] .defense-cap {opacity:1;}
+.lineup-setup .strip-row[data-cap-over],
+.setup-bench-head .roster-switch button[data-cap-over] {background:#ffde62;}
+.setup-bench[data-cap-over] {outline:3px solid #edaf28;outline-offset:-3px;}
+.setup-bench[data-cap-over] .setup-reserve {background:#fff3bf;}
 .setup-foot { justify-content:space-between; padding-block:7px; font-size:11px; }
 .setup-foot button { color:#9b392d; border-color:currentColor; }
 @media (max-width:365px) {

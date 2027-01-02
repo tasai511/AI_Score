@@ -35,7 +35,7 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true }
   });
   try {
-    const { LineupSetup } = await vite.ssrLoadModule("/src/LineupSetup.tsx");
+    const { LineupSetup, insertBattingSlot } = await vite.ssrLoadModule("/src/LineupSetup.tsx");
     const render = (state, canCorrect = state.game.gameStarted) => renderToStaticMarkup(createElement(LineupSetup, {
       state, updateOrderValue() {},
       orderEdit: canCorrect ? {
@@ -43,6 +43,21 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
         apply() { assert.fail("Unexpected roster change"); }
       } : undefined
     }));
+    // Dragging inserts a player between rows and carries that same player's
+    // defensive position with them. No other order or bench changes are allowed.
+    const { insertionIndex } = await vite.ssrLoadModule("/src/LineupBoard.tsx");
+    const starters = initialState.ownOrder;
+    for (let from = 0; from < 9; from++) for (let gap = 0; gap <= 9; gap++) {
+      const to = insertionIndex(from, gap);
+      const moved = insertBattingSlot(starters, from, to);
+      const expected = starters.slice();
+      const player = expected[from];
+      expected.splice(gap, 0, player);
+      expected.splice(from + Number(gap <= from), 1);
+      assert.deepEqual(moved.map(p => [p.rowId, p.positionNumber]), expected.map(p => [p.rowId, p.positionNumber]));
+      assert.deepEqual(moved.slice(0,9).map(p=>p.battingOrder), ["1","2","3","4","5","6","7","8","9"]);
+      assert.deepEqual(moved.slice(9), starters.slice(9));
+    }
     const before = render(initialState);
     assert.equal(before.match(/<button [^>]*data-slot=/g)?.length, 9);
     assert.equal(before.match(/<button [^>]*data-defense-position=/g)?.length, 9);
@@ -50,7 +65,9 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     assert.doesNotMatch(before,/交代済み/);
     assert.equal(before.match(/data-slot="\d+"[^>]*守備位置と名簿を表示/g)?.length,9);
     assert.doesNotMatch(before,/2人をタップ|入れ替える行|打順を入れ替え/);
-    assert.ok(before.includes("ドラッグで打順変更"));
+    assert.ok(before.includes("打順は行を、守備は帽子をドラッグ"));
+    assert.match(before,/class="bench-cap"/);
+    assert.doesNotMatch(before,/上向きマーク|bench-mark|控えに戻す/);
     assert.ok(!before.includes("スタメン訂正"));
 
     // Both live substitutions and historical revisions use the same read-only list.
@@ -62,14 +79,15 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     for (const revision of [undefined, { times:[0,1], index:0, onSelect() {}, onRemove() {} }]) {
       const dialog = renderToStaticMarkup(createElement(DefenseEditor, {
         ...defense, team:"own", draft:{ selected:"", changes:[] }, rows:state.ownOrder.slice(0,9),
-        unlinked:[], cap:"", positionName:pos=>pos, revision, onChange() {}, onCancel() {}, onConfirm() {}
+        cap:"", positionName:pos=>pos, revision, onChange() {}, onCancel() {}, onConfirm() {}
       }));
       assert.doesNotMatch(dialog, /<input|<textarea|contenteditable|class="setup-box"|class="defense-dialog"/i);
       assert.match(dialog, /class="defense-jersey">#\d+/);
       assert.match(dialog, /class="defense-name">[^<]+/);
       assert.match(dialog, /class="defense-hand"[^>]*>[左右]/);
       assert.match(dialog, /class="setup-assign defense-reserve"/);
-      assert.match(dialog, /class="defense-add"[^>]*>未登録/);
+      assert.match(dialog, /class="defense-add"[^>]*data-cap-handle="true"[^>]*><span class="bench-cap"[^>]*><\/span>未登録/);
+      assert.match(dialog, /aria-label="打順表（固定）" data-fixed="true"/);
       assert.match(dialog, /class="order-position-confirm defense-confirm" disabled/);
     }
 
@@ -82,7 +100,7 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     const board = () => render({ ...initialState, ownOrder:partial });
     assert.match(board(), /data-slot="1"[^>]*data-next="true"/);
     assert.doesNotMatch(board(), /data-slot="4"[^>]*data-next/);
-    assert.ok(board().includes("1番の守備位置をタップ"));
+    assert.ok(board().includes("守備位置の帽子を左の1番へドラッグ"));
     const strip = i => board().match(new RegExp('<button [^>]*data-slot="' + i + '"[^>]*>(.*?)</button>'))[1];
     const stripText = i => strip(i).replace(/<[^>]*>/g, "");
     assert.equal(stripText(1), "1#1");
