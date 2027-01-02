@@ -76,7 +76,10 @@ try {
   assert.equal(end(3).state.game.ownScore,1);
   assert.ok(!has(end(3).runners.first,"note","l"));
   assert.ok(has(end(4).runners.first,"note","l"));
-  assert.equal(end(7).label,"ダブルプレー");
+  assert.equal(end(7).label,"5-4-3のダブルプレー");
+  assert.equal(end(7).description,undefined);
+  assert.equal(end(46).label,"6-4-3のダブルプレー");
+  assert.equal(end(46).description,undefined);
   assert.equal(end(7).pitch,1);
   assert.equal(end(7).state.plate.pitches.length,0);
   assert.ok(!has(end(6),"out"));
@@ -110,6 +113,11 @@ try {
   assert.doesNotMatch(field(2), /data-flight="throw"/);
   assert.equal(field(7).match(/data-flight="throw"/g)?.length,2);
   assert.equal(field(7).match(/data-out="true"/g)?.length,2);
+  assert.equal(field(7).match(/data-retired="true"/g)?.length,2);
+  assert.match(field(0),/data-retired="true"[^>]*data-box="[^"]+"><img src="assets\/batter-/);
+  assert.match(field(8),/data-retired="true"[^>]*><img src="assets\/runner-/);
+  assert.doesNotMatch(field(18,1),/data-retired/);
+  assert.match(field(18,2),/data-retired="true"[^>]*><img src="assets\/runner-/);
   assert.doesNotMatch(field(18,1), /data-flight="throw"/);
   assert.equal(field(18,2).match(/data-flight="throw"/g)?.length,1);
   assert.match(field(3), /＋1点/);

@@ -123,6 +123,23 @@ function moveRunner(occupant: Occupant, event: PlateStep, group: string, timing?
   return to;
 }
 
+// A linked pair can store 6-4 and 6-4-3, or 6-4 and 4-3.
+// Only join recorded touches; never guess a missing relay.
+function doublePlayLabel(cells:ReplayCell[], group:ScoreCellMark["playGroup"]) {
+  const outs = cells.flatMap(({marks})=>{
+    const out = marks.find(m=>m.kind==="out" && m.playGroup===group);
+    const code = marks.find(m=>m.kind==="fielderOut")?.text;
+    return out && code ? [{order:outSymbols.indexOf(out.text),chain:code.match(/[1-9]/g) ?? []}] : [];
+  }).sort((a,b)=>a.order-b.order);
+  if (outs.length!==2) return "ダブルプレー";
+  const [a,b] = outs.map(o=>o.chain);
+  for (let n=Math.min(a.length,b.length); n>0; n--) {
+    if (a.slice(-n).every((v,i)=>v===b[i]))
+      return [...a,...b.slice(n)].join("-")+"のダブルプレー";
+  }
+  return "ダブルプレー";
+}
+
 function resultLabel(entry: ScoreLogEntry, marks: ScoreCellMark[]) {
   const out = marks.find(m => m.kind === "out");
   const multiple = multipleOutLabel(out?.playGroup);
@@ -230,9 +247,12 @@ export function replayPlate(record: GameRecord, index: number): ReplayPlate | un
     if (batter && batter !== "out" && batter !== "home")
       onBase[batter] = getCurrentBatterRunner(state,entry.hitType ? "hit" : undefined,marks.find(m=>m.kind==="hitLocation")?.text);
     game.runnerFirst = !!onBase.first;
-    const label = last && resultLabel(entry,marks);
-    const details = actions.map(a => a.text);
-    if (last) {
+    const group = marks.find(m=>m.kind==="out")?.playGroup;
+    const double = last && multipleOutLabel(group)==="DP";
+    const label = double ? doublePlayLabel([{entry,marks},...Object.values(runners)],group)
+      : last && resultLabel(entry,marks);
+    const details = actions.filter(a=>!double || a.label!=="走者アウト").map(a => a.text);
+    if (last && !double) {
       const records = [...Object.values(runners).map(c => ({ ...c.entry, marks:c.marks })), { ...entry, marks }];
       const { play } = explainAtBat({ ...entry,marks },0,records);
       // The sacrifice fly explanation already describes the runner scoring.

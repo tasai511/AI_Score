@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { BallAtPoint, fieldZones } from "./FieldMarks";
 import { getScoreLogKey, isErrorResult, isFielderChoiceResult } from "./scoreRules";
 import type { ReplayStep } from "./replay";
@@ -213,12 +213,15 @@ export function ReplayField({entry,step,previous,animate,children}:Props) {
         const index = fraction*(p.path.length-1);
         const point = interpolate(p.path[Math.floor(index)],p.path[Math.ceil(index)],index%1);
         const atBat = p.batter && (!index || p.path.length===1);
-        if (p.out && time>=p.end) return <span key={p.slot} className="replay-out"
-          data-order={p.slot} data-out="true" style={styleAt(p.callPoint)}>アウト</span>;
-        return <span className="replay-player" key={p.slot} style={styleAt(point)}
-          data-order={p.slot} data-box={atBat ? play.boxSide : undefined}>
-          <img src={"assets/"+(atBat ? "batter-" : "runner-")+color+".svg"} alt=""/>
-        </span>;
+        const retired = !!p.out && time>=p.end;
+        return <Fragment key={p.slot}>
+          <span className="replay-player" style={styleAt(point)} data-retired={retired || undefined}
+            data-order={p.slot} data-box={atBat ? play.boxSide : undefined}>
+            <img src={"assets/"+(atBat ? "batter-" : "runner-")+color+".svg"} alt=""/>
+          </span>
+          {retired && <span className="replay-out" data-order={p.slot} data-out="true"
+            style={styleAt(p.callPoint)}>アウト</span>}
+        </Fragment>;
       })}
       <span className="replay-ball" data-moving={!!flight || undefined} style={styleAt(ball)}>
         <BallAtPoint point={{x:0,y:0}} picked left={ball.x>630}/>

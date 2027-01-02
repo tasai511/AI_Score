@@ -70,9 +70,16 @@
 .replay-player[data-box] { width: calc(8.6 * var(--unit)); height: calc(13 * var(--unit)); }
 .replay-player img { width: 100%; height: 100%; object-fit: contain; }
 .replay-player[data-box="left"] img { transform: scaleX(-1); }
+.replay-player[data-retired] img {
+  opacity: .42;
+  filter: grayscale(1) saturate(0) brightness(.88) drop-shadow(0 4px 7px rgba(34,39,47,.2));
+}
+.replay-player[data-retired]:not([data-box]) img {
+  transform: translateY(-38%);
+}
 .replay-out {
-  z-index: 2;
-  transform: translate(-50%, -50%);
+  z-index: 3;
+  transform: translate(-50%, 0);
 }
 .replay-home-lane {
   position:absolute;
@@ -99,6 +106,8 @@
 }
 .replay-ball {
   position: absolute;
+  /* Confine the shared field-ball's z-index to the ball layer. */
+  z-index: 1;
   margin: calc(2.3 * var(--unit)) 0 0 calc(3 * var(--unit));
 }
 .replay-ball:has([data-left]) { margin-left: calc(-3 * var(--unit)); }
