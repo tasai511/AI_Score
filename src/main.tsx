@@ -4,6 +4,7 @@ import { App } from "./App";
 import { PreferencesProvider } from "./preferences";
 import "./pwa";
 import "../styles.css";
+import "./replay.css";
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

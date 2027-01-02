@@ -1,0 +1,88 @@
+/* All positions share the turf's coordinate space, even when a narrow
+   viewport crops its side margins or the controls leave little height. */
+.replay-field {
+  position: relative;
+  container-type: size;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #fff7e4;
+  --replay-hit: var(--own-line, var(--team-red-bright));
+  --replay-throw: var(--opponent-line, var(--team-blue-bright));
+  --replay-cap: var(--opponent-cap, url("/assets/cap-blue.svg"));
+}
+.replay-field[data-batting="opponent"] {
+  --replay-hit: var(--opponent-line, var(--team-blue-bright));
+  --replay-throw: var(--own-line, var(--team-red-bright));
+  --replay-cap: var(--own-cap, url("/assets/cap-red.svg"));
+}
+.replay-art {
+  --unit: clamp(2.6px, min(1.2cqw, 1cqh), 5px);
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: min(122cqw, 110cqh);
+  transform: translateX(-50%);
+  user-select: none;
+  pointer-events: none;
+}
+.replay-turf, .replay-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.replay-lines {
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  filter: drop-shadow(0 1px 1px #153f3c55);
+}
+.replay-cap, .replay-player {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+}
+.replay-cap {
+  width: calc(8.2 * var(--unit));
+  height: calc(7.6 * var(--unit));
+  padding-bottom: calc(.9 * var(--unit));
+  background: var(--replay-cap) center/contain no-repeat;
+  color: #fffdf3;
+  font: 700 max(10px, 3.42 * var(--unit))/1 Arial, sans-serif;
+}
+.replay-cap b, .replay-runs, .replay-player strong {
+  position: absolute;
+  padding: 2px 4px;
+  border: 1px solid #fffdf3;
+  border-radius: 5px;
+  box-shadow: 0 1px 2px #153f3c55;
+  background: #ad3027;
+  color: #fff;
+  font: 800 clamp(9px, 2.85cqh, 13px)/1.15 sans-serif;
+  white-space: nowrap;
+}
+.replay-cap b { top: -22%; right: -35%; background: #945000; }
+.replay-player { width: calc(9.5 * var(--unit)); height: calc(10.6 * var(--unit)); }
+.replay-player[data-box] { width: calc(8.6 * var(--unit)); height: calc(13 * var(--unit)); }
+.replay-player img { width: 100%; height: 100%; object-fit: contain; }
+.replay-player[data-box="left"] img { transform: scaleX(-1); }
+.replay-player[data-out] img { opacity: .55; filter: grayscale(.9); }
+.replay-player strong { top: 92%; }
+.replay-player[data-box] strong { top: 35%; }
+.replay-runs { left: 63%; top: 82%; background: #1858a4; }
+.replay-ball {
+  position: absolute;
+  margin: calc(2.3 * var(--unit)) 0 0 calc(3 * var(--unit));
+}
+.replay-ball:has([data-left]) { margin-left: calc(-3 * var(--unit)); }
+.replay-ball[data-moving] { margin: 0; }
+.replay-ball .field-ball.picked {
+  width: calc(7.9 * var(--unit));
+  height: calc(7.9 * var(--unit));
+  transform: translate(-50%, -50%);
+  transition: none;
+}

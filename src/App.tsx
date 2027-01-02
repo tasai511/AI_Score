@@ -1,3 +1,5 @@
+import { ReplayScreen } from "./ReplayScreen";
+import type { ReplayCell, ReplayStep } from "./replay";
 import { LineupSetup, type OrderEdit } from "./LineupSetup";
 import { StarterPicker, positionNames } from "./StarterPicker";
 import { markBatterPrompted, shouldPromptBatter } from "./batterPrompts";
@@ -1615,6 +1617,7 @@ export function App() {
 
         {activeTab === "output" && (
           <ScoreOutputView
+            replayRecord={practicing || correctionActive ? undefined : currentRecord()}
             state={state}
             teamKey={outputTeamKey ?? (state.ownTeam.battingSide === "top" ? "own" : "opponent")}
             setTeamKey={setOutputTeamKey}
@@ -1886,7 +1889,8 @@ function DoublePlayBracket({ part, label = "DP" }: { part: DoublePlayPart; label
   );
 }
 
-function PitcherChangeMarks({ changes, layout, marks }: {
+function PitcherChangeMarks({ changes, layout, marks, ink }: {
+  ink?: ReplayInk;
   changes: PitcherChange[]; layout: ReturnType<typeof layoutPitches>; marks: ScoreCellMark[];
 }) {
   return changes.map(({ afterPitch, label }) => {
@@ -1895,7 +1899,7 @@ function PitcherChangeMarks({ changes, layout, marks }: {
     // On a shared gap leave the right half for the runner-event mark.
     const width = layout.columnCount === 1 ? 244 : 106;
     return afterPitch > 0 && (
-      <g key={afterPitch} className="pitcher-change-wave" data-after-pitch={afterPitch} aria-label={label}
+      <g key={afterPitch} className={"pitcher-change-wave " + (replayTone(ink, !ink || ink.pitch > afterPitch) ?? "")} data-after-pitch={afterPitch} aria-label={label}
         transform={`translate(${x - width/2} ${y}) scale(${width / 240} 1)`}
         stroke="#db352c" fill="none" strokeWidth="15" strokeLinecap="round">
         <path d={"M0 0 q12 -18 24 0" + " t24 0".repeat(timed ? 3 : 9)} />
@@ -1926,8 +1930,21 @@ function CorrectionArrows({ covered, paths }: { covered: ReadonlySet<ScoreMarkAr
   </>;
 }
 
+// Keep the layout of the final sheet throughout a replay. Rendering only a
+// prefix would move pitches between columns and re-pack the result labels.
+type ReplayInk = {
+  marks: ScoreCellMark[];
+  pitch: number;
+  finished: boolean;
+  pinchBases: Set<BaseKey>;
+};
+
+function replayTone(ink: ReplayInk | undefined, written: boolean) {
+  return ink ? written ? "replay-written" : "replay-future" : undefined;
+}
+
 function ScoreMatrixMarksLayer({
-  marks,
+  ink, marks,
   hitType = "",
   showInningEndSlash = false,
   doublePlay,
@@ -1946,6 +1963,7 @@ function ScoreMatrixMarksLayer({
   pitchOffset?: number;
   covered?: ReadonlySet<ScoreMarkArea>;
   pitchLayout: ReturnType<typeof layoutPitches>;
+  ink?: ReplayInk;
 }) {
   const prefs = useMarks();
   const pitchMarks = marks.filter((mark) => mark.kind === "pitch");
@@ -1962,18 +1980,27 @@ function ScoreMatrixMarksLayer({
   const batterPath = buildBatterAdvancePathD(marks);
   const arrows = [batterPath, laterPath].filter(Boolean);
   const { symbolScale: pitchSymbolScale, yGap, columnCount } = pitchLayout;
+  const written = (m: ScoreCellMark) => !ink || ink.marks.includes(m) ||
+    // A pickoff is moved into the next quadrant by scoreDisplayMarks.
+    (m.pickoff && ink.marks.some(v => v.kind === "fielderOut" && v.text === m.text));
+  const activePath = ink && buildLaterAdvancePathD(advanceMarks.filter(m => m.arrow && written(m))
+    .map(m => ({ area: m.area as RunnerDestination, group: m.playGroup })));
   const placements = layoutScoreMarks(scoreDisplayMarks(marks, hitType), hitType, hitAreas,
     laterPath ? arrowEntries.map(entry => entry.area) : [], showInningEndSlash, v => reserveLabel(v,prefs,hitType));
 
   return (
     <>
         <g className="matrix-advance-lines">
-          {hitAreas.filter(area => !covered?.has(area)).map(area => <line {...SCORE_MATRIX_BASE_PATHS[area]} key={area} />)}
+          {hitAreas.filter(area => !covered?.has(area)).map(area => <line {...SCORE_MATRIX_BASE_PATHS[area]} key={area}
+            className={replayTone(ink, !ink || ink.finished || advanceMarks.some(m => !m.arrow && m.area === area && written(m)))} />)}
         </g>
         {covered && arrows.length > 0
           ? <CorrectionArrows covered={covered} paths={arrows} />
-          : arrows.map(d => <g className="matrix-advance-arrows" key={d}><path d={d} /></g>)}
-        {doublePlay && <DoublePlayBracket part={doublePlay} label={multipleOutLabel(marks.find(m => m.kind === "out")?.playGroup)} />}
+          : arrows.map(d => <g className="matrix-advance-arrows" key={d}><path d={d}
+              className={replayTone(ink, !ink || (d === laterPath ? d === activePath : ink.finished))} /></g>)}
+        {doublePlay && <g className={replayTone(ink, !ink || ink.marks.some(m => m.kind === "out"))}>
+          <DoublePlayBracket part={doublePlay} label={multipleOutLabel(marks.find(m => m.kind === "out")?.playGroup)} />
+        </g>}
         {pitching?.[0]?.afterPitch === 0 && (
           <path className="pitcher-change-wave" data-after-pitch="0" stroke="#db352c" strokeWidth="19" fill="none"
             strokeLinecap="round" d={"M 374 29 q 26 -32 52 0" + " t 52 0".repeat(18)} />
@@ -1983,13 +2010,14 @@ function ScoreMatrixMarksLayer({
           ? "translate(84 0) scale(.75 .83)" : "translate(84 0) scale(.75 1)") : undefined}>
           {relievers && <text className="pitcher-change-name" x="196" y="83" fill="#111"
             fontSize="136" textLength={Math.min(263, relievers.length * (relievers.startsWith("#") ? 80 : 130))}
-            lengthAdjust="spacingAndGlyphs">{relievers}</text>}
+            lengthAdjust="spacingAndGlyphs">{ink ? pitching?.map(({ label, afterPitch }, i) =>
+              <tspan key={i} className={replayTone(ink, !afterPitch || ink.pitch > afterPitch)}>{i ? "→" : ""}{label}</tspan>) : relievers}</text>}
           <g transform={relievers ? "translate(0 111) scale(1 .89)" : undefined}>
-            {pitching && <PitcherChangeMarks changes={pitching} layout={pitchLayout} marks={marks} />}
+            {pitching && <PitcherChangeMarks changes={pitching} layout={pitchLayout} marks={marks} ink={ink} />}
             {pitchMarks.map((mark, index) => {
               const pitchIndex = pitchOffset + index;
               const { x, y } = pitchLayout.pitch(pitchIndex);
-              return <g key={index}>
+              return <g key={index} className={replayTone(ink, !!written(mark))}>
                 {renderScorePitchSymbol(pitchSymbol(mark.text,prefs), x, y, pitchSymbolScale, mark.text)}
                 {mark.timing && <TimingTicks number={mark.timing} {...pitchLayout.pitchTiming(pitchIndex, mark.timing)} />}
               </g>;
@@ -2000,19 +2028,23 @@ function ScoreMatrixMarksLayer({
               const shared = before > 0 && pitching?.some(c => c.afterPitch === before);
               const space = columnCount === 1 ? 246 : 112;
               const width = space * (shared ? .5 : 1);
-              return <TimingTicks key={index} number={mark.timing ?? 1}
+              return <g key={index} className={replayTone(ink, !!written(mark))}><TimingTicks number={mark.timing ?? 1}
                 x={x + (shared ? space/4 : 0)}
-                y={y} width={width * .85} height={Math.min(64, yGap * .47)} />;
+                y={y} width={width * .85} height={Math.min(64, yGap * .47)} /></g>;
             })}
           </g>
         </g>
         {showInningEndSlash && !covered?.has("center") && (
-          <g className="matrix-inning-end-slash">
+          <g className={"matrix-inning-end-slash " + (replayTone(ink, !!ink?.finished) ?? "")}>
             <path d="M 1180 1068 L 1394 800" />
             <path d="M 1232 1068 L 1446 800" />
           </g>
         )}
-        {placements.filter(p => !covered?.has(p.area)).map((placement, index) => renderPlacedScoreMark(placement, `${placement.mark.kind}-${index}`,prefs,hitType))}
+        {placements.filter(p => !covered?.has(p.area)).map((placement, index) => {
+          const key = `${placement.mark.kind}-${index}`;
+          const glyph = renderPlacedScoreMark(placement, key, prefs, hitType);
+          return ink ? <g key={key} className={replayTone(ink, !!written(placement.mark))}>{glyph}</g> : glyph;
+        })}
 
     </>
   );
@@ -2038,7 +2070,7 @@ function PinchRunMark({ base }: { base: BaseKey }) {
 }
 
 function ScoreMatrixGraphic({
-  marks,
+  ink, marks,
   batterChangeAfterPitch,
   hitType = "",
   className = "",
@@ -2065,6 +2097,7 @@ function ScoreMatrixGraphic({
   pitching?: PitcherChange[];
   pinchRuns?: ReturnType<typeof getPinchRuns>;
   paper?: boolean;
+  ink?: ReplayInk;
 }) {
   const recordedHit = getScoreHitType(marks, hitType);
   const hitName = recordedHit === "two-base" ? "二塁打" : recordedHit === "three-base" ? "三塁打" : undefined;
@@ -2101,13 +2134,49 @@ function ScoreMatrixGraphic({
             />
           </g>
         )}
-        {batterChangeAfterPitch !== undefined && <BatterChangeWave afterPitch={batterChangeAfterPitch}
-          {...pitchLayout.batterChange(batterChangeAfterPitch)} />}
-        <ScoreMatrixMarksLayer marks={marks} doublePlay={doublePlay} leftDP={leftDP} pitching={pitching} hitType={recordedHit} showInningEndSlash={showInningEndSlash} pitchLayout={pitchLayout} />
-        {pinchRuns && [...new Set(pinchRuns.map(run => run.base))].map(base => <PinchRunMark key={base} base={base} />)}
+        {batterChangeAfterPitch !== undefined &&
+          <g className={replayTone(ink, !ink || !batterChangeAfterPitch || ink.pitch > batterChangeAfterPitch)}>
+            <BatterChangeWave afterPitch={batterChangeAfterPitch} {...pitchLayout.batterChange(batterChangeAfterPitch)} />
+          </g>}
+        <ScoreMatrixMarksLayer ink={ink} marks={marks} doublePlay={doublePlay} leftDP={leftDP} pitching={pitching} hitType={recordedHit} showInningEndSlash={showInningEndSlash} pitchLayout={pitchLayout} />
+        {pinchRuns && [...new Set(pinchRuns.map(run => run.base))].map(base =>
+          <g key={base} className={replayTone(ink, !ink || ink.pinchBases.has(base))}><PinchRunMark base={base} /></g>)}
       </svg>
     </div>
   );
+}
+
+function ReplayMatrix({ record, cell, index, current, step, last }: {
+  record: GameRecord;
+  cell?: ReplayCell;
+  index: number;
+  current: boolean;
+  step: ReplayStep;
+  last: boolean;
+}) {
+  const state = record.state;
+  const entry = cell?.entry;
+  const details = useMemo(() => {
+    if (!entry) return;
+    const key = getScoreLogKey(entry);
+    const changes = getBatterHistory(state.scoreLog, entry.teamKey, entry.battingOrder, state.lineupChanges, state).changes;
+    const pinchBases = new Set((state.lineupChanges ?? []).flatMap(c =>
+      c.at <= index && c.pinchRun?.scoreLogKey === key ? [c.pinchRun.base] : []));
+    return {
+      pinchBases,
+      batterChangeAfterPitch: changes.has(key) ? entry.pinchHitAfterPitch ?? 0 : undefined,
+      doublePlay: getDoublePlayParts(state.scoreLog).get(key),
+      pitching: getPitcherChanges(state, entry.teamKey).get(key),
+      pinchRuns: getPinchRuns(state, key)
+    };
+  }, [entry, index, state]);
+  return <ScoreMatrixGraphic marks={entry?.marks ?? []} hitType={entry?.hitType}
+    className={current ? "score-matrix-current" : "runner-score-matrix"}
+    showInningEndSlash={entry?.showInningEndSlash}
+    batterChangeAfterPitch={details?.batterChangeAfterPitch} doublePlay={details?.doublePlay}
+    pitching={details?.pitching} pinchRuns={details?.pinchRuns}
+    ink={details && cell ? { marks: cell.marks, pitch: current ? step.pitch : Infinity,
+      finished: !current || last, pinchBases: details.pinchBases } : undefined} />;
 }
 
 function TitleScreen({
@@ -2222,7 +2291,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v239</small>
+      <small className="app-version">v240</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2334,6 +2403,7 @@ function PitchTable({ state, defense, inningCount, totals, slots }: {
 }
 
 interface SheetProps {
+  replayRecord?: GameRecord;
   onExplanationClose?: () => void;
   state: AppState;
   teamKey: TeamKey;
@@ -2505,7 +2575,8 @@ function pitcherChangeText(changes?: PitcherChange[]) {
   ).join("");
 }
 
-function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson, pitching, pinchRuns }: {
+function PlayPopup({ anchor, entry, records, half, rbi, onClose, onReplay, onEdit, lesson, pitching, pinchRuns }: {
+  onReplay?: () => void;
   pinchRuns: ReturnType<typeof getPinchRuns>;
   pitching?: PitcherChange[];
   lesson?: boolean;
@@ -2561,6 +2632,9 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
       </div>
       <footer>
         <button type="button" disabled={editOnly} onClick={onClose} data-guide-close={lesson && !onEdit || undefined}>閉じる</button>
+        {onReplay && <button className="play-replay" type="button" aria-haspopup="dialog" onClick={onReplay}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 2Q3 1 4 1.5L14 7.2Q15 8 14 8.8L4 14.5Q3 15 3 14Z" /></svg>再生
+        </button>}
         {(lesson || onEdit) && <button type="button" disabled={!onEdit} data-guide-edit={editOnly || undefined}
           onClick={onEdit}><Pencil />修正</button>}
       </footer>
@@ -2568,7 +2642,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
   </dialog>;
 }
 
-function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
+function ScoreGrid({ state, teamKey, replayRecord, onExplanationClose, notes, onNote, onRedoAtBat, canRedo, inningCount }: SheetProps & {inningCount: number}) {
   const prefs = useMarks();
   const order = teamKey === "own" ? state.ownOrder : state.opponentOrder;
   const entries = getLatestScoreLogEntries(state.scoreLog).filter(({ entry }) => entry.teamKey === teamKey);
@@ -2636,9 +2710,13 @@ function ScoreGrid({ state, teamKey, onExplanationClose, notes, onNote, onRedoAt
 
   const [selected, setSelected] = useState<{ anchor: HTMLElement; index: number } | null>(null);
   const current = selected && state.scoreLog[selected.index];
+  const [replay, setReplay] = useState<GameRecord | null>(null);
   return (
     <>
-      {selected && current && <PlayPopup anchor={selected.anchor} entry={current} records={records}
+      {selected && replay && <ReplayScreen record={replay} start={selected.index} onClose={() => setReplay(null)}
+        Matrix={ReplayMatrix} Board={BroadcastBoard} />}
+      {selected && current && !replay && <PlayPopup anchor={selected.anchor} entry={current} records={records}
+        onReplay={!current.tieBreakBase && replayRecord?.preAtBatSnapshots[selected.index] ? () => setReplay(replayRecord) : undefined}
         pinchRuns={getPinchRuns(state, getScoreLogKey(current))}
         pitching={pitcherChanges.get(getScoreLogKey(current))}
         half={half}
@@ -2980,6 +3058,56 @@ function CallChoice({choice, close, onError, onPitch}: {
   </dialog>;
 }
 
+function BroadcastBoard({ boardRef, state, battingTeamKey, displayOwnScore = state.game.ownScore,
+  displayOpponentScore = state.game.opponentScore, pitchCount, split, droppedStrikeOut = false }: {
+  boardRef?: React.RefObject<HTMLElement | null>;
+  state: AppState;
+  battingTeamKey: TeamKey;
+  displayOwnScore?: number;
+  displayOpponentScore?: number;
+  pitchCount: number;
+  split?: boolean;
+  droppedStrikeOut?: boolean;
+}) {
+  const ownSlot = {
+    key: "own",
+    name: state.ownTeam.name === initialState.ownTeam.name
+      ? getBroadcastTeamName(state.ownTeam.name)
+      : (state.ownTeam.shortName && state.ownTeam.name.includes(state.ownTeam.shortName)
+          ? state.ownTeam.shortName : state.ownTeam.name.trim() || "自チーム"),
+    score: displayOwnScore
+  };
+  const opponentSlot = {
+    key: "opponent",
+    name: state.opponentTeam.shortName || getBroadcastTeamName(getOpponentName(state)),
+    score: displayOpponentScore
+  };
+  const slots = state.ownTeam.battingSide === "top" ? [ownSlot, opponentSlot] : [opponentSlot, ownSlot];
+  return (
+    <aside ref={boardRef} className="broadcast-board" aria-label="broadcast board"
+      data-split={split || undefined}>
+      <div className="live-pitches">
+        <span>投球数</span><strong>{pitchCount}</strong>
+      </div>
+      <div className="broadcast-inning">{state.game.inning}回{state.game.half}
+        {state.game.tieBreakInning && <span className="tie-break-tag" aria-label="タイブレーク">TB</span>}
+      </div>
+      <div className="broadcast-score">
+        <span className={`team side-left ${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].name}</span>
+        <strong className={`${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].score}</strong>
+        <span className="separator">-</span>
+        <strong className={`${slots[1].key}${slots[1].key === battingTeamKey ? " batting" : ""}`}>{slots[1].score}</strong>
+        <span className={`team side-right ${slots[1].key}${slots[1].key === battingTeamKey ? " batting" : ""}`}>{slots[1].name}</span>
+      </div>
+      <div className="broadcast-counts" aria-label="カウント">
+        <div><span>B</span><strong>{state.game.balls}</strong></div>
+        <div><span>S</span><strong>{state.game.strikes}</strong></div>
+        <div><span>O</span><strong>{Math.min(3, state.game.outs + Number(droppedStrikeOut))}</strong></div>
+      </div>
+    </aside>
+  );
+}
+
 function FieldStage({
   readOnly,
   practicing,
@@ -3271,20 +3399,6 @@ function FieldStage({
   const animatingRunnerSources = new Set(runnerAnimations.map((animation) => animation.source));
   const batterWaitMs = runnerAnimations.find(a => a.fromBox)?.contactDelay ?? 0;
   const previewHome = previewBases.includes("third") && !animatingRunnerSources.has("third");
-  const ownSlot = {
-    key: "own",
-    name: state.ownTeam.name === initialState.ownTeam.name
-      ? getBroadcastTeamName(state.ownTeam.name)
-      : (state.ownTeam.shortName && state.ownTeam.name.includes(state.ownTeam.shortName)
-          ? state.ownTeam.shortName : state.ownTeam.name.trim() || "自チーム"),
-    score: displayOwnScore
-  };
-  const opponentSlot = {
-    key: "opponent",
-    name: state.opponentTeam.shortName || getBroadcastTeamName(getOpponentName(state)),
-    score: displayOpponentScore
-  };
-  const slots = state.ownTeam.battingSide === "top" ? [ownSlot, opponentSlot] : [opponentSlot, ownSlot];
   const liveCountPending = pendingPitchContext === "live-count" || Boolean(needsPlateConfirm && (droppedCause || droppedStrikeOut));
   const balkPending = fieldPlay.nodes.some(node => node.advanceReason === "balk");
   const firstBaseAwardPending = needsPlateConfirm &&
@@ -6681,27 +6795,9 @@ function FieldStage({
         />
       )}
 
-      <aside ref={boardRef} className="broadcast-board" aria-label="broadcast board"
-        data-split={fieldArtBox?.splitPitchCount || undefined}>
-        <div className="live-pitches">
-          <span>投球数</span><strong>{pitchCount}</strong>
-        </div>
-        <div className="broadcast-inning">{state.game.inning}回{state.game.half}
-          {state.game.tieBreakInning && <span className="tie-break-tag" aria-label="タイブレーク">TB</span>}
-        </div>
-        <div className="broadcast-score">
-          <span className={`team side-left ${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].name}</span>
-          <strong className={`${slots[0].key}${slots[0].key === battingTeamKey ? " batting" : ""}`}>{slots[0].score}</strong>
-          <span className="separator">-</span>
-          <strong className={`${slots[1].key}${slots[1].key === battingTeamKey ? " batting" : ""}`}>{slots[1].score}</strong>
-          <span className={`team side-right ${slots[1].key}${slots[1].key === battingTeamKey ? " batting" : ""}`}>{slots[1].name}</span>
-        </div>
-        <div className="broadcast-counts" aria-label="カウント">
-          <div><span>B</span><strong>{state.game.balls}</strong></div>
-          <div><span>S</span><strong>{state.game.strikes}</strong></div>
-          <div><span>O</span><strong>{Math.min(3, state.game.outs + Number(droppedStrikeOut))}</strong></div>
-        </div>
-      </aside>
+      <BroadcastBoard boardRef={boardRef} state={state} battingTeamKey={battingTeamKey}
+        displayOwnScore={displayOwnScore} displayOpponentScore={displayOpponentScore}
+        split={fieldArtBox?.splitPitchCount} pitchCount={pitchCount} droppedStrikeOut={!!droppedStrikeOut} />
     </section>
   );
 }
