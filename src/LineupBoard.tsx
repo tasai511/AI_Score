@@ -27,8 +27,8 @@ export function BenchMark({selected=false, label}: {selected?:boolean; label?:st
 }
 
 // A blank slot can also be a placement target during a game. Only filled rows can start a drag.
-export function BattingStrip({rows,order=null,selected=-1,target=-1,allowEmpty=false,onPick,onSwap}: {
-  rows: Player[]; order?: number|null; selected?: number; target?: number; allowEmpty?:boolean;
+export function BattingStrip({rows,selected=-1,target=-1,allowEmpty=false,onPick,onSwap}: {
+  rows: Player[]; selected?: number; target?: number; allowEmpty?:boolean;
   onPick?: (i:number)=>void; onSwap?: (from:number,to:number)=>void;
 }) {
   const drag = useRef<{id:number; index:number; x:number; y:number; moved:boolean} | null>(null);
@@ -82,11 +82,11 @@ export function BattingStrip({rows,order=null,selected=-1,target=-1,allowEmpty=f
         role="group" aria-label={description}>{content}</div>;
       const moving=dragging?.index===i;
       return <button type="button" key={i} className="strip-row" data-slot={i+1}
-        data-filled={filled||undefined} data-next={i===target && selected<0 && order===null || undefined}
-        data-selected={selected===i || order===i || undefined}
+        data-filled={filled||undefined} data-next={i===target && selected<0 || undefined}
+        data-selected={selected===i || undefined}
         data-moving={moving||undefined} data-drop={dragging?.over===i && !moving || undefined}
-        aria-label={description+(!filled && allowEmpty && order===null ? " この打順に登録" : " 打順を入れ替え")}
-        aria-pressed={order===i || selected===i} disabled={!filled && !allowEmpty && order===null}
+        aria-label={description+(filled ? " 守備位置と名簿を表示" : allowEmpty ? " この打順に登録" : "")}
+        aria-pressed={selected===i} disabled={!filled && !allowEmpty}
         onPointerDown={e=>{
           if (!e.isPrimary || e.button!==0 || drag.current) return;
           ignoreClick.current=false;

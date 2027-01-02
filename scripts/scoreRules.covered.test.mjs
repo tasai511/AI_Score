@@ -2364,7 +2364,7 @@ for (const slot of [0, 2]) {
 // Follow the lesson from a dummy bench through the second-inning sacrifice bunt.
 {
   const { practiceState, practiceNewPlayerId, practiceSubstitute, completePracticeLineup,
-    practiceOpponentEdits, finishPracticeSecondInning, practiceMemo } = await importTypeScript("src/sample.ts");
+    preparePracticePinchHitter, practicePinchHitter, practiceOpponentEdits, finishPracticeSecondInning, practiceMemo } = await importTypeScript("src/sample.ts");
   const {advanceRunner, applyPitch, applyFieldOut, confirmPlateAppearance} = rules;
   const initial = practiceState();
   const blank = p => !p.name && !p.jerseyNumber && !p.positionNumber;
@@ -2487,7 +2487,13 @@ for (const slot of [0, 2]) {
   assert.equal(s.game.runners.first.jerseyNumber, "12");
   assert.equal(s.lineupChanges.at(-1).pinchRun.scoreLogKey, rules.getScoreLogKey(s.scoreLog[4]));
   assert.equal(openRow(s), "opponent-11");
-  s = rules.selectBenchBatter(s, openRow(s), "11");
+  const withReserve = preparePracticePinchHitter(s);
+  assert.equal(openRow(s), "opponent-11");
+  const hitter = fieldEditor.availableBench(withReserve, "opponent").find(p => p.rowId === practicePinchHitter.rowId);
+  assert.deepEqual([hitter.jerseyNumber, hitter.name], ["11", "まこと"]);
+  s = rules.selectBenchBatter(withReserve, hitter.rowId);
+  assert.equal(s.opponentOrder[2].rowId, hitter.rowId);
+  assert.equal(s.opponentOrder.filter(p => p.jerseyNumber === "11").length, 1);
   firstInning.push(snapshotState(s));
   s = confirmLoggedPlate(applyFieldOut(s, "batter", "7", undefined, true));
   assert.deepEqual([s.game.outs, s.game.runners.first.jerseyNumber], [2, "12"]);
@@ -2496,7 +2502,7 @@ for (const slot of [0, 2]) {
   assert.deepEqual([start.scoreLog[4].jerseyNumber, start.scoreLog[4].hitType], ["2","single"]);
   assert.ok(start.scoreLog[4].marks.some(m => m.pickoff && m.area === "first" && m.text === "1-3 T.O"));
   assert.equal(start.scoreLog[5].pinchHitFor.unregisteredId, "opponent-3");
-  assert.equal(start.scoreLog[5].jerseyNumber, "11");
+  assert.deepEqual([start.scoreLog[5].jerseyNumber, start.scoreLog[5].playerName], ["11", "まこと"]);
   assert.deepEqual(practiceState(), initial);
 
   // The third-out pickoff gets a separate score cell. Play the next inning from the fourth batter.

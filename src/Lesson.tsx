@@ -1,7 +1,7 @@
 import { useMarks } from "./preferences";
 import { useLayoutEffect, useRef } from "react";
 import { bindSingleTap } from "./singleTap";
-import { practiceLeadoffNumber, practiceNewPlayerId, practiceRosterSize, practiceSubstitute, practiceSwap } from "./sample";
+import { practiceLeadoffNumber, practiceNewPlayerId, practicePinchHitter, practiceRosterSize, practiceSubstitute, practiceSwap } from "./sample";
 import type { AppState, BatterBox, RunnerDestination, TabKey } from "./types";
 
 const confirm = ".plate-confirm-button";
@@ -22,7 +22,7 @@ const steps = {
   assignPitcher: ['[data-defense-position="1"]', "1番打者はピッチャー", "ピッチャーの帽子「1」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
   chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "次は2番打者を選ぼう", "「あおい」の背番号「5」の左にある上向きマークをタップしましょう。"],
   centerField: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。この練習では、残りの7人を自動で配置します。"],
-  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "打順だけを入れ替えよう", `左の打順表で${practiceSwap.from}番の行を${practiceSwap.to}番までドラッグしましょう。2人を順にタップしても入れ替えられます。`],
+  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "打順だけを入れ替えよう", `左の打順表で${practiceSwap.from}番の行を${practiceSwap.to}番までドラッグしましょう。タップすると守備位置と名簿を確認できます。`],
   orderSecond: ['[data-defense-position="4"]', "セカンドとショートを入れ替えよう", "今度は守備だけを変えます。セカンドの帽子「4」をタップしましょう。"],
   orderShort: ['[data-defense-position="6"]', "次はショート", "ショートの帽子「6」をタップしましょう。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "打順はそのままです", "りくはショート、つばさはセカンドになりました。「確定」をタップしましょう。"],
@@ -82,9 +82,8 @@ const steps = {
   pinchRun: ['.pinch-run-select[aria-label^="一塁"]', "一塁ランナーに代走", "一塁のマスの「#2」をタップしましょう。代走を出しても、ヒットは背番号2の選手に記録されます。"],
   pickRunner: ['.bench-player-button[data-unregistered]', "未登録の選手を代走に", "控えの名簿がなくても交代できます。「未登録」をタップしましょう。"],
   registerRunner: [".opponent-batter-form", "代走の背番号が分かりました", "背番号「12」を入力して「登録」をタップしましょう。実際の試合では、不明ならスキップもできます。"],
-  pinch: [".batter-select", "相手の3番に代打です", "背番号11の選手が代打で打席に入ります。画面上の「3番」をタップしましょう。"],
-  pickPinch: ['.bench-player-button[data-unregistered]', "代打も未登録の選手です", "代走とは別の選手です。もう一度「未登録」をタップしましょう。"],
-  registerPinch: [".opponent-batter-form", "代打の背番号を登録", "背番号「11」を入力して「登録」をタップしましょう。"],
+  pinch: [".batter-select", "相手の3番に代打です", "画面上の「3番」をタップしましょう。"],
+  pickPinch: [`.bench-player-button[data-player="${practicePinchHitter.rowId}"]`, "登録済みの選手を代打に", `控えの「#${practicePinchHitter.jerseyNumber} ${practicePinchHitter.name}」をタップしましょう。`],
   leftCenter: [".hit-zone.left-center", "代打の選手が左中間にフライ", "フライを捕ったときは、打球が飛んだ場所を選んでから、誰が捕ったかを選びます。まずは「7」と「8」の間のサークルをタップしましょう。"],
   pickup: [".pos-left", "誰が捕った？", "レフトが追いついて、ノーバウンドで捕りました。レフトの帽子「7」をタップしましょう。"],
   flyOut: ['[data-play-key="position-7"] .danger-text', "フライを捕球", "地面に落ちる前に捕ったので、打球の「アウト」をタップしましょう。ライナーを捕ったときも同じです。"],
@@ -100,7 +99,7 @@ const steps = {
   singlePickup: [".pos-right", "ライトが拾いました", "ライトの帽子「9」をタップしましょう。"],
   singleThrow: [".base-first", "ライトから一塁へ送球", "白い一塁ベースをタップしましょう。"],
   singleCover: [".pos-first", "ファーストが受け取りました", "ファーストの帽子「3」をタップしましょう。"],
-  saveSingle: [confirm, "一塁はセーフ！", "一塁に投げましたが、記録は右中間へのヒットだけです。セーフなら送球の入力は省けます。「確定」をタップしましょう。"],
+  saveSingle: [confirm, "一塁はセーフ！", "一塁に投げましたがセーフでした。この場合、スコアには「右中間へのヒット」ということだけが記録され、送球されたことは記録に残らないので、セーフなら送球の入力は省けます。「確定」をタップしましょう。"],
   bunt: [".hit-zone.bt-left", "三塁側に送りバント", "6番が送りバント。三塁側の「BT」をタップしましょう。中央のサークルは、普通に打ったゴロがピッチャーの手前に転がったときに使います。"],
   buntPickup: [".pos-third", "誰が拾った？", "転がったボールをサードが拾いました。帽子の「5」をタップしましょう。"],
   buntThrow: [".base-first", "サードから一塁へ送球", "サードが一塁へ投げました。白い一塁ベースをタップしましょう。"],
@@ -195,8 +194,8 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (state.opponentOrder[1].jerseyNumber !== "12") {
         return dialog === "sub" ? "registerRunner" : dialog === "batter" ? "pickRunner" : "pinchRun";
       }
-      if (state.opponentOrder[2].jerseyNumber !== "11")
-        return dialog === "sub" ? "registerPinch" : dialog === "batter" ? "pickPinch" : "pinch";
+      if (state.opponentOrder[2].rowId !== practicePinchHitter.rowId)
+        return dialog === "batter" ? "pickPinch" : "pinch";
       if (!pending) return "leftCenter";
       if (out) return "saveFly";
       return selection === "position-7" ? "flyOut" : "pickup";
@@ -242,7 +241,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     .replace("四角で囲んだ「5-3」", marks.sacBunt === "四角で囲む" ? "四角で囲んだ「5-3」" : "「5-3」の上の「"+marks.sacBunt+"」");
   const order = Object.keys(steps);
   const sheetTarget = selector.startsWith(sheet);
-  const registration = step === "registerSecond" || step === "registerRunner" || step === "registerPinch";
+  const registration = step === "registerSecond" || step === "registerRunner";
   const rosterEntry = step === "roster" || step === "lateEntry";
   const editing = !introTab && (rosterEntry || registration);
   const origin = useRef<HTMLDivElement>(null);
@@ -647,11 +646,11 @@ export function LessonFinish({ onExit }: { onExit: () => void }) {
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} className="lesson-coach lesson-finish" aria-labelledby="lesson-complete" onCancel={onExit}>
+  return <dialog ref={ref} className="lesson-coach lesson-finish" aria-label={steps.finish[1]} onCancel={onExit}>
     <header><span>練習　{total} / {total}</span></header>
-    <strong id="lesson-complete">{steps.finish[1]}</strong>
     <p className="lesson-takeaway">{steps.finish[2]}</p>
-    <p>あとで見直したいプレーは、確定前に「メモ」で補足しましょう。</p>
+    <p>相手チームの情報がわからなくてもそのまま入力を続けて、あとで補足しましょう。</p>
+    <p>よくわからないことが起きた時は、確定前に「メモ」で残しておきましょう。</p>
     <button type="button" className="lesson-next" onClick={onExit}>試合一覧へ</button>
   </dialog>;
 }

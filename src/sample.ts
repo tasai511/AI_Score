@@ -91,6 +91,14 @@ export function practiceState() {
   return s;
 }
 
+// The opponent starts with an empty roster. Introduce a known reserve after the pinch runner.
+export const practicePinchHitter = { rowId: initialState.opponentOrder[10].rowId, jerseyNumber: "11", name: "まこと" } as const;
+
+export function preparePracticePinchHitter(state: AppState): AppState {
+  return { ...state, opponentOrder: state.opponentOrder.map(player =>
+    player.rowId === practicePinchHitter.rowId ? { ...player, ...practicePinchHitter } : player) };
+}
+
 export function completePracticeLineup(rows: Player[]) {
   return practiceStarters.slice(1).reduce((order, [number, , position], index) => {
     const bench = order.findIndex(p => p.jerseyNumber === number);
@@ -110,7 +118,7 @@ export function practiceOpponentEdits(rows: Player[]): DefenseInfoEdit[] {
   const edits: DefenseInfoEdit[] = [];
   for (const { rowId, jerseyNumber, name } of rows) {
     const starter = opponentSheet[initialState.opponentOrder.findIndex(p => p.rowId === rowId)];
-    const label = starter?.[1] ?? (jerseyNumber === "12" ? "はやと" : jerseyNumber === "11" ? "まこと" : "");
+    const label = starter?.[1] ?? (jerseyNumber === "12" ? "はやと" : jerseyNumber === practicePinchHitter.jerseyNumber ? practicePinchHitter.name : "");
     if (starter && !jerseyNumber) edits.push({rowId, field: "jerseyNumber", value: starter[0]});
     if (label && !name.trim()) edits.push({rowId, field: "name", value: label});
   }

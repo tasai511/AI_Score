@@ -47,6 +47,9 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     assert.equal(before.match(/<button [^>]*data-slot=/g)?.length, 9);
     assert.equal(before.match(/<button [^>]*data-defense-position=/g)?.length, 9);
     assert.ok(before.includes("を配置"));
+    assert.equal(before.match(/data-slot="\d+"[^>]*守備位置と名簿を表示/g)?.length,9);
+    assert.doesNotMatch(before,/2人をタップ|入れ替える行|打順を入れ替え/);
+    assert.ok(before.includes("ドラッグで打順変更"));
     assert.ok(!before.includes("スタメン訂正"));
 
     // Prompt and highlight must both point to the player awaiting a position.
@@ -91,7 +94,7 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
       assert.equal(html.match(new RegExp("<"+tag+" [^>]*data-slot=", "g"))?.length, 9);
       assert.equal(html.match(new RegExp("<"+tag+" [^>]*data-defense-position=", "g"))?.length, 9);
       assert.equal(html.match(/class="field-order-badge"/g)?.length, 9);
-      assert.equal(/<button [^>]*(data-slot=|data-defense-position=|を配置|の守備を選択|打順を入れ替え)/.test(html), canCorrect);
+      assert.equal(/<button [^>]*(data-slot=|data-defense-position=|を配置|の守備を選択|守備位置と名簿を表示)/.test(html), canCorrect);
       for (const label of ["1番の名前", "1番の背番号", "1番の打席"]) {
         const field = html.match(new RegExp('<(?:input|button) [^>]*aria-label="' + label + '[^>]*>'))?.[0];
         assert.ok(field && !/disabled|readonly/i.test(field), label);

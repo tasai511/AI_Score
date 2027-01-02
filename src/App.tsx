@@ -37,7 +37,7 @@ import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./Gam
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OrderLesson, type OutputLesson } from "./Lesson";
-import { practiceOpponentEdits, finishPracticeSecondInning, practiceId, practiceLeadoffNumber, practiceMemo, practiceNewPlayerId, practiceState, sampleId } from "./sample";
+import { preparePracticePinchHitter, practiceOpponentEdits, finishPracticeSecondInning, practiceId, practiceLeadoffNumber, practiceMemo, practiceNewPlayerId, practiceState, sampleId } from "./sample";
 import { hasPlayerInfo, initialState } from "./data";
 import {
   addReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, prepareForPlay
@@ -1121,8 +1121,9 @@ export function App() {
   }
 
   function substituteRunner(base: BaseKey, rowId: string, jerseyNumber?: string) {
-    const next = selectBenchRunner(state, base, rowId, jerseyNumber);
-    if (next === state) return;
+    const substitution = selectBenchRunner(state, base, rowId, jerseyNumber);
+    if (substitution === state) return;
+    const next = practicing && lesson === "registerRunner" ? preparePracticePinchHitter(substitution) : substitution;
     captureInputSnapshot(state);
     playSnapshotTaken.current = false;
     if (!next.plate.confirmedPlayCount && !next.plate.pitches.length)
@@ -1673,8 +1674,7 @@ export function App() {
             pinchBase={pinchBase}
             pendingBench={pendingBench} setPendingBench={setPendingBench}
             practiceSkip={lesson === "skipFirst"}
-            practiceJersey={lesson === "registerSecond" ? "2" : lesson === "registerRunner" ? "12" :
-              lesson === "registerPinch" ? "11" : undefined}
+            practiceJersey={lesson === "registerSecond" ? "2" : lesson === "registerRunner" ? "12" : undefined}
             forceRegistration={forceRegistration}
             ownBatting={ownBatting}
             closeDialog={closeDialog}
@@ -2251,7 +2251,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v230</small>
+      <small className="app-version">v231</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
