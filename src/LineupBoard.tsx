@@ -27,16 +27,16 @@ export function battingIndexAt(y:number, top:number, rowHeight:number) {
 
 // Incomplete players keep their known information. Highlight the missing cell
 // only, and leave a fully empty row undisturbed for the next assignment.
-function MissingCell({kind}: {kind:"position" | "name" | "player"}) {
+export function MissingCell({kind}: {kind:"position" | "number" | "name" | "player"}) {
   const position=kind==="position";
-  return <span className={"strip-missing "+(position ? "missing-position" : "missing-name")} aria-hidden="true">
-    {kind!=="name" && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  return <span data-missing={kind} className={"strip-missing missing-"+(kind==="player" ? "name" : kind)} aria-hidden="true">
+    {(position || kind==="player") && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
       {position
         ? <path d="M4 15v-3.5a8 8 0 0 1 16 0V15M12 3V2m-3 12V10q0-5 3-6 3 1 3 6v4M4 15q8-2.5 16 0l2 4.5q0 1-1 1Q12 18 3 20.5q-1 0-1-1Z"/>
         : <><circle cx="12" cy="8" r="4"/><path d="M4 20a8 7 0 0 1 16 0"/></>}
     </svg>}
-    {kind==="name" ? "名前" : kind==="player" ? "未定" : null}
+    {kind==="number" ? "#" : kind==="name" ? "名前" : kind==="player" ? "未定" : null}
   </span>;
 }
 

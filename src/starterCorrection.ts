@@ -124,7 +124,8 @@ export function starterBench(state: AppState, team: TeamKey): Player[] {
 }
 
 // Either team may have changed positions before anyone knew their batting order.
-export function opponentRegistration(state: AppState, player: Player, jersey: string, position: string, team: TeamKey = "opponent") {
+export function opponentRegistration(state: AppState, player: Player, jersey: string, position: string,
+  team: TeamKey = "opponent", name = "") {
   const rows = state[orderKey(team)];
   const others = rows.filter(p => p.rowId !== player.rowId);
   const pitcher = rows.some(p => p.positionNumber === "1") ? "" :
@@ -150,7 +151,11 @@ export function opponentRegistration(state: AppState, player: Player, jersey: st
     active?.jerseyNumber || fieldOnly?.jerseyNumber || (selectedPosition === "1" ? pitcher : "");
   const benchId = (selectedNumber || fieldOnly) && !active?.playerRowId && canRegisterStarter(state, team, player.rowId)
     ? starterBench(state, team).find(p => fieldOnly ? p.rowId === fieldOnly.rowId : p.jerseyNumber === selectedNumber)?.rowId : undefined;
-  const target = active?.playerRowId ? rows.find(p => p.rowId === active.playerRowId) : player;
+  // Match by roster identity, never by name. A jersey or position can resolve
+  // a bench player or a defensive replacement rather than the original slot.
+  const targetId = active?.playerRowId || benchId;
+  const target = targetId ? rows.find(p => p.rowId === targetId) : player;
+  const knownName = target?.name.trim() || "";
   let warning = "";
   if (needsPosition) warning = "交代した選手の守備位置が分かってから登録してください。";
   else if (selectedNumber && others.some(p => p.rowId !== active?.playerRowId && p.rowId !== benchId && p.jerseyNumber === selectedNumber))
@@ -165,9 +170,11 @@ export function opponentRegistration(state: AppState, player: Player, jersey: st
     warning = "この背番号の選手は守備位置" + byNumber[1].positionNumber + "です。";
   else if (active?.jerseyNumber && selectedNumber !== active.jerseyNumber)
     warning = "この守備位置の選手は背番号" + active.jerseyNumber + "です。";
-  else if (selectedNumber && !benchId && target && !hasPlayerInfo(target) && !hasRosterSpace(rows))
+  else if (name.trim() && knownName && name.trim() !== knownName)
+    warning = "登録済みの名前は「" + knownName + "」です。";
+  else if ((selectedNumber || name.trim()) && target && !hasPlayerInfo(target) && !hasRosterSpace(rows))
     warning = "選手の登録枠に空きがありません。名簿から選択してください。";
-  return { selectedNumber, selectedPosition, warning, pendingId:pending?.[0], unnumberedSub, needsPosition, benchId };
+  return { selectedNumber, selectedPosition, knownName, warning, pendingId:pending?.[0], unnumberedSub, needsPosition, benchId };
 }
 
 // A starter can move to the mound before their number is first seen.
@@ -404,16 +411,32 @@ export function registerStarterFromBench(record: GameRecord, team: TeamKey, rowI
     reg.selectedNumber, history);
 }
 
-// Learning a missing position doesn't replace the player or swap any fielders.
+// Resolve the active player first. Both a bench match and a pending fielding
+// change can replace the placeholder ID in this slot.
 export function registerOpponentPlayer(record: GameRecord, rowId: string, jersey: string, position: string,
-  history: AppState[] = [], team: TeamKey = "opponent"): RevisedGame {
+  history: AppState[] = [], team: TeamKey = "opponent", name = ""): Registration {
   const key = orderKey(team);
-  const current = record.state[key].slice(0, 9).find(p => p.rowId === rowId);
-  const unchanged = { record, history };
-  if (!current) return unchanged;
-  const { selectedNumber: number, selectedPosition: field, warning, pendingId, benchId } =
-    opponentRegistration(record.state, current, jersey, position, team);
-  if (warning) return unchanged;
+  const slot = record.state[key].slice(0, 9).findIndex(p => p.rowId === rowId);
+  if (slot < 0) return { record, history };
+  const current = record.state[key][slot];
+  const reg = opponentRegistration(record.state, current, jersey, position, team, name);
+  if (reg.warning) return { record, history, conflict: reg.warning };
+  const result = registerNumberAndPosition(record, team, current, reg, history);
+  const label = name.trim();
+  if (!label || result.conflict) return result;
+  const player = result.record.state[key][slot];
+  if (player.name.trim() === label) return result;
+  // A replay may resolve a different incoming player. Keep the edit atomic.
+  if (player.name.trim()) return { record, history, conflict: "登録済みの名前を確認してください。" };
+  return editPlayerInfo(result.record, team, player.rowId, "name", label, result.history);
+}
+
+// Learning a missing position doesn't replace the player or swap any fielders.
+function registerNumberAndPosition(record: GameRecord, team: TeamKey, current: Player,
+  reg: ReturnType<typeof opponentRegistration>, history: AppState[]): Registration {
+  const key = orderKey(team);
+  const { rowId } = current;
+  const { selectedNumber: number, selectedPosition: field, pendingId, benchId } = reg;
   if (benchId) {
     // A position-only starter may have been entered by name. Preserve both
     // their identity and the number just learned at the plate.
@@ -438,7 +461,7 @@ export function registerOpponentPlayer(record: GameRecord, rowId: string, jersey
   }
 
   const result = number && !current.jerseyNumber
-    ? editPlayerInfo(record, team, rowId, "jerseyNumber", number, history) : unchanged;
+    ? editPlayerInfo(record, team, rowId, "jerseyNumber", number, history) : { record, history };
   if (!field || current.positionNumber) return result;
   const roster = rosterHistory(result.record, team);
   const next = { ...current, jerseyNumber: number, positionNumber: field };

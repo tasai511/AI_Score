@@ -36,7 +36,7 @@ const steps = {
   confirmOrder: ['.setup-controls .order-position-confirm', "打順はそのままです", "りくはショート、つばさはセカンドになりました。「確定」をタップしましょう。"],
   opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],
   order: ['[data-tab="score"]', "相手は未登録でも始められます", "打順・守備・選手がすべて空欄でも試合を始められます。このまま「スコア入力」をタップしましょう。"],
-  playBall: [".play-ball-button", "試合を始めよう", "相手の背番号や守備が未登録なら、打席が回るたびに入力画面が開きます。「プレイボール」をタップしましょう。"],
+  playBall: [".play-ball-button", "試合を始めよう", "相手の選手が分からなくても、そのまま記録できます。「プレイボール」をタップしましょう。"],
   strike: [".pitch-buttons .looking", "最初の1球", "1番バッターはバットを振らずにストライク。下の「見逃し」をタップしましょう。"],
   saveStrike: [confirm, "1球ずつ確定", "初球で1ストライクです。「確定」をタップしましょう。間違えたときは「キャンセル」で戻せます。"],
   foul: [".foul-zone-left", "三塁側へファウル", "2球目を打って、打球が三塁線の外に落ちました。三塁線の外側にあるサークルをタップしましょう。"],
@@ -67,7 +67,6 @@ const steps = {
   homeCover: [".pos-catcher", "誰がタッチにいった？", "ホームでランナーにタッチしたキャッチャーの帽子「2」をタップしましょう。"],
   tagHome: ['[data-play-key="base-home"] .danger-text', "ホームでタッグアウト", "ランナーがホームに触れる前に、キャッチャーがタッチしました。ホームの吹き出しで「アウト」をタップしましょう。"],
   saveTag: [confirm, "ダブルプレーで3アウト", "一塁とホームで続けてアウト。得点は入りません。「確定」をタップして、1回裏の守備に移りましょう。"],
-  skipFirst: [".opponent-batter-form .jersey-skip", "相手の1番はまだ不明", "分かることだけ答えれば、オーダーに追加されます。今は背番号も守備も分からないので「スキップ」をタップしましょう。"],
   defense: [".defense-toggle", "1回裏、守備交代", "実際に守備が変わったら、スコア入力の「守備交代」をタップしましょう。"],
   selectPitcher: ['[data-defense-position="1"]', "ピッチャーとセンターを入れ替えよう", "ここで変えられるのは守備だけです。ピッチャーの帽子「1」をタップしましょう。"],
   selectCenter: ['[data-defense-position="8"]', "次はセンター", "センターの帽子「8」をタップしましょう。打順はそのままです。"],
@@ -77,7 +76,8 @@ const steps = {
   rightHit: [".pos-right", "相手の1番がライトへヒット", "ライトの手前でワンバウンド。ボールを拾ったライトの帽子「9」をタップしましょう。"],
   double: [".runner-button.runner-first", "一塁を回って二塁へ", "バッターはそのまま二塁を狙います。一塁のランナーを二塁まで動かしましょう。", "second"],
   saveDouble: [confirm, "二塁打を記録", "相手の1番は二塁でセーフ！「確定」をタップしましょう。"],
-  registerSecond: [".opponent-batter-form", "相手の2番が打席に立ちました", "今回は背番号「2」だけ入力して「登録」をタップしましょう。オーダーの2番に背番号が入ります。"],
+  openSecond: [".batter-select", "相手の2番の背番号が分かりました", "「バッター」の横に、未登録の背番号・名前・守備のマークが出ます。「2番」をタップしましょう。"],
+  registerSecond: [".opponent-batter-form", "分かるところだけ登録できます", "背番号に「2」と入力して「登録」をタップしましょう。背番号のマークが消えます。"],
   leftBox: [".batter-runner-button", "相手の2番は左打ち", "バッターを指で押さえて、ホームベースの右側にある左打席まで動かして離しましょう。", "left"],
   relayGap: [".hit-zone.gap-left", "三遊間を抜けた！", "相手の2番が打ったゴロが、サードとショートの間を抜けました。「5」と「6」の間の矢印をタップしましょう。"],
   relayPickup: [".pos-left", "誰が拾った？", "打球を拾ったレフトの帽子「7」をタップしましょう。"],
@@ -91,6 +91,7 @@ const steps = {
   pickRunner: ['.bench-player-button[data-unregistered]', "未登録の選手を代走に", "控えの名簿がなくても交代できます。「未登録」をタップしましょう。"],
   registerRunner: [".opponent-batter-form", "代走の背番号が分かりました", "背番号「12」を入力して「登録」をタップしましょう。実際の試合では、不明ならスキップもできます。"],
   pinch: [".batter-select", "相手の3番に代打です", "画面上の「3番」をタップしましょう。"],
+  choosePinch: [".select-pinch-hitter", "代打を選ぼう", "今のバッターは未登録のまま「代打を選ぶ」をタップしましょう。"],
   pickPinch: [`.bench-player-button[data-player="${practicePinchHitter.rowId}"]`, "登録済みの選手を代打に", `控えの「#${practicePinchHitter.jerseyNumber} ${practicePinchHitter.name}」をタップしましょう。`],
   leftCenter: [".hit-zone.left-center", "代打の選手が左中間にフライ", "フライを捕ったときは、打球が飛んだ場所を選んでから、誰が捕ったかを選びます。まずは「7」と「8」の間のサークルをタップしましょう。"],
   pickup: [".pos-left", "誰が捕った？", "レフトが追いついて、ノーバウンドで捕りました。レフトの帽子「7」をタップしましょう。"],
@@ -183,7 +184,6 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (selection === "cover-first") return "selfCover";
       return selection === "base-first" ? "firstOut" : "unassisted";
     case 3:
-      if (dialog === "register" || !state.promptedBatterKeys.length) return "skipFirst";
       if (defense) {
         if (defense.count === 0) return defense.selected ? "selectCenter" : "selectPitcher";
         if (defense.count === 1) return defense.selected ? "selectReserve" : "selectLeft";
@@ -193,7 +193,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (!pending) return "rightHit";
       return runners.second ? "saveDouble" : "double";
     case 4:
-      if (dialog === "register" || !state.opponentOrder[1].jerseyNumber) return "registerSecond";
+      if (!state.opponentOrder[1].jerseyNumber) return dialog === "register" ? "registerSecond" : "openSecond";
       if (state.opponentOrder[1].batterBox !== "left") return "leftBox";
       if (!pending) return "relayGap";
       if (baseOuts) return "saveRelay";
@@ -207,7 +207,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
         return dialog === "sub" ? "registerRunner" : dialog === "batter" ? "pickRunner" : "pinchRun";
       }
       if (state.opponentOrder[2].rowId !== practicePinchHitter.rowId)
-        return dialog === "batter" ? "pickPinch" : "pinch";
+        return dialog === "batter" ? "pickPinch" : dialog === "register" ? "choosePinch" : "pinch";
       if (!pending) return "leftCenter";
       if (out) return "saveFly";
       return selection === "position-7" ? "flyOut" : "pickup";
