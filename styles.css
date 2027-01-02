@@ -3744,6 +3744,15 @@ main:has(.own-order .is-dragging) ~ .lesson-coach { visibility: hidden; }
   border: 3px solid #ffcf4f; border-radius: 13px;
   box-shadow: 0 0 0 2px #fff7d3, 0 0 0 200vmax #062621a6;
 }
+/* Keep only the two swappable rows bright until the drag begins. */
+.lesson-ring[data-swap]::after {
+  content: "";
+  position: absolute;
+  inset: var(--swap-row-height) 0;
+  background: #062621a6;
+  border-block: 2px solid #ffcf4f;
+}
+main:has(.strip-row[data-moving]) ~ .lesson-ring[data-swap]::after { visibility: hidden; }
 .lesson-coach, .save-warning {
   top: 30%; inset-inline: 0; margin: auto; width: min(350px, 100vw - 24px);
   border-radius: 16px; color: #153f3c; background: #fffdf3;

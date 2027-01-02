@@ -1,7 +1,7 @@
 import { useMarks } from "./preferences";
 import { useLayoutEffect, useRef } from "react";
 import { bindSingleTap } from "./singleTap";
-import { practiceNewPlayerId, practiceSubstitute } from "./sample";
+import { practiceNewPlayerId, practiceRosterSize, practiceSubstitute, practiceSwap } from "./sample";
 import type { AppState, BatterBox, RunnerDestination, TabKey } from "./types";
 
 const confirm = ".plate-confirm-button";
@@ -16,13 +16,13 @@ const intro = {
 } satisfies Record<TabKey, Instruction>;
 
 const steps = {
-  addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", "練習用に架空の選手を9人用意しました。10人目を追加しましょう。「＋ 追加」をタップしてください。"],
-  roster: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"]`, "10人目を登録しよう", "背番号「3」と名前「そら」を入力して「次へ」をタップ。"],
+  addPlayer: ['.setup-bench-head [aria-label="控え選手を追加"]', "自チームの名簿に選手を追加", `練習用の名簿には架空の選手が${practiceRosterSize}人登録されています。「＋ 追加」をタップして、${practiceRosterSize + 1}人目を登録しましょう。`],
+  roster: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"]`, `${practiceRosterSize + 1}人目を登録しよう`, "背番号「3」と名前「そら」を入力して「次へ」をタップ。"],
   chooseFirst: [`.setup-assign[data-roster-id="${practiceNewPlayerId}"]`, "控えから選手を選ぼう", "登録した選手はまず控えに入ります。背番号「3」の左にある上向きマークをタップしましょう。"],
   assignPitcher: ['[data-defense-position="1"]', "1番打者はピッチャー", "ピッチャーの帽子「1」をタップしましょう。守備につけた順に、左の打順表が埋まります。"],
   chooseCenter: ['.setup-assign[data-roster-id="practice-10"]', "次は2番打者を選ぼう", "「あおい」の背番号「5」の左にある上向きマークをタップしましょう。"],
-  centerField: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。残りの7人は自動で配置します。"],
-  swap: [".setup-starters [data-slot='2']", "打順だけを入れ替えよう", "左の打順表で2番の行を1番の行までドラッグしましょう。2人を順にタップしても入れ替えられます。"],
+  centerField: ['[data-defense-position="8"]', "2番打者はセンター", "センターの帽子「8」をタップしましょう。この練習では、残りの7人を自動で配置します。"],
+  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "打順だけを入れ替えよう", `左の打順表で${practiceSwap.from}番の行を${practiceSwap.to}番までドラッグしましょう。2人を順にタップしても入れ替えられます。`],
   orderSecond: ['[data-defense-position="4"]', "セカンドとショートを入れ替えよう", "今度は守備だけを変えます。セカンドの帽子「4」をタップしましょう。"],
   orderShort: ['[data-defense-position="6"]', "次はショート", "ショートの帽子「6」をタップしましょう。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "打順はそのままです", "りくはショート、つばさはセカンドになりました。「確定」をタップしましょう。"],
@@ -244,6 +244,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     const viewport = window.visualViewport;
     const scoreView = document.querySelector<HTMLElement>(".score-view[data-guide]");
     let target: HTMLElement | null = null;
+    let swapPartner: HTMLElement | null = null;
     let call: HTMLElement | null = null;
     function clearCall() {
       call?.removeAttribute("data-lesson-call");
@@ -322,7 +323,9 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       }
       const decision = call?.getBoundingClientRect();
       const rect = el?.getBoundingClientRect();
-      const first = step === "swap" ? el?.previousElementSibling?.getBoundingClientRect() : null;
+      swapPartner = step === "swap" && el
+        ? el.closest(".setup-starters")?.querySelector<HTMLElement>(`[data-slot="${practiceSwap.to}"]`) ?? null : null;
+      const first = swapPartner?.getBoundingClientRect();
       // The name badge extends outside the cap button. Include it in the spotlight.
       const badge = el?.querySelector(".defense-label")?.getBoundingClientRect();
       const r = first && rect ? new DOMRect(rect.left, first.top, rect.width, rect.bottom - first.top)
@@ -341,6 +344,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
         last = key;
         ring.current.hidden = !r;
         if (r) {
+          if (first && rect) ring.current.style.setProperty("--swap-row-height", rect.height+"px");
           Object.assign(ring.current.style,{ left:r.left+dx-3+"px", top:r.top+dy-3+"px", width:r.width+6+"px", height:r.height+6+"px" });
           // In split view the other column leaves the active controls accessible.
           const splitEntry = landscape.matches && (editing || sheetTarget);
@@ -527,7 +531,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (call?.contains(node) && node.closest(".play-decision-actions button") &&
           (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
-      if (!introTab && step === "swap" && target?.previousElementSibling?.contains(node)) return;
+      if (!introTab && swapPartner?.contains(node)) return;
       if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (step !== "roster" || node.matches("input")) && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
@@ -537,9 +541,10 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (e.key === "Escape") onExit();
       if (e.key === "Tab") {
         e.preventDefault();
-        if (editing && target && box.current) {
-          const fields = [...target.querySelectorAll<HTMLElement>("input:enabled, select:enabled, button[type=submit]:enabled"),
-            ...box.current.querySelectorAll<HTMLElement>("button.lesson-next:enabled, header button")];
+        if ((editing || swapPartner) && target && box.current) {
+          const controls = swapPartner ? [target, swapPartner] :
+            target.querySelectorAll<HTMLElement>("input:enabled, select:enabled, button[type=submit]:enabled");
+          const fields = [...controls, ...box.current.querySelectorAll<HTMLElement>("button.lesson-next:enabled, header button")];
           const index = fields.indexOf(document.activeElement as HTMLElement);
           fields[(index + (e.shiftKey ? -1 : 1) + fields.length) % fields.length]?.focus();
           return;
@@ -599,7 +604,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
   },[step,introTab,reviewHit,retryHit,selector,destination,waiting,onExit,editing]);
   return <>
     <div className="lesson-origin" ref={origin} aria-hidden="true" />
-    <div className="lesson-ring" ref={ring} aria-hidden="true" hidden />
+    <div className="lesson-ring" data-swap={step === "swap" || undefined} ref={ring} aria-hidden="true" hidden />
     {destination && !waiting && <svg className="lesson-path" ref={path} aria-hidden="true">
       <g stroke="#ffdb5f" strokeWidth="3" fill="none">
         <circle r="20" />

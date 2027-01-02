@@ -73,7 +73,9 @@ const practiceStarters = [
 // Reserve the first nine rows for batting slots. The last player stays on the bench.
 export const practiceSubstitute = { rowId: `practice-${10 + practiceStarters.length}`, jerseyNumber: "15", name: "れん" } as const;
 const practiceRoster = [...practiceStarters, [practiceSubstitute.jerseyNumber, practiceSubstitute.name]] as const;
-export const practiceNewPlayerId = `practice-${10 + practiceRoster.length}`;
+export const practiceRosterSize = practiceRoster.length;
+export const practiceSwap = { from: 4, to: 1 } as const;
+export const practiceNewPlayerId = `practice-${10 + practiceRosterSize}`;
 
 export function practiceState() {
   const s = structuredClone(initialState);

@@ -2398,17 +2398,18 @@ for (const slot of [0, 2]) {
   const bench = filled.slice(9).filter(p => !blank(p));
   assert.deepEqual(bench, [reserve]);
   // Swapping batting slots carries the fielding position with the player.
-  const reordered = rules.updateLineup(initial, "own", [filled[1],filled[0],...filled.slice(2)]);
+  const battingOrder = [...filled];
+  [battingOrder[0], battingOrder[3]] = [battingOrder[3], battingOrder[0]];
+  const reordered = rules.updateLineup(initial, "own", battingOrder);
   // Swapping second base and shortstop leaves the batting order and bench intact.
   const switched = rules.assignPosition(reordered.ownOrder, 5, "6");
   let s = rules.updateLineup(reordered, "own", switched);
   assert.deepEqual(s.ownOrder.map(p => [p.rowId,p.battingOrder]), reordered.ownOrder.map(p => [p.rowId,p.battingOrder]));
   assert.deepEqual([s.ownOrder[5],s.ownOrder[7]].map(p => [p.name,p.positionNumber]), [["りく","6"],["つばさ","4"]]);
   assert.deepEqual(s.ownOrder.slice(9), reordered.ownOrder.slice(9));
-  assert.deepEqual(s.ownOrder.slice(0,2).map(p => [p.battingOrder,p.jerseyNumber,p.positionNumber]),
-    [["1","5","8"],["2","3","1"]]);
-  assert.equal(s.ownOrder[1].name, "そら");
-  assert.equal(s.game.currentBatterJerseyNumber, "5");
+  assert.deepEqual(s.ownOrder.slice(0,4).map(p => [p.battingOrder,p.name,p.jerseyNumber,p.positionNumber]),
+    [["1","ゆう","2","2"],["2","あおい","5","8"],["3","ひなた","10","3"],["4","そら","3","1"]]);
+  assert.equal(s.game.currentBatterJerseyNumber, "2");
   assert.equal(s.game.currentPitcherJerseyNumber, "3");
   assert.ok(s.opponentOrder.every(blank));
   assert.ok(!s.lineupChanges?.length);
@@ -2430,7 +2431,7 @@ for (const slot of [0, 2]) {
   assert.equal(rules.formatPlateMemo(runner), "");
   assert.equal(rules.formatPlateMemo(batter), "1回: 2球目はミットに当たって後ろへ。暴投とも捕逸とも取れる。");
   assert.equal(s.plate.memo, undefined);
-  assert.deepEqual([runner.jerseyNumber, batter.playerName], ["5","そら"]);
+  assert.deepEqual([runner.jerseyNumber, batter.playerName], ["2","あおい"]);
   firstInning.push(snapshotState(s));
   const ground = applyFieldOut(s, "batter", "3A", "first");
   s = confirmLoggedPlate(applyFieldOut(ground, "third", "3-2 T.O", "home"));
@@ -2448,13 +2449,13 @@ for (const slot of [0, 2]) {
   assert.equal(s.ownOrder[6].name, "ひかる");
   s = changes.next;
   assert.equal(s.game.currentPitcherJerseyNumber, "5");
-  assert.deepEqual(s.ownOrder.slice(0,3).map(p => [p.jerseyNumber, p.positionNumber]),
-    [["5","1"],["3","8"],["10","3"]]);
+  assert.deepEqual(s.ownOrder.slice(0,4).map(p => [p.jerseyNumber, p.positionNumber]),
+    [["2","2"],["5","1"],["10","3"],["3","8"]]);
   assert.deepEqual(s.ownOrder.slice(6,9).map(p => [p.jerseyNumber,p.positionNumber]),
     [["15","7"],["4","4"],["14","9"]]);
   assert.deepEqual(fieldEditor.availableBench(s,"own").filter(p => !blank(p)).map(p => p.name), ["ひかる"]);
   assert.deepEqual(s.lineupChanges.map(c => [c.slot,c.before.jerseyNumber,c.after.jerseyNumber,c.defense.pitch]),
-    [[1,"5","5",0],[2,"3","3",0],[7,"9","15",0]]);
+    [[2,"5","5",0],[4,"3","3",0],[7,"9","15",0]]);
 
   // The unknown leadoff hitter doubles to right, then tries to score on a single.
   firstInning.push(snapshotState(s));
@@ -2499,6 +2500,7 @@ for (const slot of [0, 2]) {
   // The third-out pickoff gets a separate score cell. Play the next inning from the fourth batter.
   assert.equal(start.scoreLog.length, 7);
   assert.deepEqual([start.game.inning, start.game.half, start.game.outs, start.game.battingOrder], [2, "表", 0, 4]);
+  assert.equal(start.game.currentBatterJerseyNumber, "3");
   assert.deepEqual(rules.getBatterHistory(start.scoreLog, "own", 7, start.lineupChanges, start).players
     .map(p => [p.playerName,p.positions]), [["ひかる",["7"]],["れん",["7"]]]);
   const foul = confirmLoggedPlate(applyFieldOut(applyPitch(start, "foul"), "batter", "F3", undefined, true));

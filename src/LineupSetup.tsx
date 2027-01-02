@@ -4,7 +4,7 @@ import { DefenseField, PositionActions } from "./DefenseEditor";
 import { getDuplicateValues, assignPosition, exchangePlayers } from "./scoreRules";
 import { enterStarterNumber, ensureVacantReserve, hasRosterSpace, saveStartingOrder } from "./startingOrder";
 import { BattingStrip, BenchMark, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
-import { completePracticeLineup } from "./sample";
+import { completePracticeLineup, practiceSwap } from "./sample";
 import type { OrderLesson } from "./Lesson";
 import { currentDefense, usedPlayerIds } from "./defense";
 import { maxLineupRows } from "./data";
@@ -207,7 +207,8 @@ function OrderBoard(props: ViewProps & {
   }
   function swap(a:number,b:number) {
     if (a === b) return clear();
-    if (practiceStep && !(a===1 && b===0 || a===0 && b===1)) return;
+    if (practiceStep && (practiceStep !== "swap" ||
+        Math.min(a,b) + 1 !== practiceSwap.to || Math.max(a,b) + 1 !== practiceSwap.from)) return;
     stage(swapBattingSlots(rows,a,b));
     if (practiceStep === "swap") props.onStep("orderSecond");
   }
