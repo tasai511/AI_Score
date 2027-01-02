@@ -1,7 +1,7 @@
 import { useMarks } from "./preferences";
 import { useLayoutEffect, useRef } from "react";
 import { bindSingleTap } from "./singleTap";
-import { practiceNewPlayerId, practiceRosterSize, practiceSubstitute, practiceSwap } from "./sample";
+import { practiceLeadoffNumber, practiceNewPlayerId, practiceRosterSize, practiceSubstitute, practiceSwap } from "./sample";
 import type { AppState, BatterBox, RunnerDestination, TabKey } from "./types";
 
 const confirm = ".plate-confirm-button";
@@ -97,7 +97,10 @@ const steps = {
   catchFoul: [".pos-first", "一塁手がキャッチ！", "今回はボールが地面に落ちる前に一塁手が捕りました。まだ「確定」は押さず、捕った一塁手の帽子「3」をタップしましょう。"],
   saveFoulFly: [confirm, "ファウルフライで1アウト", "ファウルでも、地面に落ちる前に捕ればアウトです。「確定」をタップして記録しましょう。"],
   single: [".hit-zone.right-center", "5番が右中間にヒット", "打球がライトとセンターの間に落ちました。「8」と「9」の間のサークルをタップしましょう。"],
-  saveSingle: [confirm, "ライトから一塁へ送球、セーフ！", "スコアに残るのは右中間へのヒットだけです。送球の入力は省いて「確定」をタップしましょう。"],
+  singlePickup: [".pos-right", "ライトが拾いました", "ライトの帽子「9」をタップしましょう。"],
+  singleThrow: [".base-first", "ライトから一塁へ送球", "白い一塁ベースをタップしましょう。"],
+  singleCover: [".pos-first", "ファーストが受け取りました", "ファーストの帽子「3」をタップしましょう。"],
+  saveSingle: [confirm, "一塁はセーフ！", "一塁に投げましたが、記録は右中間へのヒットだけです。セーフなら送球の入力は省けます。「確定」をタップしましょう。"],
   bunt: [".hit-zone.bt-left", "三塁側に送りバント", "6番が送りバント。三塁側の「BT」をタップしましょう。中央のサークルは、普通に打ったゴロがピッチャーの手前に転がったときに使います。"],
   buntPickup: [".pos-third", "誰が拾った？", "転がったボールをサードが拾いました。帽子の「5」をタップしましょう。"],
   buntThrow: [".base-first", "サードから一塁へ送球", "サードが一塁へ投げました。白い一塁ベースをタップしましょう。"],
@@ -107,7 +110,10 @@ const steps = {
   scrollToEnd: [".game-set-more", "2回を終えて0対0", "送りバントの後は、両チームとも無得点で2回裏まで自動で進みました。右下の二重矢印をタップしましょう。"],
   gameSet: [".game-set-button", "0対0の引き分け", "同点でタイブレークに入るときは「タイブレーク」をタップします。今回は引き分けで「ゲームセット」をタップしましょう。"],
   confirmGameSet: [".confirm-ok", "試合終了を確定しよう", "終了後は新しいプレーを入力できません。確認画面の「試合を終了」をタップしましょう。"],
-  output: [".view-results-button", "試合終了！", "「スコア出力を見る」をタップしましょう。"],
+  openOrder: ['[data-tab="order"]', "相手のオーダー表が届きました", "試合後でも選手の情報を補えます。「オーダー」をタップしましょう。"],
+  lateOpponent: [".setup-tabs .opponent-order", "相手のオーダーを開こう", "「相手チーム」をタップしましょう。"],
+  lateEntry: ['.opponent-order .setup-bench .setup-reserve:first-child', "1番の空欄を埋めよう", `背番号「${practiceLeadoffNumber}」と名前「はる」を入力して「次へ」をタップしましょう。`],
+  output: ['[data-tab="output"]', "スコアを見てみよう", "この練習では、残りの背番号と名前を自動で入力しました。「スコア出力」をタップしましょう。"],
   explain: [sheet + ' .output-cell-button[aria-label^="4番 2回 "]', "2回の4番のマス", "マスをタップすると、その打席の解説が見られます。"],
   note: [sheet + ' textarea[aria-label="2番の補足"]', "打席メモを見てみよう", "2番の「補足」欄で、暴投のときに残したメモを確認できます。"],
   editCell: [correctionCell, "打球の方向を直そう", "2回の5番のヒットは、実は左中間でした。マスをタップして「修正」を選びましょう。"],
@@ -119,7 +125,8 @@ const steps = {
 } satisfies Record<string, Instruction>;
 
 export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "assignPitcher" | "chooseCenter" | "centerField" |
-  "swap" | "orderSecond" | "orderShort" | "confirmOrder" | "opponent" | "order";
+  "swap" | "orderSecond" | "orderShort" | "confirmOrder" | "opponent" | "order" |
+  "lateOpponent" | "lateEntry" | "output";
 export type OutputLesson = "explain" | "note" | "editCell" | "reviewCorrection" | "pdf" | "finish";
 
 // Advance only after the real play state changes, not on an attempted tap.
@@ -201,7 +208,11 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (!pending) return "foulFly";
       return out || selection === "position-3" ? "saveFoulFly" : "catchFoul";
     case 8:
-      return pending ? "saveSingle" : "single";
+      if (!pending) return "single";
+      if (selection === "position-9") return "singleThrow";
+      if (selection === "cover-first") return "singleCover";
+      if (selection === "base-first") return "saveSingle";
+      return "singlePickup";
     case 9:
       if (!pending) return "bunt";
       if (selection === "bt-left") return "buntPickup";
@@ -209,7 +220,7 @@ export function lessonStep(tab: TabKey, state: AppState, pending: boolean, pendi
       if (selection === "base-first") return "buntOut";
       return selection === "cover-first" ? "buntCover" : "buntThrow";
     default:
-      if (state.game.gameEnded) return "output";
+      if (state.game.gameEnded) return "openOrder";
       return confirming ? "confirmGameSet" : gameSetVisible ? "gameSet" : "scrollToEnd";
   }
 }
@@ -232,7 +243,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
   const order = Object.keys(steps);
   const sheetTarget = selector.startsWith(sheet);
   const registration = step === "registerSecond" || step === "registerRunner" || step === "registerPinch";
-  const editing = !introTab && (step === "roster" || registration);
+  const rosterEntry = step === "roster" || step === "lateEntry";
+  const editing = !introTab && (rosterEntry || registration);
   const origin = useRef<HTMLDivElement>(null);
   const path = useRef<SVGSVGElement>(null);
   const ring = useRef<HTMLDivElement>(null);
@@ -348,7 +360,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           Object.assign(ring.current.style,{ left:r.left+dx-3+"px", top:r.top+dy-3+"px", width:r.width+6+"px", height:r.height+6+"px" });
           // In split view the other column leaves the active controls accessible.
           const splitEntry = landscape.matches && (editing || sheetTarget);
-          const rightColumn = (sheetTarget || step === "roster") && r.left < innerWidth - r.right;
+          const rightColumn = (sheetTarget || rosterEntry) && r.left < innerWidth - r.right;
           const space = editing ? innerWidth / 2 : Math.max(r.left, innerWidth - r.right);
           const defenseDialog = el?.closest(".order-position-dialog");
           const fieldLeft = step === "confirmDefense" && landscape.matches
@@ -362,7 +374,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
                 ? ".score-view .player-row" : ".score-view .field-stage, .score-view .defense-ground")?.getBoundingClientRect()
             : null;
           const coach = box.current;
-          const aboveRow = step === "roster" && !introTab && !splitEntry;
+          const aboveRow = rosterEntry && !introTab && !splitEntry;
           coach.toggleAttribute("data-above-row", aboveRow);
           coach.style.width = splitEntry ? `min(320px, ${space}px - var(--side-inset) - 20px)`
             : other ? Math.min(320, other.width - 16) + "px" : "";
@@ -524,6 +536,8 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
     };
     const guard = (e: Event) => {
       const node = e.target as Element;
+      // Field controls can remount between the plate reset and the next frame.
+      if (!waiting && !target?.isConnected) place();
       // The PDF exporter clicks a temporary download link outside the highlighted button.
       if (step === "pdf" && e.type === "click" && node instanceof HTMLAnchorElement &&
           node.download.endsWith(".pdf") && node.protocol === "blob:") return;
@@ -532,7 +546,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
           (reviewHit || step === "buntThrow" || step === "throw" || step === "unassisted" || step === "saveFly" ||
            step === "saveFoulFly" || call.contains(target))) return;
       if (!introTab && swapPartner?.contains(node)) return;
-      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (step !== "roster" || node.matches("input")) && step !== "note" && target?.contains(node))) return;
+      if (node.closest(".lesson-coach, .play-popup, .plate-memo[open], .call-choice[open]") || (!retryHit && !introTab && (!rosterEntry || node.matches("input")) && step !== "note" && target?.contains(node))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -542,7 +556,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       if (e.key === "Tab") {
         e.preventDefault();
         if ((editing || swapPartner) && target && box.current) {
-          const controls = swapPartner ? [target, swapPartner] :
+          const controls = swapPartner ? [target, swapPartner] : rosterEntry ? target.querySelectorAll<HTMLInputElement>("input:enabled") :
             target.querySelectorAll<HTMLElement>("input:enabled, select:enabled, button[type=submit]:enabled");
           const fields = [...controls, ...box.current.querySelectorAll<HTMLElement>("button.lesson-next:enabled, header button")];
           const index = fields.indexOf(document.activeElement as HTMLElement);
@@ -601,7 +615,7 @@ export function Lesson({step, pdfError, introTab, reviewHit, retryHit, retryFoul
       window.removeEventListener("keydown",keys,true);
       for (const name of ["click","pointerdown","focusin"]) window.removeEventListener(name,guard,true);
     };
-  },[step,introTab,reviewHit,retryHit,selector,destination,waiting,onExit,editing]);
+  },[step,introTab,reviewHit,retryHit,selector,destination,waiting,onExit,editing,rosterEntry]);
   return <>
     <div className="lesson-origin" ref={origin} aria-hidden="true" />
     <div className="lesson-ring" data-swap={step === "swap" || undefined} ref={ring} aria-hidden="true" hidden />

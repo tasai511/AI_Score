@@ -37,7 +37,7 @@ import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./Gam
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OrderLesson, type OutputLesson } from "./Lesson";
-import { finishPracticeSecondInning, practiceId, practiceMemo, practiceNewPlayerId, practiceState, sampleId } from "./sample";
+import { practiceOpponentEdits, finishPracticeSecondInning, practiceId, practiceLeadoffNumber, practiceMemo, practiceNewPlayerId, practiceState, sampleId } from "./sample";
 import { hasPlayerInfo, initialState } from "./data";
 import {
   addReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder, prepareForPlay
@@ -485,6 +485,7 @@ export function App() {
           preAtBatSnapshotRef.current = stripScoreLog(end);
         }
         setState({ ...end, game: { ...end.game, gameEnded: true } });
+        if (practicing) setOrderLesson("lateOpponent");
       }
     });
   }
@@ -802,7 +803,7 @@ export function App() {
 
   function updateOrderValue(teamKey: TeamKey, rowId: string, field: PlayerInfoField, value: string) {
     const input = field === "name" ? value : value.trim();
-    if (state.game.gameStarted && !correctionActive && !practicing) {
+    if (state.game.gameStarted && !correctionActive && (!practicing || state.game.gameEnded)) {
       applyRosterEdit(editPlayerInfo(currentRecord(), teamKey, rowId, field, input, historyStackRef.current));
       return;
     }
@@ -1314,12 +1315,20 @@ export function App() {
     if (!marks.some(mark => mark.kind !== "pitch")) return;
     return reviewHit ? "hit" : "play";
   })();
+  const firstOpponent = state.opponentOrder[0];
+  function fillPracticeOpponents() {
+    const missing = practiceOpponentEdits(state.opponentOrder);
+    applyRosterEdit(applyDefenseInfo(currentRecord(), "opponent", missing, historyStackRef.current));
+    setOrderLesson("output");
+  }
   // Native modal dialogs make siblings inert. Keep the practice coach in the active dialog.
   const lessonElement = lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryHit={retryHit} retryFoulCatch={retryFoulCatch} onExit={leaveGame}
-        nextReady={lesson !== "roster" || state.ownOrder.some(p =>
+        nextReady={lesson === "lateEntry" ? firstOpponent?.jerseyNumber === practiceLeadoffNumber && !!firstOpponent.name.trim()
+          : lesson !== "roster" || state.ownOrder.some(p =>
           p.rowId === practiceNewPlayerId && p.jerseyNumber === "3" && !!p.name.trim())}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("chooseFirst")
+          : lesson === "lateEntry" ? fillPracticeOpponents
           : lesson === "note" ? () => setOutputLesson("editCell") : undefined}
         waiting={practiceMoving} />;
   const confirmDialogElement = confirmDialog && (
@@ -2218,7 +2227,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v224</small>
+      <small className="app-version">v225</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -2511,6 +2520,7 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
   const ref = useRef<HTMLDialogElement>(null);
   const { play, moves, finish } = explainAtBat(entry, rbi, records);
   const pinch = pinchHitText(entry);
+  const editOnly = !!lesson && !!onEdit;
   useLayoutEffect(() => {
     const dialog = ref.current!;
     const place = () => {
@@ -2534,8 +2544,10 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
     window.addEventListener("resize", place);
     return () => { window.removeEventListener("resize", place); dialog.close(); };
   }, [anchor, lesson]);
-  return <dialog ref={ref} className="play-popup" aria-label="打席の解説"
-    onCancel={onClose} onClick={e => { if (!lesson && e.target === e.currentTarget) onClose(); }}>
+  return <dialog ref={ref} className="play-popup" aria-label="打席の解説" closedby={editOnly ? "none" : undefined}
+    onKeyDown={e => { if (editOnly && e.key === "Escape") e.preventDefault(); }}
+    onCancel={e => { if (editOnly) e.preventDefault(); else onClose(); }}
+    onClick={e => { if (!lesson && e.target === e.currentTarget) onClose(); }}>
     <div className="play-content">
       <header>{entry.inning}回{half}　{entry.battingOrder}番　{entry.pinchHitFor && "代打 "}
         {entry.playerName || (entry.jerseyNumber ? "#" + entry.jerseyNumber : "")}
@@ -2553,8 +2565,8 @@ function PlayPopup({ anchor, entry, records, half, rbi, onClose, onEdit, lesson,
         {!lesson && !onEdit && !entry.tieBreakBase && <p>打席開始時の記録がないため修正できません。</p>}
       </div>
       <footer>
-        <button type="button" onClick={onClose} data-guide-close={lesson && !onEdit || undefined}>閉じる</button>
-        {(lesson || onEdit) && <button type="button" disabled={!onEdit} data-guide-edit={lesson && !!onEdit || undefined}
+        <button type="button" disabled={editOnly} onClick={onClose} data-guide-close={lesson && !onEdit || undefined}>閉じる</button>
+        {(lesson || onEdit) && <button type="button" disabled={!onEdit} data-guide-edit={editOnly || undefined}
           onClick={onEdit}><Pencil />修正</button>}
       </footer>
     </div>

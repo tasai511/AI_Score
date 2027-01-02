@@ -92,6 +92,7 @@ export function LineupSetup(props: ViewProps) {
     <OrderTeamTabs state={state} team={team} draft={draft?.rows} onChoose={next=>{
       setSide(next);
       if (practiceStep==="opponent" && next==="opponent") props.onStep("order");
+      if (practiceStep==="lateOpponent" && next==="opponent") props.onStep("lateEntry");
     }}/>
     <OrderBoard {...props} key={team+(draft ? "-opening" : "")} team={team}
       onStart={start} onCancel={close} correction={draft}
@@ -343,6 +344,7 @@ function OrderBoard(props: ViewProps & {
         onChange={e=>{
           const value=e.target.value.normalize("NFKC").replace(/\D/g,"");
           setTyping({index:i,value});
+          if (practiceStep==="lateEntry") props.updateOrderValue(team,p.rowId,"jerseyNumber",value);
           if (practiceStep==="roster") {
             // Validate the highlighted row immediately, including edits before blur.
             stage(rows.map((row,j)=>i===j ? {...row,jerseyNumber:value} : row),"number-"+i);
