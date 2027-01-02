@@ -493,8 +493,7 @@ input {
 .batter-select .missing-number { font-size: 16px; }
 .batter-select .missing-position { padding-inline: 2px; }
 
-.batter-select:active,
-.pitcher-select:active {
+.batter-select:active {
   opacity: 0.72;
 }
 
