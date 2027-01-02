@@ -2935,7 +2935,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
 {
   const {
     addOwnReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveRoster, prepareForPlay,
-    enterStarterNumber, saveStartingOrder, loadStartingOrder
+    enterStarterNumber, saveStartingOrder, canLoadStartingOrder, loadStartingOrder
   } = await importTypeScript("src/startingOrder.ts");
   // Direct entry edits a batting slot, but a roster match must move the real
   // person into it. Neither a successful edit nor a rejected edit mutates its input.
@@ -3102,8 +3102,10 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     const lineupKey = "aiscore.savedLineup.v1";
     const archived = JSON.stringify(played);
     files.set("aiscore.game.previous", archived);
+    assert.equal(canLoadStartingOrder(edited), false);
     assert.equal(typeof loadStartingOrder(edited), "string");
     assert.equal(saveStartingOrder(edited), true);
+    assert.equal(canLoadStartingOrder(edited), true);
     const saved = files.get(lineupKey);
     assert.deepEqual(JSON.parse(saved), edited.ownOrder.slice(0,9));
     assert.equal(files.has(key), false);
@@ -3111,6 +3113,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(saveRoster(edited), true);
     assert.deepEqual(newGameWithStarters(), second);
     assert.equal(files.get(lineupKey), saved);
+    assert.equal(canLoadStartingOrder(newGameWithStarters()), true);
 
     // Restore slots with current player details. Other starters return to the bench.
     const current = clone(second);
@@ -3129,14 +3132,17 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(new Set(loaded.rows.map(p=>p.rowId)).size, loaded.rows.length);
     current.ownOrder[10].name = "別の選手";
     const partial = loadStartingOrder(current);
+    assert.equal(canLoadStartingOrder(current), true);
     assert.equal(partial.missing, 1);
     assert.ok(!data.hasPlayerInfo(partial.rows[2]) && !partial.rows[2].positionNumber);
     assert.ok(partial.rows.slice(9).some(p => p.name === "別の選手"));
     const unrelated = second.ownOrder.map(p => ({...p, rowId:"other-" + p.rowId}));
+    assert.equal(canLoadStartingOrder({...second,ownOrder:unrelated}), false);
     assert.equal(typeof loadStartingOrder({...second,ownOrder:unrelated}), "string");
 
     const ended = {...edited,game:{...edited.game,gameEnded:true}};
     for (const game of [swapped, ended]) {
+      assert.equal(canLoadStartingOrder(game), false);
       assert.equal(saveStartingOrder(game), false);
       assert.equal(typeof loadStartingOrder(game), "string");
     }
@@ -3151,10 +3157,12 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(files.get(lineupKey), saved);
     for (const bad of ["{", "{}", "[]", "null", ...invalid.map(list => JSON.stringify(list))]) {
       files.set(lineupKey,bad);
+      assert.equal(canLoadStartingOrder(second), false);
       assert.equal(typeof loadStartingOrder(second), "string");
     }
     assert.equal(saveStartingOrder({...second,ownOrder:rules.assignPosition(second.ownOrder,4,"7")}), true);
     const unknown = loadStartingOrder(second);
+    assert.equal(canLoadStartingOrder(second), true);
     assert.equal(unknown.missing, 0);
     assert.equal(unknown.rows[4].positionNumber, "7");
     assert.ok(!data.hasPlayerInfo(unknown.rows[4]));

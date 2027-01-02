@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { DefenseField, PositionActions } from "./DefenseEditor";
 import { getDuplicateValues, assignPosition, exchangePlayers } from "./scoreRules";
 import {
-  enterStarterNumber, ensureVacantReserve, hasRosterSpace, hasUnsavedStarters, loadStartingOrder, saveRoster, saveStartingOrder
+  canLoadStartingOrder, enterStarterNumber, ensureVacantReserve, hasRosterSpace, hasUnsavedStarters,
+  loadStartingOrder, readSavedStarters, saveRoster, saveStartingOrder
 } from "./startingOrder";
 import { BattingStrip, BenchMark, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
 import { completePracticeLineup, practiceSwap } from "./sample";
@@ -115,6 +116,14 @@ function OrderBoard(props: ViewProps & {
   }, [setup,locked,team]);
   const protectedIds = correction?.protectedIds;
   const own = team === "own";
+  const showSaves = setup && own && !practiceStep;
+  const [savedStarters,setSavedStarters] = useState(() => showSaves ? readSavedStarters() : "");
+  useEffect(() => {
+    if (!showSaves) return;
+    const refresh = () => setSavedStarters(readSavedStarters());
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [showSaves]);
   const club = own ? "自チーム" : "相手チーム";
   const currentRows = own ? state.ownOrder : state.opponentOrder;
   const rows = locked ? currentRows : ensureVacantReserve(correction?.rows ?? currentRows,team,protectedIds);
@@ -202,6 +211,7 @@ function OrderBoard(props: ViewProps & {
     const saved = roster ? saveRoster(state) : saveStartingOrder(state);
     const label = roster ? "名簿" : "オーダー";
     if (!saved) return setError(label+"を保存できませんでした");
+    if (!roster) setSavedStarters(readSavedStarters());
     setNotice(!roster && hasUnsavedStarters(state)
       ? "オーダーを保存しました。名簿も保存してください"
       : label+"を保存しました");
@@ -398,11 +408,10 @@ function OrderBoard(props: ViewProps & {
         <option value="top">先攻</option><option value="bottom">後攻</option>
       </select>
     </header>
-    {setup && own && !practiceStep && (
-      <div className="setup-saves" role="group" aria-label="自チームの保存と読み込み">
-        <button type="button" disabled={invalid} onClick={()=>save("roster")}>名簿を保存</button>
+    {showSaves && (
+      <div className="setup-saves" role="group" aria-label="オーダーの保存と読み込み">
         <button type="button" disabled={invalid || !activeCount} onClick={()=>save("lineup")}>オーダーを保存</button>
-        <button type="button" disabled={invalid} onClick={loadOrder}>オーダーを読み込み</button>
+        <button type="button" disabled={invalid || !canLoadStartingOrder(state,savedStarters)} onClick={loadOrder}>オーダーを読み込み</button>
       </div>
     )}
     {correction && <div className="opening-note" role="status">
@@ -440,6 +449,7 @@ function OrderBoard(props: ViewProps & {
         <button type="button" aria-pressed={!starters} onClick={()=>setList("bench")}>控え <small>{benchCount}</small></button>
         <button type="button" aria-pressed={starters} onClick={()=>setList("starters")}>{activeTitle} <small>{activeCount}</small></button>
       </div>
+      {showSaves && <button type="button" className="save-roster" disabled={invalid} onClick={()=>save("roster")}>名簿を保存</button>}
       {canRegister && (spare>=0 || canExpand) && <button type="button" aria-label="控え選手を追加" onClick={addPlayer}>＋ 追加</button>}
     </div>
     <section className="setup-bench" aria-label={starters ? (locked ? activeTitle+"の選手" : "スタメンの編集") : "控え選手"}>
@@ -479,7 +489,7 @@ function OrderBoard(props: ViewProps & {
       {!starters && !visibleBench.length && !entered.length && <span className="roster-empty">控え選手はいません</span>}
     </section>
     {setup && <div className="setup-foot">
-      <span>{own ? (practiceStep ? "練習用の名簿は保存されません" : "次の試合では保存した名簿だけを自動で読み込みます") : "未登録のままでも試合を始められます"}</span>
+      <span>{own ? (practiceStep ? "練習用の名簿は保存されません" : "次の試合では保存した名簿を自動で読み込みます") : "未登録のままでも試合を始められます"}</span>
       {own && !practiceStep && <button type="button" onClick={()=>{clear();setHistory([]);props.onClear();}}>選手をクリア</button>}
     </div>}
   </section>;

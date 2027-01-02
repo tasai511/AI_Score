@@ -136,8 +136,7 @@ export function hasUnsavedStarters(state: AppState) {
   ));
 }
 
-export function loadStartingOrder(state: AppState): { rows: Player[]; missing: number } | string {
-  if (!canEditSetup(state)) return "オーダーを読み込めません";
+export function readSavedStarters(): Player[] | string {
   let saved: unknown;
   try {
     const value = window.localStorage.getItem(lineupKey);
@@ -146,7 +145,19 @@ export function loadStartingOrder(state: AppState): { rows: Player[]; missing: n
   } catch {
     return "オーダーを読み込めません";
   }
-  if (!validStarters(saved)) return "保存したオーダーが正しくありません";
+  return validStarters(saved) ? saved : "保存したオーダーが正しくありません";
+}
+
+export function canLoadStartingOrder(state: AppState, saved = readSavedStarters()): boolean {
+  return canEditSetup(state) && typeof saved !== "string" && saved.some(starter =>
+    hasPlayerInfo(starter) ? state.ownOrder.some(p => samePlayer(p, starter)) : !!starter.positionNumber
+  );
+}
+
+export function loadStartingOrder(state: AppState): { rows: Player[]; missing: number } | string {
+  if (!canEditSetup(state)) return "オーダーを読み込めません";
+  const saved = readSavedStarters();
+  if (typeof saved === "string") return saved;
   let rows = newRoster(state.ownOrder, "own");
   let missing = 0;
   for (const [i, starter] of saved.entries()) {
