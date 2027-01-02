@@ -4,7 +4,7 @@ import { LineupSetup, type OrderEdit } from "./LineupSetup";
 import { StarterPicker, positionNames } from "./StarterPicker";
 import { markBatterPrompted, shouldPromptBatter } from "./batterPrompts";
 import { DefenseEditor } from "./DefenseEditor";
-import { buildDefensePreview, applyDefenseInfo } from "./defenseInfo";
+import { buildDefensePreview } from "./defenseInfo";
 import { availableBench, formerPlayers, pendingFielders, previewDefense, observeUnlinkedPitcher, swapPendingPitcher, type DefenseDraft } from "./defense";
 ﻿import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SettingsButton, TeamColorDialog } from "./Settings";
@@ -40,14 +40,14 @@ import { GameResult, GameFileDialog, TransferIcon, type FileAction } from "./Gam
 import { ScoreLegend } from "./ScoreLegend";
 import { BatterChangeWave, ScoreInk } from "./ScoreInk";
 import { Lesson, LessonFinish, lessonStep, lessonDestination, type OrderLesson, type OutputLesson } from "./Lesson";
-import { preparePracticePinchHitter, practiceOpponentEdits, finishPracticeSecondInning, practiceId, practiceLeadoffNumber, practiceMemo, practiceNewPlayerId, practiceState, sampleId } from "./sample";
+import { preparePracticePinchHitter, completePracticeOpponent, finishPracticeSecondInning, practiceId, practiceLeadoffNumber, practiceMemo, practiceNewPlayerId, practiceState, sampleId } from "./sample";
 import { hasPlayerInfo, initialState } from "./data";
 import {
   addReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, prepareForPlay
 } from "./startingOrder";
 import { correctOrderAt, reviseDefense } from "./orderCorrection";
 import { defenseRevisions, restoreCorrectionDefense, type DefenseRevision } from "./defenseRevision";
-import { canRegisterStarter, registerStarterFromBench, starterBench, correctCurrentOrder, getOpeningOrders, editPlayerInfo, opponentRegistration, registerOpponentPlayer, type PlayerInfoField } from "./starterCorrection";
+import { canRegisterStarter, registerStarterFromBench, starterBench, correctCurrentOrder, correctStarters, getStarters, getOpeningOrders, editPlayerInfo, opponentRegistration, registerOpponentPlayer, type PlayerInfoField } from "./starterCorrection";
 import { buildBatterAdvancePathD, buildLaterAdvancePathD, correctionGuide, SCORE_MATRIX_HIT_PATHS, FIRST_BASE_LINE, getFlyOutArcPath, getScoreMarkVisual, INFIELD_ARC, isNonHitAdvance, layoutPitches, layoutScoreMarks, scoreDisplayMarks, scoreInkScale } from "./scorebookGeometry";
 import type { ScoreMarkArea, ScoreMarkPlacement } from "./scorebookGeometry";
 import type { GameRecord, GameSummary, StateSnapshot } from "./persistence";
@@ -416,6 +416,8 @@ export function App() {
   const canEditDefense = editCell && getScoreLogKey(editCell.entry) === getCurrentScoreLogKey(state) &&
     !editCell.entry.tieBreakBase && !state.plate.pitches.length && !state.plate.confirmedPlayCount;
   const orderEdit: OrderEdit | undefined =
+    practicing && state.game.gameEnded && activeTab === "order"
+      ? { past: false, onEditingChange: setEditingOrder, apply: fillPracticeOpponents } :
     !currentGameId || practicing || !state.game.gameStarted || needsPlateConfirm || pitchAdvanceRequest ||
     (correctionActive && activeTab !== "order")
       ? undefined : {
@@ -568,6 +570,7 @@ export function App() {
   }
 
   function leaveGame() {
+    setEditingOrder(false);
     closeDefense();
     resetTransientInputState();
     clearPitchHistory();
@@ -1315,21 +1318,27 @@ export function App() {
   const practicePlayer = practicing ? state.ownOrder.find(p => p.rowId === practiceNewPlayerId) : undefined;
   const practiceNumber = practicePlayer?.jerseyNumber;
   const practiceName = practicePlayer?.name.trim();
-  function fillPracticeOpponents() {
-    const missing = practiceOpponentEdits(state.opponentOrder);
-    applyRosterEdit(applyDefenseInfo(currentRecord(), "opponent", missing, historyStackRef.current));
+  function fillPracticeOpponents(team: TeamKey, rows: Player[]) {
+    if (orderLesson !== "confirmLate" || team !== "opponent" || rows[0]?.positionNumber !== "8")
+      return "1番のはるをセンターに配置してください。";
+    // Project the practice sheet through the recorded substitutions, in memory only.
+    const record = currentRecord();
+    const starters = completePracticeOpponent(getStarters(record, team), rows[0].positionNumber);
+    const result = correctStarters(record, team, starters, historyStackRef.current);
+    if ("conflict" in result) return result.conflict;
+    applyRosterEdit(result);
     setOrderLesson("output");
   }
   // Native modal dialogs make siblings inert. Keep the practice coach in the active dialog.
   const lessonElement = lesson === "finish" ? <LessonFinish onExit={leaveGame} /> : lesson && <Lesson step={lesson} pdfError={pdfLessonError} introTab={showIntro ? activeTab : undefined} reviewHit={reviewHit} retryHit={retryHit} retryFoulCatch={retryFoulCatch} onExit={leaveGame}
-        nextReady={lesson === "lateEntry" ? firstOpponent?.jerseyNumber === practiceLeadoffNumber && !!firstOpponent.name.trim()
+        nextReady={lesson === "lateEntry" ? firstOpponent?.jerseyNumber === practiceLeadoffNumber && firstOpponent.name.trim() === "はる"
           : lesson === "roster" ? !!(practiceNumber || practiceName) && (!practiceNumber || practiceNumber === "3") &&
             (!practiceName || practiceName === "そら")
           : lesson !== "completePlayer" || (practiceNumber === "3" && practiceName === "そら")}
         onNext={showIntro ? nextIntroTab
           : lesson === "roster" ? () => setOrderLesson("chooseFirst")
           : lesson === "completePlayer" ? () => setOrderLesson("swap")
-          : lesson === "lateEntry" ? fillPracticeOpponents
+          : lesson === "lateEntry" ? () => setOrderLesson("lateSlot")
           : lesson === "note" ? () => setOutputLesson("editCell") : undefined}
         waiting={practiceMoving} />;
   const confirmDialogElement = confirmDialog && (
@@ -2291,7 +2300,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v240</small>
+      <small className="app-version">v241</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -3003,10 +3012,9 @@ function RunnerScoreStrip({
 }
 
 function PitchCauseButtons({onSelect}: {onSelect: (cause: "PB" | "WP") => void}) {
-  const {passed} = useMarks();
   return <>
-    <button type="button" data-pitch-cause="PB" onClick={() => onSelect("PB")}>{passed} 捕逸</button>
-    <button type="button" data-pitch-cause="WP" onClick={() => onSelect("WP")}>WP 暴投</button>
+    <button type="button" data-pitch-cause="PB" onClick={() => onSelect("PB")}>捕逸</button>
+    <button type="button" data-pitch-cause="WP" onClick={() => onSelect("WP")}>暴投</button>
   </>;
 }
 
@@ -4396,6 +4404,7 @@ function FieldStage({
     for (const node of placementOrder) {
       const point = getNodeBubblePoint(node);
       const bubbleSize = getDecisionBubbleSize(node);
+      const centerHit = node.key === "position-8" && isInitialHitDecisionNode(node);
       // Give calls above shallow fly balls room on either side of the ball.
       const beside = bubbleSize.width / 2 + 24;
       const alongsideY = Math.max(placementBounds.top + bubbleSize.height - point.y + 22, 22 + bubbleSize.height / 2);
@@ -4457,6 +4466,9 @@ function FieldStage({
           }, 0);
           const linePenalty = getLinePenalty(rect) * 0.72;
           const targetPenalty = Math.max(0, 14 - getPointRectDistance(point, rect)) * 50;
+          // Near the top fence, measure the actual shift after clamping so the
+          // call stays by the center fielder instead of drifting to a sideline.
+          const proximity = centerHit ? Math.hypot(clamped.shift.x, clamped.shift.y) * 550 : 0;
           const farPenalty = Math.max(0, Math.abs(shift.y) - 36) * 34 + Math.max(0, Math.abs(shift.x) - 34) * 28;
           // On very short fields, temporarily covering part of the scoreboard
           // costs less than blocking the next fielder or base.
@@ -4468,7 +4480,7 @@ function FieldStage({
           return {
             shift: clamped.shift,
             rect,
-            score: runnerPenalty + bubbleOverlap + obstacleOverlap + linePenalty + targetPenalty + movementPenalty + badgePenalty
+            score: runnerPenalty + bubbleOverlap + obstacleOverlap + linePenalty + targetPenalty + proximity + movementPenalty + badgePenalty
           };
         })
         .sort((a, b) => a.score - b.score || Math.abs(a.shift.y) - Math.abs(b.shift.y) || Math.abs(a.shift.x) - Math.abs(b.shift.x));

@@ -2364,7 +2364,7 @@ for (const slot of [0, 2]) {
 // Follow the lesson from a dummy bench through the second-inning sacrifice bunt.
 {
   const { practiceState, practiceNewPlayerId, practiceSubstitute, practiceSwap, completePracticeLineup,
-    preparePracticePinchHitter, practicePinchHitter, practiceOpponentEdits, finishPracticeSecondInning, practiceMemo } = await importTypeScript("src/sample.ts");
+    preparePracticePinchHitter, practicePinchHitter, completePracticeOpponent, finishPracticeSecondInning, practiceMemo } = await importTypeScript("src/sample.ts");
   const {advanceRunner, applyPitch, applyFieldOut, confirmPlateAppearance} = rules;
   const initial = practiceState();
   const blank = p => !p.name && !p.jerseyNumber && !p.positionNumber;
@@ -2581,10 +2581,9 @@ for (const slot of [0, 2]) {
   assert.ok(rules.canStartTieBreak(tied));
   assert.ok(tied.scoreLog.every(entry => entry.inning <= 2 && !entry.tieBreakBase));
 
-  // Edit ordinary roster fields after game set. The two substitutes are now
-  // in the batting order, and the original second and third hitters are not.
-  const { getStarters, editPlayerInfo } = await importTypeScript("src/starterCorrection.ts");
-  const { applyDefenseInfo } = await importTypeScript("src/defenseInfo.ts");
+  // Enter Haru after the game, then complete the opening sheet and carry it
+  // through both substitutions without recording a new change.
+  const { getStarters, editPlayerInfo, correctStarters } = await importTypeScript("src/starterCorrection.ts");
   const ended = {
     openingOrders,
     state: { ...tied, game: { ...tied.game, gameEnded: true } },
@@ -2597,18 +2596,22 @@ for (const slot of [0, 2]) {
   const named = editPlayerInfo(numbered.record, "opponent", leadoff.rowId, "name", "はる");
   const visitors = named.record.state.opponentOrder;
   assert.deepEqual(visitors.slice(0,3).map(p => p.jerseyNumber), ["8","12","11"]);
-  const edits = practiceOpponentEdits(visitors);
-  for (const {rowId, field, value} of edits) {
-    assert.ok(["name","jerseyNumber"].includes(field) && value);
-    assert.equal(visitors.find(p => p.rowId === rowId)[field], "");
-  }
-  const { record: game } = applyDefenseInfo(named.record, "opponent", edits, []);
+  const preview = rules.assignPosition(visitors, 0, "8");
+  const filledStarters = completePracticeOpponent(getStarters(named.record,"opponent"), preview[0].positionNumber);
+  const projected = correctStarters(named.record,"opponent",filledStarters);
+  assert.ok(projected.record, projected.conflict);
+  const game = projected.record;
   const { scoreLog, lineupChanges, opponentOrder } = game.state;
-  assert.deepEqual(practiceOpponentEdits(opponentOrder), []);
-  const slots = order => order.map(p => [p.rowId,p.battingOrder,p.positionNumber,p.batterBox]);
+  const slots = order => order.map(p => [p.rowId,p.battingOrder,p.batterBox]);
   assert.deepEqual(slots(opponentOrder), slots(ended.state.opponentOrder));
+  assert.equal(lineupChanges.length, tied.lineupChanges.length);
   const completed = getStarters(game, "opponent");
-  assert.deepEqual(completed[0], visitors[0]);
+  assert.deepEqual(completed[0], preview[0]);
+  assert.deepEqual(completePracticeOpponent(completed,"8"),completed);
+  for (const lineup of [completed, opponentOrder, ...game.preAtBatSnapshots.map(s => s.opponentOrder)]) {
+    assert.deepEqual(lineup.slice(0,9).map(p => p.positionNumber), ["8","2","6","3","5","7","9","4","1"]);
+    assert.ok(lineup.slice(9).every(p => !p.positionNumber));
+  }
   assert.ok(completed.slice(0,11).every(p => p.name && p.jerseyNumber));
   assert.ok(completed.slice(11).every(blank));
   assert.deepEqual(completed.slice(0,9).map(p => p.jerseyNumber), ["8","2","6","3","5","7","9","4","1"]);
@@ -2620,13 +2623,16 @@ for (const slot of [0, 2]) {
   const pr = lineupChanges.find(c => c.pinchRun);
   assert.deepEqual(pr.pinchRun, tied.lineupChanges.at(-1).pinchRun);
   assert.deepEqual(pr.before, rules.batterRecord(completed[1]));
-  assert.deepEqual(pr.after, rules.batterRecord(completed[9]));
+  assert.deepEqual(pr.after, { ...rules.batterRecord(completed[9]), positionNumber: "2" });
   assert.deepEqual(scoreLog[5].pinchHitFor, rules.batterRecord(completed[2]));
   assert.deepEqual([scoreLog[5].playerRowId, scoreLog[5].jerseyNumber, scoreLog[5].playerName],
     [completed[10].rowId,"11",completed[10].name]);
   assert.deepEqual(opponentOrder.slice(1,3).map(p => p.rowId), [completed[9].rowId,completed[10].rowId]);
   assert.equal(scoreLog[1].memo, practiceMemo);
-  assert.deepEqual(scoreLog.map(e => e.marks), tied.scoreLog.map(e => e.marks));
+  // The newly identified pitcher owns the previously unattributed outs.
+  assert.equal(game.state.game.currentOpponentPitcherJerseyNumber, "1");
+  assert.deepEqual(scoreLog.map(e => e.marks), tied.scoreLog.map(e => e.marks.map(m =>
+    e.teamKey === "own" && m.outPitcher === "" ? { ...m, outPitcher: "1" } : m)));
 
   // Correct only the fifth batter's hit direction on the completed score sheet.
   const { startCorrection, mergeCorrection } = await importTypeScript("src/correction.ts");

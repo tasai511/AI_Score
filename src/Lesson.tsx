@@ -10,7 +10,7 @@ const sheet = '.score-paper[aria-hidden="false"]';
 const correctionCell = sheet + ' .output-cell-button[aria-label^="5番 2回 "]';
 type Instruction = [selector: string, title: string, message: string, destination?: RunnerDestination | BatterBox];
 const intro = {
-  order: ['[data-tab="order"]', "試合前は「オーダー」", "約5分で試合の流れを練習できます。オーダーは試合前に作っても、空欄のまま始めても大丈夫です。"],
+  order: ['[data-tab="order"]', "試合前は「オーダー」", "オーダーは試合前に作っても、空欄のまま始めても大丈夫です。"],
   score: ['[data-tab="score"]', "試合中は「スコア入力」", "投球や打球、ランナーの動きを見たままタップして記録します。"],
   output: ['[data-tab="output"]', "試合後は「スコア出力」", "打席の解説を見ながら、スコアの付け方を覚えられます。記録の修正も可能です。"]
 } satisfies Record<TabKey, Instruction>;
@@ -30,9 +30,9 @@ const steps = {
   thirdPosition: ['[data-defense-position="3"]', "ひなたの守備はファースト", "ファーストの帽子「3」をタップしましょう。この練習では、残りの6人を自動で配置します。"],
   starterTab: ['.roster-switch button:nth-child(2)', "スタメンの情報を補いましょう", "配置した選手の名前や背番号は、後から入力できます。下の「スタメン」をタップしましょう。"],
   completePlayer: [`.setup-reserve[data-order-row="${practiceNewPlayerId}"]`, "1番の背番号と名前を確認", "背番号「3」と名前「そら」がそろうように空欄を埋めて、「次へ」をタップしましょう。"],
-  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "4番を1番に繰り上げよう", "2人の交換は打順を順にタップ。今回は左端の「4」のつまみを1番までドラッグして、ゆうを差し込みましょう。"],
+  swap: [`.setup-starters [data-slot="${practiceSwap.from}"]`, "4番を1番に繰り上げよう", "左端の「4」のつまみを1番までドラッグして、ゆうを差し込みましょう。"],
   orderSecond: ['[data-defense-position="4"]', "セカンドとショートを入れ替えよう", "セカンドの帽子「4」をタップしましょう。"],
-  orderShort: ['[data-defense-position="6"]', "次はショート", "ショートの帽子「6」をタップすると、2人の守備が入れ替わります。"],
+  orderShort: ['[data-defense-position="6"]', "次はショート", "ショートの帽子「6」をタップすると、2人の守備が入れ替わります。打順も、左のリストで2人を順にタップすると入れ替えられます。"],
   confirmOrder: ['.setup-controls .order-position-confirm', "打順はそのままです", "りくはショート、つばさはセカンドになりました。「確定」をタップしましょう。"],
   opponent: ['.setup-tabs .opponent-order', "相手のオーダーがまだ届いていません", "「相手チーム」をタップして、空のオーダーを確認しましょう。"],
   order: ['[data-tab="score"]', "相手は未登録でも始められます", "打順・守備・選手がすべて空欄でも試合を始められます。このまま「スコア入力」をタップしましょう。"],
@@ -50,8 +50,8 @@ const steps = {
   wildPitch: [".pitch-buttons .ball", "2球目はミットに当たって後ろへ", "外れた球がキャッチャーのミットに当たり、後ろに転がりました。まず「ボール」をタップしましょう。"],
   toThird: [".runner-button.runner-second", "その間に三塁へ", "キャッチャーがボールを追う間に二塁ランナーが進みました。「確定」の前にランナーを三塁まで動かしましょう。", "third"],
   passedBall: ['[data-advance="passed-ball"]', "三塁に進んだ理由は？", "キャッチャーが投球をそらしたので、「捕逸・暴投」をタップしましょう。"],
-  selectWP: ['[data-pitch-cause="WP"]', "捕逸？　暴投？", "普通に捕れる球なら捕逸、捕るのが難しい球なら暴投です。今回は「WP 暴投」を選びましょう。"],
-  memo: [".plate-memo-button", "プレーの様子をメモしよう", "今の球は暴投とも捕逸とも取れます。今回は暴投（WP）で記録し、確定前に「メモ」をタップしましょう。"],
+  selectWP: ['[data-pitch-cause="WP"]', "捕逸？　暴投？", "普通に捕れる球なら捕逸、捕るのが難しい球なら暴投です。今回は「暴投」を選びましょう。"],
+  memo: [".plate-memo-button", "プレーの様子をメモしよう", "今の球は暴投とも捕逸とも取れます。今回は暴投で記録し、確定前に「メモ」をタップしましょう。"],
   saveWildPitch: [confirm, "暴投のメモを残して確定", "三塁ランナーのマスには「WP」、2番の打席にはメモが残ります。「確定」をタップしましょう。"],
   short: [".pos-short", "ショートゴロ", "2番が3球目を打ちました。三塁ランナーは動きません。ゴロを取ったショートの「6」をタップしましょう。"],
   throw: [".base-first", "ショートから一塁へ送球", "白い一塁ベースをタップしましょう。"],
@@ -108,7 +108,7 @@ const steps = {
   singleThrow: [".base-first", "ライトから一塁へ送球", "白い一塁ベースをタップしましょう。"],
   singleCover: [".pos-first", "ファーストが受け取りました", "ファーストの帽子「3」をタップしましょう。"],
   saveSingle: [confirm, "一塁はセーフ！", "最初から「セーフ」が選ばれています。スコアには右中間へのヒットだけが残るので、セーフなら送球の入力は省けます。そのまま「確定」をタップしましょう。"],
-  bunt: [".hit-zone.bt-left", "三塁側に送りバント", "6番が送りバント。三塁側の「BT」をタップしましょう。中央のサークルは、普通に打ったゴロがピッチャーの手前に転がったときに使います。"],
+  bunt: [".hit-zone.bt-left", "三塁側に送りバント", "6番が送りバント。三塁側の「BT」をタップしましょう。"],
   buntPickup: [".pos-third", "誰が拾った？", "転がったボールをサードが拾いました。帽子の「5」をタップしましょう。"],
   buntThrow: [".base-first", "サードから一塁へ送球", "サードが一塁へ投げました。白い一塁ベースをタップしましょう。"],
   buntCover: [".pos-first", "誰がベースに入った？", "一塁を踏んだファーストの帽子「3」をタップしましょう。"],
@@ -120,7 +120,10 @@ const steps = {
   openOrder: ['[data-tab="order"]', "相手のオーダー表が届きました", "試合が終わってからでも、空欄を埋められます。「オーダー」をタップしましょう。"],
   lateOpponent: [".setup-tabs .opponent-order", "オーダー画面での変更は訂正です", "試合中でも、ここで直した内容は交代として記録されません。「相手チーム」をタップしましょう。"],
   lateEntry: ['.opponent-order .setup-bench .setup-reserve:first-child', "1番の空欄を埋めよう", `背番号「${practiceLeadoffNumber}」と名前「はる」を入力して「次へ」をタップしましょう。`],
-  output: ['[data-tab="output"]', "スコアを見てみよう", "この練習では残りの選手も自動で埋めました。交代前後の選手を区別してスコア表に反映します。「スコア出力」をタップしましょう。"],
+  lateSlot: ['.opponent-order .setup-starters [data-slot="1"]', "はるの守備を登録しよう", "左の打順リストで「1番」をタップしましょう。"],
+  lateCenter: ['.opponent-order [data-defense-position="8"]', "はるはセンター", "センターの帽子「8」をタップしましょう。"],
+  confirmLate: [".opponent-order .setup-controls .order-position-confirm", "1番・センター・はる", "「確定」をタップしましょう。この練習では、残りの選手と守備も自動で埋まります。"],
+  output: ['[data-tab="output"]', "スコアを見てみよう", "試合後に空欄を埋めても、交代前後の選手がそれぞれスコア表に載ります。「スコア出力」をタップしましょう。"],
   explain: [sheet + ' .output-cell-button[aria-label^="4番 2回 "]', "2回の4番のマス", "マスをタップすると、その打席の解説が見られます。"],
   note: [sheet + ' textarea[aria-label="2番の補足"]', "打席メモを見てみよう", "2番の「補足」欄で、暴投のときに残したメモを確認できます。"],
   editCell: [correctionCell, "打球の方向を直そう", "2回の5番のヒットは、実は左中間でした。マスをタップして「修正」を選びましょう。"],
@@ -134,7 +137,7 @@ const steps = {
 export type OrderLesson = "addPlayer" | "roster" | "chooseFirst" | "firstPosition" | "chooseCenter" | "centerPlayer" | "centerSlot" |
   "resumeFirst" | "firstPlayer" | "thirdPlayer" | "thirdSlot" | "thirdPosition" | "starterTab" | "completePlayer" |
   "swap" | "orderSecond" | "orderShort" | "confirmOrder" | "opponent" | "order" |
-  "lateOpponent" | "lateEntry" | "output";
+  "lateOpponent" | "lateEntry" | "lateSlot" | "lateCenter" | "confirmLate" | "output";
 export type OutputLesson = "explain" | "note" | "editCell" | "reviewCorrection" | "pdf" | "finish";
 
 // Advance only after the real play state changes, not on an attempted tap.

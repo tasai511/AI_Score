@@ -187,7 +187,7 @@ function OrderBoard(props: ViewProps & {
   const activeCount = starterCount(rows) + unlinked.size;
   const space=activeCount<9;
   const [list,setList] = useState<"bench"|"starters"|"former">(()=>
-    setup || (bench.length && orderEdit && space && !waiting.length) ? "bench" : "starters");
+    setup || (bench.length && orderEdit && !practiceStep && space && !waiting.length) ? "bench" : "starters");
   const starters = list==="starters";
   const former = list==="former" && entered.length>0;
   const displayOrders = move ? Object.fromEntries(displayRows.slice(0,9)
@@ -287,7 +287,8 @@ function OrderBoard(props: ViewProps & {
       centerSlot: ["slot:1","resumeFirst"], resumeFirst: ["slot:0","firstPlayer"],
       firstPlayer: ["reserve:"+practiceNewPlayerId,"thirdPlayer"],
       thirdSlot: ["slot:2","thirdPosition"],
-      thirdPosition: ["pos:3","starterTab"], orderSecond: ["pos:4","orderShort"], orderShort: ["pos:6","confirmOrder"]
+      thirdPosition: ["pos:3","starterTab"], orderSecond: ["pos:4","orderShort"], orderShort: ["pos:6","confirmOrder"],
+      lateSlot: ["slot:0","lateCenter"], lateCenter: ["pos:8","confirmLate"]
     } as const;
     const lesson=practiceStep && practiceStep in practice ? practice[practiceStep as keyof typeof practice] : undefined;
     const key="reserve" in target ? "reserve:"+target.reserve.player.rowId
@@ -305,7 +306,7 @@ function OrderBoard(props: ViewProps & {
       stage(next,"",!!pick?.continuing && !result.next);
     } else clear();
     setPick(result.next);
-    setList(!bench.length && !setup && !practiceStep ? "starters" : "bench");
+    setList(!bench.length && !setup ? "starters" : "bench");
     if (lesson) props.onStep(lesson[1]);
   }
 

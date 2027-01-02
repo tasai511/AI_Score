@@ -1,5 +1,4 @@
 import { initialState } from "./data";
-import type { DefenseInfoEdit } from "./defenseInfo";
 import type { GameRecord, StateSnapshot } from "./persistence";
 import type { AppState, BaseKey, PitchType, Player, TeamKey } from "./types";
 import {
@@ -110,20 +109,20 @@ export function completePracticeLineup(rows: Player[]) {
 
 // The first nine roster IDs belong to the starters. The final batting slots
 // include #12 and #11, so match the late roster by ID even for former players.
+// The practice sheet is in opening batting order, before the pinch runner and hitter.
 const opponentSheet = [
-  ["8", "はる"], ["2", "けい"], ["6", "なお"], ["3", "そうた"], ["5", "りん"],
-  ["7", "ひろ"], ["9", "たくみ"], ["4", "あき"], ["1", "みずき"]
+  ["8", "はる", "8"], ["2", "けい", "2"], ["6", "なお", "6"], ["3", "そうた", "3"], ["5", "りん", "5"],
+  ["7", "ひろ", "7"], ["9", "たくみ", "9"], ["4", "あき", "4"], ["1", "みずき", "1"]
 ] as const;
 export const practiceLeadoffNumber = opponentSheet[0][0];
-export function practiceOpponentEdits(rows: Player[]): DefenseInfoEdit[] {
-  const edits: DefenseInfoEdit[] = [];
-  for (const { rowId, jerseyNumber, name } of rows) {
-    const starter = opponentSheet[initialState.opponentOrder.findIndex(p => p.rowId === rowId)];
-    const label = starter?.[1] ?? (jerseyNumber === "12" ? "はやと" : jerseyNumber === practicePinchHitter.jerseyNumber ? practicePinchHitter.name : "");
-    if (starter && !jerseyNumber) edits.push({rowId, field: "jerseyNumber", value: starter[0]});
-    if (label && !name.trim()) edits.push({rowId, field: "name", value: label});
-  }
-  return edits;
+export function completePracticeOpponent(starters: Player[], leadoffPosition: string): Player[] {
+  return starters.map((p, i) => {
+    const starter = opponentSheet[i];
+    if (starter) return { ...p, jerseyNumber: p.jerseyNumber || starter[0],
+      name: p.name.trim() ? p.name : starter[1], positionNumber: i === 0 ? leadoffPosition : starter[2] };
+    const name = p.jerseyNumber === "12" ? "はやと" : p.jerseyNumber === practicePinchHitter.jerseyNumber ? practicePinchHitter.name : "";
+    return name && !p.name.trim() ? { ...p, name } : p;
+  });
 }
 
 // After the guided bunt, play out the tie before showing the end-of-inning controls.
