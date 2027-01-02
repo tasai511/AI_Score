@@ -2,7 +2,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { DefenseField, PositionActions } from "./DefenseEditor";
 import { getDuplicateValues, assignPosition, exchangePlayers } from "./scoreRules";
-import { enterStarterNumber, ensureVacantReserve, hasRosterSpace, saveStartingOrder } from "./startingOrder";
+import {
+  enterStarterNumber, ensureVacantReserve, hasRosterSpace, hasUnsavedStarters, loadStartingOrder, saveRoster, saveStartingOrder
+} from "./startingOrder";
 import { BattingStrip, BenchMark, compactPoints, nameOf, occupied, positionName } from "./LineupBoard";
 import { completePracticeLineup, practiceSwap } from "./sample";
 import type { OrderLesson } from "./Lesson";
@@ -194,6 +196,23 @@ function OrderBoard(props: ViewProps & {
     setHistory(all ? [] : history.slice(0,-1));
     clear();
   }
+  function save(kind: "roster" | "lineup") {
+    clear();
+    const roster = kind === "roster";
+    const saved = roster ? saveRoster(state) : saveStartingOrder(state);
+    const label = roster ? "名簿" : "オーダー";
+    if (!saved) return setError(label+"を保存できませんでした");
+    setNotice(!roster && hasUnsavedStarters(state)
+      ? "オーダーを保存しました。名簿も保存してください"
+      : label+"を保存しました");
+  }
+  function loadOrder() {
+    const result = loadStartingOrder(state);
+    clear();
+    if (typeof result === "string") return setError(result);
+    stage(result.rows);
+    setNotice(result.missing ? "名簿にいない"+result.missing+"人分は空欄にしました" : "オーダーを読み込みました");
+  }
   function confirm() {
     if (correction) {
       if (!props.starterCorrection) return;
@@ -379,6 +398,13 @@ function OrderBoard(props: ViewProps & {
         <option value="top">先攻</option><option value="bottom">後攻</option>
       </select>
     </header>
+    {setup && own && !practiceStep && (
+      <div className="setup-saves" role="group" aria-label="自チームの保存と読み込み">
+        <button type="button" disabled={invalid} onClick={()=>save("roster")}>名簿を保存</button>
+        <button type="button" disabled={invalid || !activeCount} onClick={()=>save("lineup")}>オーダーを保存</button>
+        <button type="button" disabled={invalid} onClick={loadOrder}>オーダーを読み込み</button>
+      </div>
+    )}
     {correction && <div className="opening-note" role="status">
       <strong>スタメン訂正中</strong> 試合開始時の打順と守備を直します。
     </div>}
@@ -414,13 +440,6 @@ function OrderBoard(props: ViewProps & {
         <button type="button" aria-pressed={!starters} onClick={()=>setList("bench")}>控え <small>{benchCount}</small></button>
         <button type="button" aria-pressed={starters} onClick={()=>setList("starters")}>{activeTitle} <small>{activeCount}</small></button>
       </div>
-      {setup && own && !practiceStep && <button type="button" className="save-starting-order" disabled={invalid}
-        onClick={()=>{
-          const saved=saveStartingOrder(state);
-          clear();
-          if (saved) {setHistory([]);setNotice("次の試合用に名簿を保存しました");}
-          else setError("名簿を保存できませんでした");
-        }}>名簿を保存</button>}
       {canRegister && (spare>=0 || canExpand) && <button type="button" aria-label="控え選手を追加" onClick={addPlayer}>＋ 追加</button>}
     </div>
     <section className="setup-bench" aria-label={starters ? (locked ? activeTitle+"の選手" : "スタメンの編集") : "控え選手"}>
@@ -460,7 +479,7 @@ function OrderBoard(props: ViewProps & {
       {!starters && !visibleBench.length && !entered.length && <span className="roster-empty">控え選手はいません</span>}
     </section>
     {setup && <div className="setup-foot">
-      <span>{own ? (practiceStep ? "練習用の名簿は保存されません" : "次の試合には自チームの名簿を引き継ぎます") : "未登録のままでも試合を始められます"}</span>
+      <span>{own ? (practiceStep ? "練習用の名簿は保存されません" : "次の試合では保存した名簿だけを自動で読み込みます") : "未登録のままでも試合を始められます"}</span>
       {own && !practiceStep && <button type="button" onClick={()=>{clear();setHistory([]);props.onClear();}}>選手をクリア</button>}
     </div>}
   </section>;

@@ -1,7 +1,7 @@
 import { hasPlayerInfo, hasRosterSpace, initialState, maxLineupRows, maxRosterPlayers } from "./data";
 import type { AppState, Player, TeamKey } from "./types";
 import { isLineup } from "./validateGameRecord";
-import { exchangePlayers } from "./scoreRules";
+import { exchangePlayers, getDuplicateValues } from "./scoreRules";
 
 export { hasRosterSpace };
 
@@ -29,8 +29,9 @@ export function enterStarterNumber(rows: Player[], slot: number, number: string)
   return rows.map((p,i) => i === slot ? { ...p, jerseyNumber: value } : p);
 }
 
-// This local preference is independent of match files and the game's live lineup.
-const key = "aiscore.startingOrder.v1";
+// Keep the existing roster key, including rosters saved before v220.
+const rosterKey = "aiscore.startingOrder.v1";
+const lineupKey = "aiscore.savedLineup.v1";
 
 export function ownTeamWithName(team: AppState["ownTeam"], name: string) {
   if (name === team.name) return team;
@@ -72,7 +73,7 @@ export function newGameWithStarters(): AppState {
   const fresh = structuredClone(initialState);
   let roster = fresh.ownOrder;
   try {
-    const saved = JSON.parse(window.localStorage.getItem(key) || "null");
+    const saved = JSON.parse(window.localStorage.getItem(rosterKey) || "null");
     if (typeof saved?.name === "string" && validRoster(saved.rows)) {
       fresh.ownTeam = ownTeamWithName(fresh.ownTeam, saved.name);
       roster = saved.rows;
@@ -84,17 +85,83 @@ export function newGameWithStarters(): AppState {
   return fresh;
 }
 
-// Never remember in-game changes or the previous game's batting order.
-export function saveStartingOrder(state: AppState): boolean {
-  if (state.game.gameStarted || state.game.gameEnded || state.plate.pinchHit || state.scoreLog.length ||
-      !validRoster(state.ownOrder)) return false;
+function canEditSetup(state: AppState) {
+  return !state.game.gameStarted && !state.game.gameEnded && !state.plate.pinchHit && !state.scoreLog.length &&
+    validRoster(state.ownOrder) && !getDuplicateValues(state.ownOrder, "jerseyNumber").size;
+}
+
+export function saveRoster(state: AppState): boolean {
+  if (!canEditSetup(state)) return false;
   try {
     const rows = newRoster(state.ownOrder, "own");
-    window.localStorage.setItem(key, JSON.stringify({ name: state.ownTeam.name, rows }));
+    window.localStorage.setItem(rosterKey, JSON.stringify({ name: state.ownTeam.name, rows }));
     return true;
   } catch {
     return false;
   }
+}
+
+function validStarters(rows: unknown): rows is Player[] {
+  return isLineup(rows) && rows.length === 9 &&
+    rows.every(p => /^[1-9]?$/.test(p.positionNumber) && /^\d*$/.test(p.jerseyNumber)) &&
+    rows.some(p => hasPlayerInfo(p) || p.positionNumber) &&
+    !getDuplicateValues(rows, "jerseyNumber").size && !getDuplicateValues(rows, "positionNumber").size;
+}
+
+export function saveStartingOrder(state: AppState): boolean {
+  if (!canEditSetup(state)) return false;
+  const starters = state.ownOrder.slice(0, 9);
+  if (!validStarters(starters)) return false;
+  try {
+    window.localStorage.setItem(lineupKey, JSON.stringify(starters));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Slot IDs can be re-used after clearing a roster. Require a matching name
+// or number as well, and always use the current player's details.
+function samePlayer(a: Player, b: Player) {
+  return a.rowId === b.rowId && (
+    (!!a.jerseyNumber && a.jerseyNumber === b.jerseyNumber) ||
+    (!!a.name.trim() && a.name.trim() === b.name.trim())
+  );
+}
+
+export function hasUnsavedStarters(state: AppState) {
+  const roster = newGameWithStarters().ownOrder;
+  return state.ownOrder.slice(0, 9).some(p => hasPlayerInfo(p) && !roster.some(q =>
+    p.rowId === q.rowId && p.jerseyNumber === q.jerseyNumber && p.name === q.name && p.batterBox === q.batterBox
+  ));
+}
+
+export function loadStartingOrder(state: AppState): { rows: Player[]; missing: number } | string {
+  if (!canEditSetup(state)) return "オーダーを読み込めません";
+  let saved: unknown;
+  try {
+    const value = window.localStorage.getItem(lineupKey);
+    if (value === null) return "保存したオーダーがありません";
+    saved = JSON.parse(value);
+  } catch {
+    return "オーダーを読み込めません";
+  }
+  if (!validStarters(saved)) return "保存したオーダーが正しくありません";
+  let rows = newRoster(state.ownOrder, "own");
+  let missing = 0;
+  for (const [i, starter] of saved.entries()) {
+    if (hasPlayerInfo(starter)) {
+      const index = rows.findIndex((p, j) => j >= 9 && samePlayer(p, starter));
+      if (index < 0) {
+        missing++;
+        continue;
+      }
+      rows = exchangePlayers(rows, i, index);
+    }
+    rows[i] = { ...rows[i], battingOrder: String(i + 1), positionNumber: starter.positionNumber };
+  }
+  if (!validStarters(rows.slice(0, 9))) return "保存したオーダーの選手が名簿にいません";
+  return { rows, missing };
 }
 
 export function blankOwnOrder(): Player[] {

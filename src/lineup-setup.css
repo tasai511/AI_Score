@@ -288,7 +288,7 @@
 .setup-hint[role=alert] span {white-space:normal;overflow-wrap:anywhere;}
 .setup-bench-head {background:#e3efe6; border-block:1px solid #aec9bc; padding-block:4px;}
 
-.setup-bench-head button,.setup-hint button,.setup-foot button {
+.setup-bench-head button,.setup-hint button,.setup-foot button,.setup-saves button {
   font-size:12px;
   font-weight:bold;
   min-height:30px;
@@ -300,7 +300,17 @@
   white-space:nowrap;
 }
 .setup-hint button { min-height:28px; }
-.setup-bench-head>button:not(.save-starting-order) {color:white;background:var(--paper-green);}
+.setup-bench-head>button {color:white;background:var(--paper-green);}
+.setup-saves {
+  display:grid;
+  grid-template-columns:6fr 8fr 10fr;
+  gap:5px;
+  padding:0 7px 6px;
+}
+.setup-saves button {min-height:34px;padding-inline:2px;font-size:clamp(11px,3.35vw,13px);}
+.setup-saves button:last-child {background:#e3efe6;}
+.setup-saves button:disabled {opacity:.5;}
+.setup-saves button:enabled:active {background:var(--paper-green);color:white;}
 .roster-switch {display:flex;align-self:stretch;align-items:stretch;gap:0;margin:-4px auto -4px -7px;}
 .setup-bench-head .roster-switch button {
   background:none;

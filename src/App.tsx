@@ -40,7 +40,7 @@ import { Lesson, LessonFinish, lessonStep, lessonDestination, type OrderLesson, 
 import { practiceOpponentEdits, finishPracticeSecondInning, practiceId, practiceLeadoffNumber, practiceMemo, practiceNewPlayerId, practiceState, sampleId } from "./sample";
 import { hasPlayerInfo, initialState } from "./data";
 import {
-  addReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, saveStartingOrder, prepareForPlay
+  addReserve, blankOwnOrder, newGameWithStarters, ownTeamWithName, prepareForPlay
 } from "./startingOrder";
 import { reviseDefense } from "./orderCorrection";
 import { defenseRevisions, restoreCorrectionDefense, type DefenseRevision } from "./defenseRevision";
@@ -94,7 +94,6 @@ import {
   getScorebookColumns,
   getScoreLogKey,
   getScoreHitType,
-  getDuplicateValues,
   getDoublePlayParts, multipleOutLabel,
   type DoublePlayPart,
   coverSequence,
@@ -301,7 +300,6 @@ function getOpponentName(state: AppState) {
 export function App() {
   const [state, setState] = useState<AppState>(initialState);
   const [currentGameId, setCurrentGameId] = useState<string | null>(null);
-  const createdHere = useRef<string | null>(null);
   const [hint, setHint] = useState(showFirstHint);
   const [saveFailed, setSaveFailed] = useState(false);
   const justLoaded = useRef(false);
@@ -437,11 +435,6 @@ export function App() {
 
   function playBall() {
     if (gamePhase !== "ready" || confirmDialog) return;
-    // A resumed or imported match must not replace the user's saved roster.
-    if (currentGameId && createdHere.current === currentGameId &&
-        state.ownOrder.some(hasPlayerInfo) && !getDuplicateValues(state.ownOrder, "jerseyNumber").size) {
-      saveStartingOrder(state);
-    }
     const next = { ...state, game: { ...state.game, gameStarted: true },
       ownOrder: practicing ? state.ownOrder : prepareForPlay(state.ownOrder, "own"),
       opponentOrder: practicing ? state.opponentOrder : prepareForPlay(state.opponentOrder, "opponent") };
@@ -494,7 +487,6 @@ export function App() {
     openingOrders.current = undefined;
     setHint(false);
     const id = lesson ? practiceId : createNewGameId();
-    createdHere.current = lesson ? null : id;
     const freshState = lesson ? practiceState() : newGameWithStarters();
     setShowIntro(lesson);
     if (lesson) setOrderLesson("addPlayer");
@@ -1427,7 +1419,7 @@ export function App() {
             state={state} fixedColors={sample}
             practiceStep={practicing ? orderLesson : undefined} onStep={setOrderLesson}
             starterCorrection={starterCorrection}
-            onClearPlayers={() => requestConfirm("この試合の自チームの選手と配置をクリアしますか？ 保存済みの名簿とほかの試合の記録は残ります。", () => {
+            onClearPlayers={() => requestConfirm("この試合の自チームの選手と配置をクリアしますか？ 保存済みの名簿・オーダーとほかの試合の記録は残ります。", () => {
               updateTeamOrder("own", blankOwnOrder, false);
             })}
             onAddReserve={!practicing && !state.game.gameEnded ? team => updateTeamOrder(team, rows => addReserve(rows, team), false) : undefined}
@@ -2227,7 +2219,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v225</small>
+      <small className="app-version">v226</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
