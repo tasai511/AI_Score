@@ -25,24 +25,27 @@ export function battingIndexAt(y:number, top:number, rowHeight:number) {
   return index>=0 && index<9 ? index : -1;
 }
 
-// Incomplete players keep their known information. Highlight the missing cell
-// only, and leave a fully empty row undisturbed for the next assignment.
-export function MissingCell({kind}: {kind:"box" | "position" | "number" | "name" | "player"}) {
-  const position=kind==="position";
-  return <span data-missing={kind} className={"strip-missing missing-"+(kind==="player" ? "name" : kind)} aria-hidden="true">
-    {(position || kind==="player") && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+// Keep the number and name in one outline only while both are missing.
+export function PlayerInfoIcon({kind, known=false}: {
+  kind:"position" | "number" | "name" | "player" | "box"; known?:boolean;
+}) {
+  const person = kind==="name" || kind==="player";
+  return <span data-missing={!known ? kind : undefined} data-known={known || undefined}
+    className={"strip-missing missing-"+(kind==="player" ? "name combined-player" : kind)} aria-hidden="true">
+    {(kind==="number" || kind==="player") && <span className="info-hash">#</span>}
+    {(kind==="position" || person) && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      {position
+      {kind==="position"
         ? <path d="M4 15v-3.5a8 8 0 0 1 16 0V15M12 3V2m-3 12V10q0-5 3-6 3 1 3 6v4M4 15q8-2.5 16 0l2 4.5q0 1-1 1Q12 18 3 20.5q-1 0-1-1Z"/>
         : <><circle cx="12" cy="8" r="4"/><path d="M4 20a8 7 0 0 1 16 0"/></>}
     </svg>}
-    {kind==="box" ? "打席" : kind==="number" ? "#" : kind==="name" ? "名前" : kind==="player" ? "未定" : null}
+    {kind==="box" ? "打席" : kind==="player" ? "未登録" : kind==="name" && !known ? "名無し" : null}
   </span>;
 }
 
 // A tap selects a batting slot. Only a vertical drag inserts a player.
-export function BattingStrip({rows,selected=-1,allowEmpty=true,onPick,onInsert,isTarget,move,onPreview}: {
-  rows: Player[]; selected?: number; allowEmpty?:boolean;
+export function BattingStrip({rows,showUnknown=false,selected=-1,allowEmpty=true,onPick,onInsert,isTarget,move,onPreview}: {
+  rows: Player[]; showUnknown?:boolean; selected?: number; allowEmpty?:boolean;
   move?: BattingMove; onPreview?: (move?:BattingMove)=>void;
   isTarget?: (i:number)=>boolean;
   onPick?: (i:number)=>void; onInsert?: (from:number,to:number)=>void;
@@ -84,19 +87,25 @@ export function BattingStrip({rows,selected=-1,allowEmpty=true,onPick,onInsert,i
     <div className="strip-heading" aria-hidden="true"><span>打</span><span>守</span><span>#</span><span>名前</span></div>
     {rows.slice(0,9).map((p,i)=>{
       const filled=occupied(p);
+      const show = filled || showUnknown;
       const number=p.jerseyNumber.trim();
       const name=p.name.trim();
       const pos=positionName(p.positionNumber);
       const content = (
         <span className="strip-content">
           <b data-batting-grip={!!onInsert && filled || undefined}>{i+1}</b>
-          <span className="strip-position">{pos ? pos[0] : filled && <MissingCell kind="position"/>}</span>
-          <span className="strip-jersey">{number}</span>
-          <strong className="strip-player">{name || (filled && <MissingCell kind={number ? "name" : "player"}/>)}</strong>
+          <span className="strip-position">{pos ? pos[0] : show && <PlayerInfoIcon kind="position"/>}</span>
+          {show && !number && !name
+            ? <strong className="strip-player strip-unregistered"><PlayerInfoIcon kind="player"/></strong>
+            : <>
+              <span className="strip-jersey">{number || (show && <PlayerInfoIcon kind="number"/>)}</span>
+              <strong className="strip-player">{name || (show && <PlayerInfoIcon kind="name"/>)}</strong>
+            </>}
+
         </span>
       );
-      const description = filled ? [(i+1)+"番",pos || "守備未定",formatJerseyNumber(number),
-        name || (number ? "名前未入力" : "選手未定")].filter(Boolean).join(" ") : (i+1)+"番 空き";
+      const description = filled ? [(i+1)+"番",pos || "守備未定",formatJerseyNumber(number) || "背番号未登録",
+        name || "名前未登録"].filter(Boolean).join(" ") : (i+1)+"番 空き";
       if (!onPick) return <div key={i} className="strip-row" data-slot={i+1}
         data-filled={filled||undefined} data-selected={selected===i||undefined}
         role="group" aria-label={description}>{content}</div>;

@@ -214,7 +214,7 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     assert.match(board(), /オレンジの枠は未入力/);
     const strip = i => board().match(new RegExp('<button [^>]*data-slot="' + i + '"[^>]*>(.*?)</button>'))[1];
     const stripText = i => strip(i).replace(/<[^>]*>/g, "");
-    assert.equal(stripText(1), "11名前");
+    assert.equal(stripText(1), "11名無し");
     assert.match(strip(1), /missing-position/);
     assert.match(strip(1), /missing-name/);
     assert.doesNotMatch(strip(4), /missing-/);
@@ -222,11 +222,22 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     partial[1].name = "あいうえ";
     assert.equal(stripText(2), "2投2あいうえ");
     partial[1].jerseyNumber = "";
-    assert.equal(stripText(2), "2投あいうえ");
+    assert.equal(stripText(2), "2投#あいうえ");
     partial[0].positionNumber="3";
     assert.doesNotMatch(strip(1),/missing-position/);
     partial[7].positionNumber="7";
     assert.match(strip(8), /missing-name/);
+    assert.equal(stripText(8),"8左#未登録");
+    assert.match(strip(8), /strip-unregistered.*combined-player/);
+    assert.match(strip(2), /missing-number/);
+    assert.doesNotMatch(board(), /data-unassigned/);
+    partial[9].positionNumber="5";
+    partial[9].jerseyNumber="20";
+    assert.equal(board().match(/data-unassigned="true"/g)?.length,1);
+    assert.match(board(), /打順未登録.*#20/);
+    assert.match(board(), /<b>!<\/b>/);
+    partial[9].positionNumber="";
+    partial[9].jerseyNumber="";
     assert.match(board(), /data-defense-position="7"[^>]*data-vacant="true"[^>]*data-numbered="true"/);
 
     // The sixth slot is unknown, but the seventh player can be identified first.

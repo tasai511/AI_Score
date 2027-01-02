@@ -124,6 +124,10 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
   battingOrders?: Record<string, number>;
   showVacant?: boolean;
 }) {
+  const badges: Record<string,number | "!"> = {...battingOrders};
+  if (showOrders) for (const pos of positions) {
+    if (!badges[pos] && playerName(fielders[pos])) badges[pos] = "!";
+  }
   const Fielder = onChoose ? "button" : "div";
   return <div className="defense-ground">
       <div className="defense-plot">
@@ -140,7 +144,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
             data-defense-position={position} data-target={isTarget?.(position) || undefined} data-changed={changed || undefined}
             data-vacant={showVacant && !name || undefined} data-numbered={!!battingOrders?.[position] || undefined}
             aria-pressed={onChoose ? selected === position : undefined}
-            aria-label={[position + " " + positionName(position), battingOrders?.[position] ? battingOrders[position] + "番" : "",
+            aria-label={[position + " " + positionName(position), badges[position] === "!" ? "打順未登録" : battingOrders?.[position] ? battingOrders[position] + "番" : "",
               name || (player ? "選手未定" : "未配置"), incoming ? "控えから出場" : ""].filter(Boolean).join("　")}
             style={{left: x / 1254 * 100 + "%", top: y / 1380 * 100 + "%"}}
             onClick={onChoose ? () => onChoose(position) : undefined}>
@@ -153,7 +157,7 @@ export function DefenseField({ fielders, cap, compact, points, positionName, sel
             </span>}
           </Fielder>;
         })}
-        {showOrders && battingOrders && <BattingBadges slots={battingOrders} points={points} />}
+        {showOrders && battingOrders && <BattingBadges slots={badges} points={points} />}
       </div>
     </div>;
 }
@@ -251,7 +255,7 @@ export function DefenseEditor({
       <LineupGuide hint={hint} error={error}
         action={selected && !lesson && <button type="button" onClick={clearSelection}>解除</button>}/>
       <div className="setup-board">
-        <BattingStrip rows={rows} selected={slot}/>
+        <BattingStrip showUnknown rows={rows} selected={slot}/>
         <div className="setup-field">
           <DefenseField compact fielders={fielders} battingOrders={battingOrders} showOrders cap={cap}
             points={compactPoints} positionName={positionName} selected={selected} isTarget={pos=>!!selected && selected!==pos} onChoose={choosePosition} origins={origins}/>

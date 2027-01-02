@@ -492,7 +492,7 @@ function OrderBoard(props: ViewProps & {
     <LineupGuide hint={hint} destination={destination} error={trouble}
       action={focusSlot == null && pick && !move && <button type="button" className="guide-release" onClick={clear}>{pick.continuing ? "あとで" : "解除"}</button>}/>
     <div className="setup-board">
-      <BattingStrip rows={displayRows} move={move} onPreview={setMove} selected={highlighted} allowEmpty isTarget={i=>isTarget({slot:i})}
+      <BattingStrip showUnknown={!setup} rows={displayRows} move={move} onPreview={setMove} selected={highlighted} allowEmpty isTarget={i=>isTarget({slot:i})}
         onPick={locked || focusSlot != null ? undefined : i=>act({slot:i})} onInsert={locked || focusSlot != null ? undefined : insert}/>
       <div className="setup-field">
         <DefenseField compact fielders={onField} points={compactPoints} showVacant showOrders positionName={positionName}

@@ -549,3 +549,17 @@ body:has(.lineup-setup) {min-width:0;grid-template-columns:minmax(0,1fr);}
   display:block; margin-top:8px; padding:10px; border-radius:9px; width:100%;
   font-size:16px; border:1px solid #b5c5dc; background:#f4f8ff; color:var(--paper-ink);
 }
+
+/* The alert takes the same place as the batting-order disc it will become. */
+.field-order-badge[data-unassigned] b {
+  color:white; background:#b53c17; border-color:#802607;
+  font-weight:900; pointer-events:none;
+}
+.strip-unregistered {grid-column:3 / 5;}
+.strip-missing .info-hash {font:700 15px/1 Arial,sans-serif;}
+.strip-missing svg {flex:none;}
+.strip-missing.combined-player {max-width:78px; white-space:nowrap;}
+.strip-missing[data-known] {
+  background:#224d71; color:white; border:1px solid #193d5c;
+}
+.strip-jersey .strip-missing {width:20px;}

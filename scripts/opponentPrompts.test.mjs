@@ -56,8 +56,15 @@ try {
     assert.match(icons(slot),/背番号・名前・守備位置・打席/);
     const onlyBox = {...slot, name:"みき",jerseyNumber:"31",positionNumber:"7"};
     assert.match(icons(onlyBox),/1番の打席をオーダーで入力/);
-    assert.equal(icons({...onlyBox,batterBox:"right"}),"");
-    assert.equal(icons({...onlyBox,batterBox:"left"}),"");
+    assert.match(icons(slot),/combined-player.*#.*<svg.*未登録/);
+    assert.match(icons({...slot,jerseyNumber:"20"}),/missing-name.*<svg.*名無し/);
+    assert.equal(icons(onlyBox).match(/data-known="true"/g).length,3);
+    for (const batterBox of ["right","left"]) {
+      const full=icons({...onlyBox,batterBox});
+      assert.equal(full.match(/data-known="true"/g).length,4);
+      assert.doesNotMatch(full,/data-missing|未登録|名無し/);
+      assert.match(full,/登録情報を確認・編集/);
+    }
     const manual = popup(true);
     assert.match(manual,/1番の打席　？/);
     assert.deepEqual(["unknown","right","left"].map(rules.nextBox),["right","left","unknown"]);

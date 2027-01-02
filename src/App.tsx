@@ -5,7 +5,7 @@ import type { ReplayCell, ReplayStep } from "./replay";
 import { LineupSetup, type OrderEdit } from "./LineupSetup";
 import { BatterPopup, type PinchProfile } from "./BatterPopup";
 import { positionNames } from "./StarterPicker";
-import { MissingCell } from "./LineupBoard";
+import { PlayerInfoIcon } from "./LineupBoard";
 import { DefenseEditor } from "./DefenseEditor";
 import { buildDefensePreview } from "./defenseInfo";
 import { availableBench, formerPlayers, type DefenseDraft } from "./defense";
@@ -307,12 +307,17 @@ export function MissingBatterInfo({player:currentBatter, slot, disabled, onOpen}
     ...(!currentBatter.positionNumber ? ["position" as const] : []),
     ...(currentBatter.batterBox === "unknown" ? ["box" as const] : [])
   ];
-  if (!missingBatterInfo.length) return null;
+  const known = (field:typeof missingBatterInfo[number]) => !missingBatterInfo.includes(field);
   return <button type="button" className="batter-missing" aria-haspopup="dialog" disabled={disabled}
-    aria-label={`${slot}番の${missingBatterInfo.map(key =>
+    aria-label={!missingBatterInfo.length ? slot+"番の登録情報を確認・編集" : `${slot}番の${missingBatterInfo.map(key =>
       ({number:"背番号",name:"名前",position:"守備位置",box:"打席"})[key]).join("・")}をオーダーで入力`}
     onClick={onOpen}>
-    {missingBatterInfo.map(kind => <MissingCell key={kind} kind={kind}/>)}
+    <PlayerInfoIcon kind="position" known={known("position")}/>
+    {!known("number") && !known("name") ? <PlayerInfoIcon kind="player"/> : <>
+      <PlayerInfoIcon kind="number" known={known("number")}/>
+      <PlayerInfoIcon kind="name" known={known("name")}/>
+    </>}
+    <PlayerInfoIcon kind="box" known={known("box")}/>
   </button>;
 }
 
@@ -2205,7 +2210,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v253</small>
+      <small className="app-version">v254</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
