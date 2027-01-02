@@ -1123,7 +1123,9 @@ for (const [reason, marker, word] of [["passed-ball", "P", /捕逸/], ["wild-pit
   assert.deepEqual(ink("HP"), ["DB"]);
   assert.deepEqual(ink("IF"), ["IF2"]);
   assert.deepEqual(ink("P","note"), ["PB"]);
-  assert.deepEqual(ink("CS 2-4","fielderOut"), ["ST", "2-4TO"]);
+  for (const chain of ["1-6", "2-6", "2-4", "1-4", "1-3-6", "2-4-6-5"]) {
+    assert.deepEqual(ink("CS "+chain,"fielderOut"), ["ST", chain+" T.O."]);
+  }
   assert.deepEqual(ink("CS","fielderOut"), ["ST"]);
   assert.equal(glyph("SK","fielderOut").decoration,"swing");
   assert.equal(glyph("K","fielderOut").decoration,undefined);
@@ -1308,6 +1310,27 @@ function countPathCommand(path, command) {
 
 // A steal explicitly marked out must not be displayed or counted as a success.
 {
+  assert.equal(rules.runnerThrowOrigin(false, "steal", "2"), "2");
+  assert.equal(rules.runnerThrowOrigin(true, "steal", "1"), "1");
+  assert.equal(rules.runnerThrowOrigin(false, "passed-ball"), "2");
+  for (const [pitched, receiver, chain] of [[false,"6","1-6"],[false,"4","1-4"],[true,"6","2-6"],[true,"4","2-4"]]) {
+    const start = rules.runnerThrowOrigin(pitched, "steal");
+    const label = rules.formatCaughtStealingResultLabel(rules.coverSequence([], receiver, start));
+    assert.equal(label, "CS "+chain);
+    const onFirst = makeWalkGame(1).state;
+    const play = rules.moveRunnerToDestination(pitched ? rules.applyPitch(onFirst,"ball") : onFirst,"first","second","steal");
+    const saved = rules.confirmPlateAppearance(rules.applyFieldOut(play, "second", label, "second"));
+    const marks = saved.scoreLog[0].marks.filter(mark => mark.area === "second");
+    assert.equal(marks.length,1);
+    assert.equal(marks[0].kind,"fielderOut");
+    assert.equal(marks[0].text,label);
+    assert.equal(saved.game.outs,1);
+    assert.equal(saved.game.balls,pitched ? 1 : 0);
+    const [placed] = geometry.layoutScoreMarks(marks,"",[],[]);
+    assert.equal(placed.area,"second");
+    assert.deepEqual(placed.lines.map(l=>l.text), ["ST",chain+" T.O."]);
+    assert(placed.lines[0].y < placed.lines[1].y);
+  }
   assert.equal(rules.formatCaughtStealingResultLabel(), "CS");
   assert.equal(rules.formatCaughtStealingResultLabel(["2"]), "CS");
   assert.equal(rules.formatCaughtStealingResultLabel(["2", "6"]), "CS 2-6");
@@ -2336,7 +2359,7 @@ for (const slot of [0, 2]) {
   assert.match(explainAtBat(doubled.scoreLog[0]).moves[0], /一塁に戻りきれずアウト/);
   const walk = makeWalkGame(1).state;
   assert.equal(explainAtBat(walk.scoreLog[0]).play, "四球で一塁に出ました。");
-  assert.match(explainAtBat(applyFieldOut(walk, "first", "CS 2-4", "second").scoreLog[0]).moves[0], /盗塁を試みましたが、キャッチャーがセカンドに送球し、二塁でアウト/);
+  assert.match(explainAtBat(applyFieldOut(walk, "first", "CS 2-4", "second").scoreLog[0]).moves[0], /盗塁を試みましたが、キャッチャーがセカンドに送球し、二塁でタッチアウト/);
   const homer = rules.buildScoreLogEntry(rules.applyHomeRun(walk, "7"));
   assert.equal(explainAtBat(homer,2).play, "レフトの頭上を越えるホームランを打ちました。この打席で2打点を挙げました。");
   const strikeout = rules.buildScoreLogEntry(applyPitches(clone(data.initialState), ["strike","foul","strike"]));
@@ -4261,7 +4284,17 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   assert.equal(hint({ first: { ...hit, suppressDecisionBubble: true } }), "どの塁に投げた？　中継なら誰？");
   assert.equal(hint({ first: hit, last: { ...hit } }), fielderAction);
   assert.equal(hint({ first: { ...hit, suppressDecisionBubble: true }, last: hit }), fielderAction);
-  assert.match(hint({ first: { ...hit, decision: "error" } }), /誰が拾った/);
+  for (const label of "123456789") {
+    const bobble = { ...hit, label, decision: "error" };
+    const recovered = { ...bobble, recoveredOwnError: true };
+    const next = Number(label) <= 6 ? fielderAction : "どの塁に投げた？　中継なら誰？";
+    assert.equal(hint({ first: bobble, last: bobble }), "こぼれたボールは誰が拾った？");
+    assert.equal(hint({ first: recovered, last: recovered, hasRunners: true }), next);
+    assert.equal(hint({ first: recovered, last: recovered }), next);
+    assert.equal(hint({ first: recovered, last: recovered, cover: "force" }), "誰がベースに入った？");
+    assert.equal(hint({ first: recovered, last: first, baseCalls: [first] }), "一塁でセーフならそのまま");
+    assert.equal(hint({ first: bobble, last: { ...hit, label: "5" } }), fielderAction);
+  }
   assert.equal(hint({ first: fly, last: fly }), "");
   assert.match(hint({ first: fly, hasRunners: true }), /タッチアップ/);
   assert.match(hint({ last: foul }), /ファウル/);
@@ -4374,6 +4407,13 @@ for (const total of [2, 6, 7, 12, 13, 20]) {
   const checks = [["S","SB"],["ST","CS"],["PB","P"],["WP","WP"],["6E-3","E6-3"],["8-6E-2","8-E6-2"],["6-3E","6-E3"],["4E","E4"],["5FC","FC5"],
     ["TO","T.O"],["1-6TO","1-6T.O"],["3-1H","3-1D"],["3A","3U"],["3-1A","3-1A"],["(2)","b"],["9","9"]];
   for (const [from,to] of checks) assert.equal(displayCode(from,alt),to);
+  for (const chain of ["1-6","2-6","2-4"]) {
+    const [mark] = geometry.layoutScoreMarks([{kind:"fielderOut",text:"CS "+chain,area:"second",timing:1}],"",[],[]);
+    for (const caught of ["ST","CS","Cs"]) for (const tag of ["TO","T.O"]) {
+      const lines = displayMark(mark, readMarks({caught,tag}), "").lines;
+      assert.deepEqual(lines.map(line => line.text), [caught, chain+(tag === "TO" ? " T.O." : " T.O")]);
+    }
+  }
   assert.equal(pitchSymbol("✕",alt),"○");
   assert.equal(pitchSymbol("◎",alt),alt.swinging);
   const before = clone(markExamples);

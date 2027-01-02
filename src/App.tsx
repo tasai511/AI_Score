@@ -100,6 +100,7 @@ import {
   getDoublePlayParts, multipleOutLabel,
   type DoublePlayPart,
   coverSequence,
+  runnerThrowOrigin,
   getForcedRunnerBase,
   forcedRunnerBases,
   getFlyThrowOut,
@@ -2265,7 +2266,7 @@ function TitleScreen({
           </div>
         ))}
       </section>
-      <small className="app-version">v242</small>
+      <small className="app-version">v243</small>
       {action && <GameFileDialog action={action} games={games} onClose={() => setAction(null)}
         onRetry={() => { setAction(null); picker.current?.click(); }}
         onAdded={id => { setAddedId(id); onImportGame(); }} />}
@@ -3184,6 +3185,7 @@ function FieldStage({
     runnerSource: RunnerSource | null;
     runnerId?: string;
     decision?: FieldDecision;
+    recoveredOwnError?: boolean;
     decisionEnabled?: boolean;
     pickoff?: boolean;
     selfCover?: boolean;
@@ -3801,6 +3803,8 @@ function FieldStage({
   const lastBaseError = [...fieldPlay.nodes].reverse().find(node => node.kind === "base" && node.decision === "error");
   const pickoffError = fieldPlay.nodes.some(n => n.pickoff) ? lastBaseError : undefined;
   const awaitingPickup = Boolean(zoneStart?.marker);
+  const looseBall = zoneStart === last && zoneStart?.kind === "position" &&
+    zoneStart.decision === "error" && !zoneStart.recoveredOwnError;
   const canSelectZone = !needsPlateConfirm && !fieldPlay.nodes.length && !state.plate.result &&
     !pitchAdvanceRequest && !runnerDrag && !advanceTarget && !manualAdvancePlay;
 
@@ -5511,12 +5515,9 @@ function FieldStage({
     if (isRunnerOut(source, runnerId)) return null;
     if (droppedCause && !advance && !getForceOutRunnerSource({id: "", runnerId}, destination)) return null;
     const holder = [...fieldPlay.nodes].reverse().find(n => n.kind === "position");
-    // A runner breaking for the next base after a pickoff does not start a
-    // fresh throw from the catcher. Preserve the actual first thrower.
     const earlierPickoff = fieldPlay.nodes.find(n => n.pickoff);
-    const fromPitch = earlierPickoff ? earlierPickoff.touches?.[0] === "2"
-      : liveCountPending || isPitchMisplay(advance?.advanceReason) || advance?.advanceReason === "steal";
-    return { source, runnerId, advance, pickoff, holder, start: fromPitch ? "2" : "1" } as const;
+    const start = runnerThrowOrigin(liveCountPending, advance?.advanceReason, earlierPickoff?.touches?.[0]);
+    return { source, runnerId, advance, pickoff, holder, start } as const;
   }
 
   function throwToBase(destination: RunnerDestination, play: NonNullable<ReturnType<typeof basePlayAt>>): FieldPlaySegment {
@@ -5634,13 +5635,23 @@ function FieldStage({
       return;
     }
     const isPendingFoulCatch = lastNode?.kind === "foul" && target.kind === "position";
-    const pitchThrowStart = (isPitchMisplay(manualAdvancePlay?.reason) || manualAdvancePlay?.reason === "steal") && !fieldPlay.ballNodeId;
-    const currentBallHolderNode = pitchThrowStart ? null : getCurrentBallHolderNode();
+    const initialRunnerThrow = (isPitchMisplay(manualAdvancePlay?.reason) || manualAdvancePlay?.reason === "steal") && !fieldPlay.ballNodeId;
+    const currentBallHolderNode = initialRunnerThrow ? null : getCurrentBallHolderNode();
     if (target.kind === "position") {
       // A base touch leaves the ball with the covering fielder. Tapping
       // the faded cap at their old position isn't another throw.
       const fielder = lastNode?.kind === "position" ? lastNode : currentBallHolderNode;
-      if (fielder?.kind === "position" && target.label === fielder.label) return;
+      if (fielder?.kind === "position" && target.label === fielder.label) {
+        // Recovering one's own error changes possession, not the scoring
+        // sequence. No second touch or throw to the same position.
+        if (looseBall) {
+          setFieldPlay(current => ({
+            ...current,
+            nodes: current.nodes.map(n => n.id === fielder.id ? { ...n, recoveredOwnError: true } : n)
+          }));
+        }
+        return;
+      }
     }
     if (lastNode?.kind === "foul" && target.kind !== "position") return;
 
@@ -5660,7 +5671,7 @@ function FieldStage({
 
     const targetPoint = getFieldPlayTargetPoint(target);
     const homePoint = getTargetPoint("base-home");
-    const initialThrowPoint = getTargetPoint(liveCountPending || pitchThrowStart ? "position-2" : "position-1");
+    const initialThrowPoint = getTargetPoint(`position-${runnerThrowOrigin(liveCountPending, manualAdvancePlay?.reason)}`);
     const shouldAutoAdvanceBatterOnHit = !fieldPlay.nodes.length && target.kind === "position" && !runnerAdvanceModeActive;
     const shouldDelayHomeRunDecisionBubble = shouldAutoAdvanceBatterOnHit && target.kind === "position" && target.key.endsWith("-over");
     const runnerSource = isPendingFoulCatch || shouldAutoAdvanceBatterOnHit ? "batter" : null;
@@ -5815,7 +5826,7 @@ function FieldStage({
     }
     // The cap has already moved. Changing the call must not replay the
     // movement or pull that fielder back from a later play.
-    const updated = { ...decidedNode, decision, throwErrorLabel: errorLabel,
+    const updated = { ...decidedNode, decision, recoveredOwnError: undefined, throwErrorLabel: errorLabel,
       runnerSource: resolvedRunnerSource, runnerId: resolvedRunnerId };
     const nodes = fieldPlay.nodes.map(node => node.id === nodeId ? updated : node);
     setFieldPlay(current => ({ ...current, activeNodeId: nodeId, nodes }));
@@ -6133,7 +6144,7 @@ function FieldStage({
     }
     setFieldPlay(current => ({
       ...current, activeNodeId: node.id,
-      nodes: current.nodes.map(n => n.id === node.id ? { ...n, decision: undefined } : n)
+      nodes: current.nodes.map(n => n.id === node.id ? { ...n, decision: undefined, recoveredOwnError: undefined } : n)
     }));
   }
 
@@ -6249,7 +6260,7 @@ function FieldStage({
   // A ball that went through an infielder is picked up, not thrown.
   function isOutfieldRecovery(segment: FieldPlaySegment) {
     const source = fieldPlay.nodes.find(n => n.id === segment.fromNodeId);
-    return source?.decision === "error" && isInitialHitNode(source) &&
+    return source?.decision === "error" && !source.recoveredOwnError && isInitialHitNode(source) &&
       /^[1-6]$/.test(source.label) && fieldPlay.nodes.some(n =>
         n.id === segment.toNodeId && n.kind === "position" && !n.displayPoint && /^[789]$/.test(n.label));
   }
@@ -6493,6 +6504,8 @@ function FieldStage({
           const shouldShowOverNode = node.suppressDecisionBubble && hasOutgoingSegment;
           const hideUnmovedHitClone = isInitialHitNode(node) && !movingPoint && !node.displayPoint && !shouldShowOverNode;
           if (hideUnmovedHitClone) return null;
+          // A fielder who ran to the ball must also be tappable at the pickup point.
+          const tappableCap = (coverTarget && moved) || (looseBall && node === zoneStart);
 
           return (
             <Fragment key={`field-node-${node.id}`}>
@@ -6513,8 +6526,8 @@ function FieldStage({
                 type="button"
                 style={{ left: `${displayPoint.x}px`, top: `${displayPoint.y}px` }}
                 aria-label={`field position ${node.label}`}
-                data-cover-cap={coverTarget && moved ? node.label : undefined}
-                onClick={() => coverTarget && handleFieldTarget(makePositionTarget(node.className, Number(node.label)))}
+                data-cover-cap={tappableCap ? node.label : undefined}
+                onClick={() => tappableCap && handleFieldTarget(makePositionTarget(node.className, Number(node.label)))}
               >
                 {node.label}
               </button>

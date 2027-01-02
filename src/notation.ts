@@ -133,6 +133,8 @@ export function displayCode(text: string, m: Marks) {
   if (m.solo === "U" && /^[1-9][ABCH]$/.test(text)) return text[0]+"U";
   if (m.bases.endsWith("D")) text = text.replace(/(\d)H$/, "$1D");
   if (m.error === "E6") text = text.replace(/([1-9][ABCH]?)E/g,"E$1");
+  // A caught stealing keeps its throw chain and tag together on one line.
+  if (text.endsWith(" T.O.") && m.tag !== defaultMarks.tag) return text.slice(0, -4) + m.tag;
   return text.replace(/TO$/,m.tag);
 }
 const letter = (n: number) => String.fromCharCode(96+n);

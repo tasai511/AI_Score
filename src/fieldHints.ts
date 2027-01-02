@@ -5,6 +5,7 @@ type Step = {
   decision?: "safe" | "out" | "fly-out" | "error" | "home-run";
   advanceReason?: AdvanceReason;
   pickoff?: boolean;
+  recoveredOwnError?: boolean;
   label?: string;
   suppressDecisionBubble?: boolean;
 };
@@ -81,7 +82,9 @@ export function fieldHint(c: HintContext): string {
   if (c.baseCalls.length) return "ほかに送球や進塁はあった？";
 
   if (first?.decision === "fly-out") return c.hasRunners ? "タッチアップした？" : "";
-  if (first?.decision === "error") return "こぼれたボールは誰が拾った？";
+  if (first?.decision === "error") {
+    return first.recoveredOwnError ? fielderActionHint(first) : "こぼれたボールは誰が拾った？";
+  }
   if (first?.kind === "position") {
     if (first.suppressDecisionBubble) return "どの塁に投げた？　中継なら誰？";
     if (c.outfieldCircle || isOutfielder(first)) return "ノーバウンドで捕った？";

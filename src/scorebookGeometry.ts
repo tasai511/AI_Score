@@ -379,7 +379,7 @@ export function getScoreMarkVisual(mark: ScoreCellMark, hitType: HitType = ""): 
       const chain = mark.text.slice(3);
       if (!chain) return make([{ text: "ST", y: 0, fontSize: 208, strokeWidth: 10 }], 210);
       return make([{ text: "ST", y: -69, fontSize: 180, strokeWidth: 10 },
-        { text: chain + "TO", y: 73, fontSize: chain.length > 5 ? 100 : 133, textLength: 355, strokeWidth: 9 }], 300);
+        { text: chain + " T.O.", y: 73, fontSize: chain.length > 5 ? 100 : 123, textLength: 355, strokeWidth: 9 }], 300);
     }
     if (/^[1-9](?:-[1-9])+ T\.O$/.test(mark.text)) {
       const chain = mark.text.slice(0, -4);
@@ -408,7 +408,7 @@ export function scoreInkScale({ decoration, mark, lines }: ScoreMarkVisual) {
 }
 
 // Fit the first line and its superscript as one label. Yomogi's letters and
-// digits have half-em advances. A second line (e.g. ST over 2-6TO) stays centered.
+// digits have half-em advances. A second line (e.g. ST over 2-6 T.O.) stays centered.
 function withTimingSpace(visual: ScoreMarkVisual): ScoreMarkVisual {
   const { mark, lines } = visual;
   if (!mark.timing || !lines.length) return visual;

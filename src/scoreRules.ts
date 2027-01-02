@@ -32,6 +32,13 @@ export const fieldOutResultLabels: Record<number, string> = {
   9: "9"
 };
 
+// Before a pitch the pitcher still has the ball, even on a steal.
+// If a pickoff started a rundown, keep its original thrower.
+export function runnerThrowOrigin(livePitch: boolean, reason?: AdvanceReason, pickoffOrigin?: string): "1" | "2" {
+  if (pickoffOrigin === "1" || pickoffOrigin === "2") return pickoffOrigin;
+  return livePitch || isPitchMisplay(reason) ? "2" : "1";
+}
+
 // The base identifies the play, not the receiver. Selecting the ball
 // holder is a run to the bag and must not add an extra touch.
 export function coverSequence(
@@ -3176,8 +3183,9 @@ export function explainAtBat(entry: ScoreLogEntry, rbi = 0, records: ScoreLogEnt
       const relay = retired.recoveredAfterError && chain.length > 2
         ? chain[0] + "が後逸し、打球を拾った" + fielding(retired.text.slice(2))
         : chain.length > 1 ? fielding(retired.text) : "";
-      const action = retired.text.includes("T.O") ? "タッチアウト" : "アウト";
-      const attempt = isCaughtStealingResult(retired.text) ? "盗塁を試みましたが、" : "";
+      const caught = isCaughtStealingResult(retired.text);
+      const action = retired.text.includes("T.O") || (caught && chain.length > 1) ? "タッチアウト" : "アウト";
+      const attempt = caught ? "盗塁を試みましたが、" : "";
       moves.push(attempt + relay + bases[area] + "で" + action + "になりました。");
     }
   }
