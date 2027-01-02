@@ -248,6 +248,7 @@ function OrderBoard(props: ViewProps & {
     if (occupied(rows[i])) setOrder(i);
   }
   function place(i:number,slot:number,pos:string) {
+    if (setup && !pos) {setError("守備位置の帽子を選んでください");return;}
     if (slot < 0) {setError("入れ替える選手の帽子を選んでください");return;}
     const next = assignPosition(exchangePlayers(rows,i,slot),slot,pos);
     stage(practiceStep === "centerField" ? completePracticeLineup(next) : next);
@@ -258,6 +259,11 @@ function OrderBoard(props: ViewProps & {
     setNotice(""); setError("");
     setOrder(null);
     if (person !== null) {
+      // A batting-only entry from an older order cannot take another player's position.
+      if (setup && person < 9 && !rows[person].positionNumber && slots[pos]) {
+        setError("空いている帽子を選んでください");
+        return;
+      }
       if (person < 9) return stage(assignPosition(rows,person,pos));
       return place(person,slots[pos] ? slots[pos]-1 : vacant,pos);
     }
@@ -278,6 +284,7 @@ function OrderBoard(props: ViewProps & {
     if (practiceStep === "orderSecond" && pos === "4") props.onStep("orderShort");
   }
   function chooseSlot(i:number) {
+    if (setup && !rows[i].positionNumber) return;
     if (person !== null && person >= 9) return place(person,i,rows[i].positionNumber);
     if (position && current !== i) return stage(assignPosition(rows,i,position));
     clear();
@@ -410,7 +417,7 @@ function OrderBoard(props: ViewProps & {
     </header>
     {showSaves && (
       <div className="setup-saves" role="group" aria-label="オーダーの保存と読み込み">
-        <button type="button" disabled={invalid || !activeCount} onClick={()=>save("lineup")}>オーダーを保存</button>
+        <button type="button" disabled={invalid || !activeCount || incomplete>=0} onClick={()=>save("lineup")}>オーダーを保存</button>
         <button type="button" disabled={invalid || !canLoadStartingOrder(state,savedStarters)} onClick={loadOrder}>オーダーを読み込み</button>
       </div>
     )}
@@ -428,7 +435,7 @@ function OrderBoard(props: ViewProps & {
           {locked ? props.starterCorrection && <button type="button" className="starter-edit"
             onClick={props.onStart}>スタメン訂正</button> :
           <PositionActions canCancel={!!correction || !!history.length || !!position || person!==null || order!==null} canUndo={history.length>0}
-            canConfirm={(!!history.length || !!typing && typing.value !== rows[typing.index]?.jerseyNumber) && !invalid && !error}
+            canConfirm={(!!history.length || !!typing && typing.value !== rows[typing.index]?.jerseyNumber) && (!setup || incomplete<0) && !invalid && !error}
             onCancel={correction ? props.onCancel : ()=>history.length ? restore(true) : clear()} onUndo={()=>restore(false)} onConfirm={confirm}/>}
         </div>
       </div>
@@ -441,7 +448,7 @@ function OrderBoard(props: ViewProps & {
           if (next === rows) {setError("控えの空き枠がありません"); return;}
           setList("bench");stage(next);
         }}>控えに戻す</button>}
-      {person!==null && person>=9 && vacant>=0 && <button type="button"
+      {correction && person!==null && person>=9 && vacant>=0 && <button type="button"
         onClick={()=>place(person,vacant,"")}>打順だけ登録</button>}
     </div>
     <div className="setup-bench-head">
@@ -465,10 +472,10 @@ function OrderBoard(props: ViewProps & {
       {starters ? rows.slice(0,9).map((p,i)=>
         <div key={"starter-"+i} className="setup-reserve" data-order-row={p.rowId} data-order-team={team}
           data-selected={selected===i || order===i || undefined}>
-          {locked ? <span className="setup-slot"><b>{i+1}</b></span> :
+          {locked || (setup && !p.positionNumber) ? <span className="setup-slot"><b>{i+1}</b></span> :
           <button type="button" className="setup-slot" aria-pressed={selected===i}
             aria-label={(i+1)+"番の守備を選択"} onClick={()=>chooseSlot(i)}><b>{i+1}</b></button>}
-          {fields(p,i)}
+          {setup && !occupied(p) ? <span className="setup-unassigned">未配置</span> : fields(p,i)}
         </div>) : visibleBench.map(({player:p,index:i})=>
         <div key={p.rowId} className="setup-reserve" data-order-row={p.rowId} data-order-team={team}
           data-selected={person===i||undefined} data-empty={!nameOf(p)||undefined}>

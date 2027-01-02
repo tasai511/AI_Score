@@ -111,7 +111,8 @@ function validStarters(rows: unknown): rows is Player[] {
 export function saveStartingOrder(state: AppState): boolean {
   if (!canEditSetup(state)) return false;
   const starters = state.ownOrder.slice(0, 9);
-  if (!validStarters(starters)) return false;
+  // Keep older batting-only orders readable so their positions can be filled in.
+  if (!validStarters(starters) || starters.some(p => hasPlayerInfo(p) && !p.positionNumber)) return false;
   try {
     window.localStorage.setItem(lineupKey, JSON.stringify(starters));
     return true;

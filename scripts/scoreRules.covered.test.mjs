@@ -3083,7 +3083,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     const cleared = enterStarterNumber(last, 8, "");
     assert.deepEqual(cleared[8], { ...last[8], jerseyNumber: "" });
     assert.equal(enter(cleared, 8, "99")[8].rowId, last[8].rowId);
-    const assigned = rules.exchangePlayers(complete.ownOrder, 0, 9);
+    const assigned = rules.assignPosition(rules.exchangePlayers(complete.ownOrder, 0, 9), 0, "8");
     const live = prepareForPlay(assigned);
     assert.equal(live.length, 29);
     assert.equal(live[0].jerseyNumber, "9");
@@ -3104,10 +3104,20 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     files.set("aiscore.game.previous", archived);
     assert.equal(canLoadStartingOrder(edited), false);
     assert.equal(typeof loadStartingOrder(edited), "string");
-    assert.equal(saveStartingOrder(edited), true);
+    // A pre-v228 order can still be opened and completed. Empty batting
+    // slots stay optional, but a rostered starter needs a fielding position.
+    assert.equal(saveStartingOrder(edited), false);
+    assert.equal(files.has(lineupKey), false);
+    files.set(lineupKey, JSON.stringify(edited.ownOrder.slice(0,9)));
+    const legacyRows = loadStartingOrder(edited).rows;
+    assert.equal(legacyRows[0].name, "山田");
+    assert.equal(legacyRows[0].positionNumber, "");
+    const paired = {...edited, ownOrder:rules.assignPosition(legacyRows, 0, "3")};
+    assert.equal(saveStartingOrder(paired), true);
+    assert.equal(saveStartingOrder(edited), false);
     assert.equal(canLoadStartingOrder(edited), true);
     const saved = files.get(lineupKey);
-    assert.deepEqual(JSON.parse(saved), edited.ownOrder.slice(0,9));
+    assert.deepEqual(JSON.parse(saved), paired.ownOrder.slice(0,9));
     assert.equal(files.has(key), false);
     assert.deepEqual(newGameWithStarters(), fresh);
     assert.equal(saveRoster(edited), true);
@@ -3126,7 +3136,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     const loaded = loadStartingOrder(current);
     assert.deepEqual(current, before);
     assert.equal(loaded.missing, 0);
-    assert.deepEqual(loaded.rows[0], {...current.ownOrder[9], battingOrder:"1"});
+    assert.deepEqual(loaded.rows[0], {...current.ownOrder[9], battingOrder:"1", positionNumber:"3"});
     assert.deepEqual(loaded.rows[2], {...current.ownOrder[10], battingOrder:"3", positionNumber:"1"});
     assert.deepEqual(roster(loaded.rows.slice(9)).map(p=>p.name).sort(), ["新入部員","青木"].sort());
     assert.equal(new Set(loaded.rows.map(p=>p.rowId)).size, loaded.rows.length);
@@ -3140,7 +3150,7 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(canLoadStartingOrder({...second,ownOrder:unrelated}), false);
     assert.equal(typeof loadStartingOrder({...second,ownOrder:unrelated}), "string");
 
-    const ended = {...edited,game:{...edited.game,gameEnded:true}};
+    const ended = {...paired,game:{...paired.game,gameEnded:true}};
     for (const game of [swapped, ended]) {
       assert.equal(canLoadStartingOrder(game), false);
       assert.equal(saveStartingOrder(game), false);
@@ -3149,8 +3159,8 @@ for (const [call, code, description] of [["swinging","SK",/空振り三振/], ["
     assert.equal(saveStartingOrder(second), false);
     const invalid = [{jerseyNumber:"17"}, {jerseyNumber:"ab"}, {positionNumber:"1"}, {positionNumber:"10"},
       {rowId:rows[2].rowId}, {name:null}].map(patch =>
-        edited.ownOrder.slice(0,9).map((p,i) => i === 0 ? {...p,...patch} : p));
-    for (const ownOrder of invalid) assert.equal(saveStartingOrder({...edited,ownOrder}), false);
+        paired.ownOrder.slice(0,9).map((p,i) => i === 0 ? {...p,...patch} : p));
+    for (const ownOrder of invalid) assert.equal(saveStartingOrder({...paired,ownOrder}), false);
     full = true;
     assert.equal(saveStartingOrder({...fresh,ownOrder:assigned}), false);
     full = false;

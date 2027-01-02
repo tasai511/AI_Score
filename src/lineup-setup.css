@@ -206,6 +206,7 @@
 .setup-reserve input:disabled { background:transparent; border-color:transparent; box-shadow:none; }
 .setup-reserve input.is-invalid { background:#ffe4dc; color:#9e2e1f; border-color:#a1241b; }
 .setup-slot,.setup-assign,.setup-box { display:grid;place-items:center; }
+.setup-unassigned {grid-column:2/-1;align-self:center;color:#607572;font-size:12px;}
 .setup-box span {
   display:grid;
   place-items:center;
