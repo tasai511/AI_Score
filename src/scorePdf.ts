@@ -64,12 +64,12 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
   const board = sheet.querySelector<HTMLTableElement>('[aria-label="回別得点"]');
   const side = page === 0 ? "先攻" : "後攻";
   const title = sheet.dataset.name || "";
-  const cell = (x: number, y: number, w: number, h: number, value: string, printed = false, size = 16, left = false) => {
+  const cell = (x: number, y: number, w: number, h: number, value: string, printed = false, size = 16, left = false, weight = 600) => {
     ctx.strokeStyle = green;
     ctx.lineWidth = 0.95;
     ctx.strokeRect(x, y, w, h);
     if (!value) return;
-    ctx.font = printed ? "600 " + size + "px sans-serif" : "400 " + size + "px " + pen;
+    ctx.font = printed ? weight + " " + size + "px sans-serif" : "400 " + size + "px " + pen;
     ctx.fillStyle = printed ? green : "#111";
     ctx.textAlign = left ? "left" : "center";
     ctx.textBaseline = "middle";
@@ -194,8 +194,15 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
       const original = td.querySelector(".printed-inning");
       const writtenOrder = td.querySelector(".written-order");
       const label = writtenOrder ? "" : correction ? original?.textContent : td.textContent;
+      const orderCell = td.classList.contains("output-col-order") && td.tagName === "TD";
+      const firstLine = orderCell && !continuation && row.parentElement === grid.tBodies[0];
+      if (firstLine) {
+        ctx.fillStyle = "#e6f4eb";
+        ctx.fillRect(x, y, w, h);
+      }
       cell(x,y,w,boxHeight,matrix || input ? "" : label || "", printed,
-        printed ? (td.rowSpan > 1 ? 18 : 14) : Math.min(h*.82,17), col === 1);
+        orderCell ? (firstLine ? 19 : 11) : printed ? 14 : Math.min(h*.82,17), col === 1,
+        orderCell ? (firstLine ? 900 : 500) : 600);
       if (writtenOrder) {
         ctx.save();
         ctx.translate(x, y + h / 2);
@@ -247,7 +254,17 @@ function renderSheet(ctx: Context, sheet: HTMLElement, page: number, notes: Reco
     y += h;
   }
   paintRow(grid.tHead!.rows[0], 28);
-  rows.forEach((row, index) => paintRow(row, slotHeight / 3, index % 3 !== 0));
+  rows.forEach((row, index) => {
+    paintRow(row, slotHeight / 3, index % 3 !== 0);
+    if (index % 3 === 2) {
+      ctx.strokeStyle = green;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(margin, y);
+      ctx.lineTo(margin + sizes[0] + sizes[1], y);
+      ctx.stroke();
+    }
+  });
   paintRow(grid.tFoot!.rows[0],26);
   for (const row of extra) paintRow(row, 20);
   marks.forEach(draw=>draw());

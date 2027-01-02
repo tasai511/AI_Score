@@ -1,4 +1,4 @@
-const CACHE_NAME = "ai-score-v246";
+const CACHE_NAME = "ai-score-v247";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -16,9 +16,9 @@ const APP_SHELL = [
   "./assets/two-base.svg",
   "./assets/three-base.svg",
   "./assets/home-run.svg",
-  "./assets/dream-score-180.png?v=246",
-  "./assets/dream-score-192.png?v=246",
-  "./assets/dream-score-512.png?v=246"
+  "./assets/dream-score-180.png?v=247",
+  "./assets/dream-score-192.png?v=247",
+  "./assets/dream-score-512.png?v=247"
 ];
 
 self.addEventListener("install", (event) => {
