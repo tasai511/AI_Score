@@ -129,9 +129,7 @@ function OrderBoard(props: ViewProps & {
   if (live) for (const [pos,p] of Object.entries(live.fielders)) {
     if (p && !live.battingOrders[pos]) unlinked.set(p.rowId,pos);
   }
-  const [list,setList] = useState<"bench"|"starters">(()=>
-    setup && rows.slice(9).some(p=>nameOf(p)) ? "bench" : "starters");
-  const starters = list==="starters";
+  const [openSlot,setOpenSlot] = useState<number | null>(null);
   const [history,setHistory] = useState<Player[][]>([]);
   const [position,setPosition] = useState("");
   const [person,setPerson] = useState<number | null>(null);
@@ -171,15 +169,18 @@ function OrderBoard(props: ViewProps & {
   const vacant = rows.slice(0,9).findIndex(p => !occupied(p));
   const incomplete = rows.slice(0,9).findIndex(p => nameOf(p) && !p.positionNumber);
   const current = position && slots[position] ? slots[position]-1 : -1;
-  const selected = person !== null && person < 9 ? person : current;
-  const target = selected >= 0 ? selected : vacant;
-  // The first missing position takes priority over the next empty batting
-  // slot unless a specific player, position or batting row has been picked.
-  const nextSlot = person === null && !position && incomplete >= 0 ? incomplete : vacant;
+  const [list,setList] = useState<"bench"|"starters">(()=>
+    bench.length && (setup || (orderEdit && vacant >= 0 && !waiting.length)) ? "bench" : "starters");
+  const starters = list==="starters";
+  const selected = openSlot ?? (person !== null && person < 9 ? person : current);
+  // Before play, the announcement determines the order. During a game
+  // even the first empty row might belong to a player we haven't seen.
+  const target = selected >= 0 ? selected : setup ? vacant : -1;
+  const nextSlot = !setup ? -1 : person === null && !position && incomplete >= 0 ? incomplete : vacant;
   const dup = getDuplicateValues(rows,"jerseyNumber");
   const invalid = duplicate || dup.size > 0;
   function clear() {
-    setPosition(""); setPerson(null); setOrder(null);
+    setPosition(""); setPerson(null); setOrder(null); setOpenSlot(null);
     setError(""); setNotice(""); editing.current = "";
   }
   function stage(next: Player[], field = "") {
@@ -244,24 +245,50 @@ function OrderBoard(props: ViewProps & {
   }
   function selectOrder(i:number) {
     if (order !== null) return swap(order,i);
+    if (!setup && !occupied(rows[i])) return chooseSlot(i);
+    if (!setup && position && current < 0 && !rows[i].positionNumber)
+      return chooseSlot(i);
     clear();
     if (occupied(rows[i])) setOrder(i);
   }
   function place(i:number,slot:number,pos:string) {
-    if (setup && !pos) {setError("守備位置の帽子を選んでください");return;}
-    if (slot < 0) {setError("入れ替える選手の帽子を選んでください");return;}
+    if (setup && !pos) {setError("守備位置を選んでください");return;}
+    if (slot < 0) {setError("入れ替える選手の守備位置を選んでください");return;}
     const next = assignPosition(exchangePlayers(rows,i,slot),slot,pos);
     stage(practiceStep === "centerField" ? completePracticeLineup(next) : next);
     if (practiceStep === "assignPitcher") props.onStep("chooseCenter");
     if (practiceStep === "centerField") props.onStep("swap");
   }
+  // Collect the batting slot, position and reserve in any order. No changes
+  // are made until we know the intended slot, even if only one is empty.
+  function selectVacancy(slot:number|null, pos:string, reserve:number|null) {
+    clear();
+    if (slot !== null && pos) {
+      if (reserve !== null) return place(reserve,slot,pos);
+      if (!bench.length || live?.fielders[pos]) {
+        setList("starters");
+        return stage(assignPosition(rows,slot,pos));
+      }
+      setList("bench");
+    }
+    setOpenSlot(slot); setPosition(pos); setPerson(reserve);
+  }
   function chooseHat(pos:string) {
     setNotice(""); setError("");
     setOrder(null);
+    if (!setup && order !== null && !rows[order].positionNumber)
+      return stage(assignPosition(rows,order,pos));
+    if (!setup && (person === null || person >= 9) && current < 0) {
+      if (openSlot !== null && slots[pos]) {
+        setError("空いている守備位置を選んでください");return;
+      }
+      if (!slots[pos] && (vacant >= 0 || incomplete >= 0 && person === null))
+        return selectVacancy(openSlot,position === pos ? "" : pos,person);
+    }
     if (person !== null) {
       // A batting-only entry from an older order cannot take another player's position.
       if (setup && person < 9 && !rows[person].positionNumber && slots[pos]) {
-        setError("空いている帽子を選んでください");
+        setError("空いている守備位置を選んでください");
         return;
       }
       if (person < 9) return stage(assignPosition(rows,person,pos));
@@ -274,8 +301,8 @@ function OrderBoard(props: ViewProps & {
       return;
     }
     if (position && slots[pos]) return stage(assignPosition(rows,slots[pos]-1,position));
-    if (!slots[pos] && incomplete >= 0) return stage(assignPosition(rows,incomplete,pos));
-    if (!slots[pos] && !bench.length && vacant >= 0) {
+    if (setup && !slots[pos] && incomplete >= 0) return stage(assignPosition(rows,incomplete,pos));
+    if (setup && !slots[pos] && !bench.length && vacant >= 0) {
       setList("starters");
       return stage(assignPosition(rows,vacant,pos));
     }
@@ -285,7 +312,16 @@ function OrderBoard(props: ViewProps & {
   }
   function chooseSlot(i:number) {
     if (setup && !rows[i].positionNumber) return;
-    if (person !== null && person >= 9) return place(person,i,rows[i].positionNumber);
+    if (!setup && !occupied(rows[i])) {
+      if (openSlot === i) return clear();
+      return selectVacancy(i,current < 0 ? position : "",person !== null && person >= 9 ? person : null);
+    }
+    if (person !== null && person >= 9) {
+      if (position && !rows[i].positionNumber) {
+        setError("選手が登録済みです。空いている打順を選んでください");return;
+      }
+      return place(person,i,rows[i].positionNumber);
+    }
     if (position && current !== i) return stage(assignPosition(rows,i,position));
     clear();
     if (selected !== i) {
@@ -296,6 +332,8 @@ function OrderBoard(props: ViewProps & {
   function chooseBench(i:number) {
     if (position && target >= 0) return place(i,target,position);
     if (person !== null && person < 9) return place(i,person,rows[person].positionNumber);
+    if (!setup && (openSlot !== null || position))
+      return selectVacancy(openSlot,position,person === i ? null : i);
     clear();
     if (person !== i) setPerson(i);
     if (practiceStep === "chooseFirst") props.onStep("assignPitcher");
@@ -344,14 +382,22 @@ function OrderBoard(props: ViewProps & {
   const pickBench = <>控えの<BenchMark label="上向きマーク"/>をタップ</>;
   const hint = trouble || notice || (
     locked ? (state.game.gameEnded ? "試合終了時のオーダー" : "試合中の選手交代は「スコア入力」から") :
-    order !== null ? (order+1)+"番と入れ替える行を左の打順表でタップ" :
-    person !== null ? person < 9 ? (person+1)+"番の帽子をタップ" : (nameOf(rows[person])||"控え選手")+"の守備位置をタップ" :
-    current >= 0 ? (current+1)+"番 "+positionName(position)+"　帽子か控えと交換" :
-    position && target >= 0 ? <>{target+1}番 {positionName(position)}　{pickBench}</> :
+    order !== null ? !setup && !rows[order].positionNumber
+      ? (order+1)+"番の守備位置か、入れ替える打順をタップ"
+      : (order+1)+"番と入れ替える行を左の打順表でタップ" :
+    openSlot !== null && !position ? (openSlot+1)+"番の守備位置をタップ" :
+    !setup && position && current < 0 && openSlot === null ?
+      "左の打順表で"+positionName(position)+"の打順をタップ" :
+    person !== null ? person < 9 ? (person+1)+"番の守備位置をタップ" :
+      !setup && vacant >= 0 ? "左の打順表で登録する打順をタップ" :
+      (nameOf(rows[person])||"控え選手")+"の守備位置をタップ" :
+    current >= 0 ? (current+1)+"番 "+positionName(position)+"　守備位置か控えを選択" :
+    position && target >= 0 ? <>{target+1}番 {positionName(position)}　{starters ? "「控え」から選手を選択" : pickBench}</> :
+    !setup && (vacant >= 0 || incomplete >= 0) ? "左の打順表で入力したい打順をタップ" :
     incomplete >= 0 ? (incomplete+1)+"番の守備位置をタップ" :
     vacant < 0 ? "打順の変更は左の打順表でドラッグ、または2人をタップ" :
-    !bench.length ? (vacant+1)+"番の帽子をタップ　選手情報は後からでもOK" :
-    <>{vacant+1}番の帽子を選んで、{pickBench}</>);
+    !bench.length ? (vacant+1)+"番の守備位置をタップ　選手情報は後からでもOK" :
+    <>{vacant+1}番の守備位置を選んで、{pickBench}</>);
   const visibleBench = [...bench];
   const blank = editingReserve!==undefined && !nameOf(rows[editingReserve]) ? editingReserve : spare;
   if (canRegister && blank >= 0) {
@@ -432,7 +478,7 @@ function OrderBoard(props: ViewProps & {
         "オーダー画面での変更は、選手交代として記録されません。"}
     </div>}
     <div className="setup-board">
-      <BattingStrip rows={rows} order={order} selected={selected} target={nextSlot}
+      <BattingStrip rows={rows} order={order} selected={selected} target={nextSlot} allowEmpty={!setup}
         onPick={locked ? undefined : selectOrder} onSwap={locked ? undefined : swap}/>
       <div className="setup-field">
         <DefenseField compact fielders={live?.fielders ?? fielders} points={compactPoints} showVacant showOrders positionName={positionName}
@@ -440,7 +486,7 @@ function OrderBoard(props: ViewProps & {
           battingOrders={live?.battingOrders ?? slots} selected={position} onChoose={locked ? undefined : chooseHat}/>
         <div className="setup-controls">
           {!locked && <PositionActions confirmLabel={past ? "反映" : "確定"}
-            canCancel={!!history.length || !!position || person!==null || order!==null} canUndo={history.length>0}
+            canCancel={!!history.length || openSlot!==null || !!position || person!==null || order!==null} canUndo={history.length>0}
             canConfirm={(!!history.length || !!typing && typing.value !== rows[typing.index]?.jerseyNumber) && (!setup || incomplete<0) && !invalid && !error}
             onCancel={()=>history.length ? restore(true) : clear()} onUndo={()=>restore(false)} onConfirm={confirm}/>}
         </div>
@@ -454,8 +500,10 @@ function OrderBoard(props: ViewProps & {
           if (next === rows) {setError("控えの空き枠がありません"); return;}
           setList("bench");stage(next);
         }}>控えに戻す</button>}
-      {orderEdit && person!==null && person>=9 && vacant>=0 && <button type="button"
-        onClick={()=>place(person,vacant,"")}>打順だけ登録</button>}
+      {openSlot!==null && person!==null && person>=9 && <button type="button"
+        onClick={()=>place(person,openSlot,"")}>打順だけ登録</button>}
+      {openSlot!==null && position && person===null && <button type="button"
+        onClick={()=>{setList("starters");stage(assignPosition(rows,openSlot,position));}}>守備だけ登録</button>}
     </div>
     <div className="setup-bench-head">
       <div className="roster-switch" role="group" aria-label="選手情報の編集">

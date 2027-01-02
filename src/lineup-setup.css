@@ -91,6 +91,7 @@
   -webkit-touch-callout:none;
   cursor:grab;
 }
+.lineup-setup .strip-row:enabled:not([data-filled]) {cursor:pointer;touch-action:pan-y;}
 .lineup-setup .strip-row:disabled {cursor:default;opacity:1;touch-action:pan-y;color:#658177;}
 .setup-starters[data-fixed] .strip-row {cursor:default;touch-action:pan-y;}
 .setup-starters[data-fixed] .strip-row[data-filled] .strip-content b {padding-left:0;}

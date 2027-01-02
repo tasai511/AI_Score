@@ -63,6 +63,25 @@ async function checkOrderBoard(anonymous, named, formerId, activeId) {
     partial[0].positionNumber="3";
     assert.match(board(), /data-slot="4"[^>]*data-next="true"/);
 
+    // The sixth slot is unknown, but the seventh player can be identified first.
+    // Never preselect a slot when opening an in-progress or completed game.
+    const five = initialState.ownOrder.map((p,i)=>i<5 || i>=9 ? p :
+      {...p,positionNumber:"",name:"",jerseyNumber:""});
+    for (const gameEnded of [false,true]) {
+      const during = ownOrder => render({ ...initialState, ownOrder,
+        game:{ ...initialState.game, gameStarted:true, gameEnded } });
+      for (const rows of [five, partial, blankOwnOrder()]) {
+        const html = during(rows);
+        assert.doesNotMatch(html, /data-next=|data-selected=|autofocus/i);
+        assert.match(html, /左の打順表で入力したい打順をタップ/);
+        assert.doesNotMatch(html, /番の帽子|帽子をタップ/);
+        const slot = html.match(/<button [^>]*data-slot="7"[^>]*>/)?.[0];
+        assert.ok(slot && !slot.includes("disabled") && slot.includes("この打順に登録"));
+      }
+      assert.match(during(five), /aria-label="控え選手"/);
+      assert.match(during(blankOwnOrder()), /aria-label="7番の背番号"/);
+    }
+
     // Live and finished games allow direct correction except during transient locks.
     for (const [gameEnded, canCorrect] of [[false, true], [true, true], [false, false]]) {
       const html = render({ ...initialState, game: { ...initialState.game, gameStarted: true, gameEnded } }, canCorrect);

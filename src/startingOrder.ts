@@ -17,7 +17,7 @@ export function enterStarterNumber(rows: Player[], slot: number, number: string)
     if (match !== -1) {
       if (match < 9) return "背番号 " + value + " は" + (match + 1) + "番で使用中です";
       if (current.jerseyNumber || current.name.trim() && current.name.trim() !== rows[match].name.trim()) {
-        return "背番号 " + value + " は控えにいます。交代は帽子と控えをタップ";
+        return "背番号 " + value + " は控えにいます。守備位置と控えをタップしてください";
       }
       const next = exchangePlayers(rows, slot, match);
       // A provisional name is the same player, not an extra reserve.

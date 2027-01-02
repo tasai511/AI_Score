@@ -26,9 +26,9 @@ export function BenchMark({selected=false, label}: {selected?:boolean; label?:st
   </svg>;
 }
 
-// The strip can exchange slots, but never places a player or changes a position.
-export function BattingStrip({rows,order=null,selected=-1,target=-1,onPick,onSwap}: {
-  rows: Player[]; order?: number|null; selected?: number; target?: number;
+// A blank slot can also be a placement target during a game. Only filled rows can start a drag.
+export function BattingStrip({rows,order=null,selected=-1,target=-1,allowEmpty=false,onPick,onSwap}: {
+  rows: Player[]; order?: number|null; selected?: number; target?: number; allowEmpty?:boolean;
   onPick?: (i:number)=>void; onSwap?: (from:number,to:number)=>void;
 }) {
   const drag = useRef<{id:number; index:number; x:number; y:number; moved:boolean} | null>(null);
@@ -85,8 +85,8 @@ export function BattingStrip({rows,order=null,selected=-1,target=-1,onPick,onSwa
         data-filled={filled||undefined} data-next={i===target && selected<0 && order===null || undefined}
         data-selected={selected===i || order===i || undefined}
         data-moving={moving||undefined} data-drop={dragging?.over===i && !moving || undefined}
-        aria-label={description+" 打順を入れ替え"}
-        aria-pressed={order===i} disabled={!filled && order===null}
+        aria-label={description+(!filled && allowEmpty && order===null ? " この打順に登録" : " 打順を入れ替え")}
+        aria-pressed={order===i || selected===i} disabled={!filled && !allowEmpty && order===null}
         onPointerDown={e=>{
           if (!e.isPrimary || e.button!==0 || drag.current) return;
           ignoreClick.current=false;
